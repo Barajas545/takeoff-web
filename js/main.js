@@ -5301,9 +5301,12 @@ async function openProperties(item) {
 
 async function openMaterials(item) {
   if (controller.readOnly) { setStatus(controller.readOnlyReason); return; }
+  // A run's materials are its item's: they are on its main shape.
+  const owner = app.project.mainShapeOf(item);
   const { openAssemblyManager } = await import('./ui/assemblies.js');
-  const lines = await openAssemblyManager(item);
-  if (lines) app.project.updateItem(item._uid, { associated_items: lines }, { label: 'Materials' });
+  const done = await openAssemblyManager(owner);
+  // the lines and the decisions beside them, one undo step (markDirty)
+  if (done) app.project.setMaterials(owner._uid, done, { label: 'Materials' });
 }
 
 function showItemMenu(item, ev, { from = 'canvas' } = {}) {
@@ -5373,8 +5376,11 @@ function showItemMenu(item, ev, { from = 'canvas' } = {}) {
   // list's took a multi-sheet item off one sheet only.
   add('Delete', () => {
     if (from === 'list') { void deleteFromList(item); return; }
+    const framed = app.project.framedProbe([item._uid]);
     app.project.dropShapes([item._uid]);
     forgetDeletedSelection();
+    const words = app.project.framedSay(framed);
+    if (words) setStatus(words);
     requestDraw();
   });
   return showMenu(entries, ev);

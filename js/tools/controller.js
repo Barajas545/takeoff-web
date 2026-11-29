@@ -637,6 +637,9 @@ export class ToolController extends EventTarget {
     // Deferred while the pointer was down, so the counts settle once.
     const found = this.project.findItem(press.id);
     if (found) recompute(found.item);
+    // A framed item's lumber and hardware did not follow: said, plainly
+    const words = this.project.framedSay(this.project.framedProbe([press.id]));
+    if (words) this.emit('status', { text: words });
   }
 
   /** Forget a held press on a shape, and the picture taken when it began. */
@@ -1580,9 +1583,14 @@ export class ToolController extends EventTarget {
     if (!this.selected.size) return 0;
     this._settlePress();
     const { here, elsewhere } = this._selectionHere();
+    const framed = this.project.framedProbe(here);
     const n = here.length ? this.project.dropShapes(here) : 0;
     this.selected.clear();
     this.emit('selection-changed', { ids: [] });
+    // a framed item that lives on through its other shapes: its materials
+    // did not follow (this app has no framing engine) -- said, plainly
+    const words = n ? this.project.framedSay(framed) : '';
+    if (words) this.emit('status', { text: words });
     if (elsewhere) {
       this.emit('status', { text: elsewhere === 1
         ? 'Left 1 selected shape as it was — it is not on the drawing on screen'

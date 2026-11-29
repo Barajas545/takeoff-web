@@ -51,6 +51,7 @@ const PROGRAM = [
   'js/core/counting.js',
   'js/core/drafts.js',
   'js/core/embedded.js',
+  'js/core/framing-lines.js',
   'js/core/geom.js',
   'js/core/measure.js',
   'js/core/overlay-look.js',

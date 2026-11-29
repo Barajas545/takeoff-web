@@ -30,6 +30,7 @@ import { CountingModel, valueLine } from '../core/counting.js';
 import * as H from './report-html.js';
 import { pyG, pyIntStr, pyRound, pyStrFloat } from '../core/pyformat.js';
 import { itemCost, finiteOrZero } from '../core/measure.js';
+import { countedBoxOf } from '../core/framing-lines.js';
 import {
   WEB_TAKEOFF, inTakeoffList, hasOtherTakeoffs, takeoffListLabel, otherTakeoffs, otherTakeoffsWords,
 } from '../core/takeoff-lists.js';
@@ -502,6 +503,9 @@ export function collectItems(project, pageLabel, filters = {}) {
           cost: line.cost,
           sheet,
           parent: entry.name,
+          // a COUNT of nails or screws (desktop round 4): the job's totals
+          // buy it as boxes; its own row and every export keep the count
+          boxOf: countedBoxOf(line),
         });
       }
       out.push(entry);

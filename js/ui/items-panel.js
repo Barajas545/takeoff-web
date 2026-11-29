@@ -33,6 +33,7 @@ import {
 } from '../core/takeoff-lists.js';
 import { pyFixed } from '../core/pyformat.js';
 import { itemCost } from '../core/measure.js';
+import { isApplied } from '../core/framing-lines.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
 const EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
@@ -1155,10 +1156,16 @@ export class ItemsPanel extends EventTarget {
     }
 
     const nMats = (m.associated_items || []).length;
-    if (nMats) {
+    // An applied framing list (desktop R8): its lines no longer follow the shape
+    const applied = isApplied(m);
+    if (nMats || applied) {
       const mm = document.createElement('div');
       mm.className = 'mats';
-      mm.textContent = `⊕ ${nMats} material${nMats !== 1 ? 's' : ''}`;
+      mm.textContent = `⊕ ${nMats} material${nMats !== 1 ? 's' : ''}${applied ? '  ·  applied' : ''}`;
+      if (applied) {
+        mm.title = 'Applied: this list stays as it is when the shape or the answers change. '
+          + 'Edit it by hand in its materials, or Un-apply on the desktop.';
+      }
       col.appendChild(mm);
     }
     el.appendChild(col);
