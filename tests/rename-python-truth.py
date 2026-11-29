@@ -185,6 +185,9 @@ DECLARED_IMPORTS = {("PyQt5.QtWidgets", "QMenu")}
 FRAMING_SEED = ["extra_lines", "material", "refresh_materials", "extras_of",
                 "EXTRAS_KEY"]
 FRAMING_IMPORTS = {("re", None), ("uuid", None)}
+# ...and the module framing.py imports at its top that a lifted body reads:
+# math (since the floor rounds, refresh_materials' extras round with it).
+FRAMING_PROVIDED = {"math": __import__("math")}
 
 
 class _QTimer:
@@ -383,6 +386,11 @@ def _locals(fn):
 
 def _free(node):
     loc = _locals(node) if isinstance(node, ast.FunctionDef) else set()
+    # a comprehension's own names are its own, at the top level too (a
+    # table framing.py builds with {k: ... for k in ...})
+    for c in ast.walk(node):
+        if isinstance(c, ast.comprehension):
+            loc |= {t.id for t in ast.walk(c.target) if isinstance(t, ast.Name)}
     return {s.id for s in ast.walk(node)
             if isinstance(s, ast.Name) and isinstance(s.ctx, ast.Load)
             and s.id not in loc}
@@ -466,7 +474,7 @@ def framing_closure():
         if nm in seen:
             continue
         seen.add(nm)
-        if hasattr(builtins, nm):
+        if hasattr(builtins, nm) or nm in FRAMING_PROVIDED:
             continue
         node = FR_TOP.get(nm)
         if node is None:
@@ -534,7 +542,7 @@ NS["GLBase"]._takeoff_list_active = ""
 NS["PanelBase"]._takeoff_fn = None
 exec(compile(_cls_src("DlgBase", _class("ClassificationDialog"), DLG_MEMBERS),
              "<ClassificationDialog.lifted>", "exec"), NS)
-FR = {}
+FR = dict(FRAMING_PROVIDED)
 fr_nodes = sorted({id(FR_TOP[n]): FR_TOP[n] for n in FRNAMES}.values(),
                   key=lambda n: n.lineno)
 exec(compile("\n".join(_text(n, FR_LINES) for n in fr_nodes), "<framing.lifted>",

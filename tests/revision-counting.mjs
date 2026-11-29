@@ -67,7 +67,7 @@ import { mix } from '../js/render/theme.js';
 import {
   revisionShortName, workingVersionOf, newestVersionOf, sheetVersions,
 } from '../js/core/revisions.js';
-import { Project, resyncGroups } from '../js/core/project.js';
+import { Project, resyncGroups, promoteMastersLeaving } from '../js/core/project.js';
 import { ToolController } from '../js/tools/controller.js';
 import { choiceDialog } from '../js/ui/dialogs.js';
 import { collectItems, collectRows } from '../js/ui/reports.js';
@@ -381,12 +381,12 @@ function savedGroups(input, p, gids, tag) {
  * app re-added must be the one it finds, to the bit. Python's own sum() of
  * `sums` comes back too, for pySum to be held to.
  */
-function desktopReopens(saved, sums = [], promote = []) {
+function desktopReopens(saved, sums = [], promote = [], { drop = [], leave = [] } = {}) {
   const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'counting-python-truth.py');
   let out;
   try {
     out = execFileSync('python', [script, '--reopen'], {
-      input: stringifyPyJson({ jobs: saved.map(s => s.job), sums, promote }),
+      input: stringifyPyJson({ jobs: saved.map(s => s.job), sums, promote, drop, leave }),
       env: { ...process.env, PTT_DESKTOP_SRC: DESKTOP_SRC },
       maxBuffer: 1 << 28, windowsHide: true, encoding: 'utf-8' });
   } catch (err) {
@@ -2598,7 +2598,10 @@ if (!(await haveDesktopSource())) {
       associated_items: [{ name: 'Studs', qty: 1 }], color: [1, 0, 0, 1], visible: true,
       pitch: 4, purpose: 'p', catalog_code: 'X1', catalog_unit: 'EA', framing: { plan: 1 },
       framing_suppressed: true, in_group: 'grp', unit_cost: 3, rev_id: 'r1', rev_page: 0,
-      scale: '1/4"', group_id: 'gp', own_value: 10, value: 15, points: [[1, 1], [9, 1], [9, 9]] };
+      scale: '1/4"', group_id: 'gp', own_value: 10, value: 15, points: [[1, 1], [9, 1], [9, 9]],
+      // the floor rounds: 'Do not include', the extras, an applied list
+      framing_excluded: ['use:floor joist'], framing_line_adds: { 'use:rim joist': { n: 2, mode: 'units' } },
+      framing_applied: { at: 'x', lines: 1, by_hand: 0, gen: [{ name: 'Studs', qty: 1, framing_gen: true }] } };
     const heir = { type: 'area', name: 'R', label: 'R', visible: false, cost_type: 'material',
       unit_cost: 9, group_id: 'gp', group_child: true, value: 5, points: [[2, 2], [8, 2], [8, 8]] };
     const took = h => (h ? Object.keys(doomed).filter(k => k !== 'value'
@@ -2610,6 +2613,51 @@ if (!(await haveDesktopSource())) {
     const [deskHeir] = desktopReopens([], [], [[structuredClone(doomed), structuredClone(heir)]]).heirs;
     eq('a main shape\'s heir takes over what the desktop\'s heir takes, and no more',
       took(pp.measurements[1][0]), took(deskHeir));
+    eq('...the floor rounds\' three among them (framing_excluded, framing_line_adds, framing_applied)',
+      ['framing_applied', 'framing_excluded', 'framing_line_adds'].filter(k => (took(deskHeir) || []).includes(k)),
+      ['framing_applied', 'framing_excluded', 'framing_line_adds']);
+    // A floor drawn as several rooms: the main shape's own pieces and notes
+    // (the ones that name no room) are named after it before it hands the
+    // item on (desktop _pin_floor_room_edits, round 5/6) -- they do not move
+    // onto the heir's room. A new room id is random on both sides: read as NEW.
+    {
+      const floorParams = { _floor_edits: [{ id: 'a', op: 'add', kind: 'joist_run' },
+        { id: 'b', op: 'add', kind: 'girder', room: 'rkeep001' }],
+      _picture_notes: [{ id: 'n1', kind: 'text', text: 'check', pts: [[1, 2]] }, { id: 'n2', room: '' }],
+      'Joist size': '2x10' };
+      const cases = [
+        ['a floor\'s main shape with no room of its own', { ...structuredClone(doomed),
+          framing: { assembly: 'floor', params: structuredClone(floorParams) } }],
+        ['a floor\'s main shape named already', { ...structuredClone(doomed), floor_room: 'rmine001',
+          framing: { assembly: 'floor', params: structuredClone(floorParams) } }],
+        ['a wall: nothing is named', { ...structuredClone(doomed),
+          framing: { assembly: 'wall', params: structuredClone(floorParams) } }],
+      ];
+      const known = new Set(['rkeep001', 'rmine001']);
+      const roomsOf = h => JSON.parse(JSON.stringify(h && h.framing, (k, v) => (k === 'room'
+        && typeof v === 'string' && /^r[0-9a-f]{8}$/.test(v) && !known.has(v) ? 'NEW' : v)));
+      const pairs = () => cases.map(([, d]) => [structuredClone(d), structuredClone(heir)]);
+      const deskDrop = desktopReopens([], [], [], { drop: pairs() }).heirs;
+      const deskLeave = desktopReopens([], [], [], { leave: pairs() }).heirs;
+      const deskHeirs = deskDrop;
+      cases.forEach(([label, d], k) => {
+        const q = new Project();
+        q.loadFrom({ metadata: {}, annotations: {}, pageCount: 2,
+          measurements: { 0: [structuredClone(d)], 1: [structuredClone(heir)] } });
+        q.dropShapes([q.measurements[0][0]._uid]);
+        eq(`${label}: the heir's pieces and notes are named as the desktop's heir's (Delete)`,
+          roomsOf(q.measurements[1][0]), roomsOf(deskDrop[k]));
+        const r = new Project();
+        r.loadFrom({ metadata: { page_labels: ['A', 'B'] }, annotations: {}, pageCount: 2,
+          measurements: { 0: [structuredClone(d)], 1: [structuredClone(heir)] } });
+        promoteMastersLeaving(r.measurements, 0);
+        eq(`${label}: ...and the same when its SHEET goes (promoteMastersLeaving)`,
+          roomsOf(r.measurements[1][0]), roomsOf(deskLeave[k]));
+      });
+      eq('...a room was named at all where one was owed',
+        [roomsOf(deskHeirs[0])?.params?._floor_edits?.[0]?.room, roomsOf(deskHeirs[1])?.params?._picture_notes?.[0]?.room],
+        ['NEW', 'rmine001']);
+    }
     // ...and the item's TAKEOFF goes with it (desktop 3.08 _promote_child ->
     // _set_takeoff_list), never through the key loop: SET from a Deck main
     // shape onto an untagged run (a split 3.07 left), read trimmed; POPPED

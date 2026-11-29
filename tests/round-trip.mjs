@@ -5,9 +5,12 @@
 // takeoff_list tag on every other item that belongs to a takeoff) and a key
 // no build of this app knows on every item: each must come back exactly as
 // it went in. Per item, the key set comes back whole but for the runtime keys
-// this app never writes (RUNTIME, project.js RUNTIME_KEYS: the desktop's ppf
-// among them) and the `visible: true` it adds where a file had none (spec
-// G10: both predate takeoff lists, and the desktop reads them the same way).
+// this app never writes (RUNTIME, project.js RUNTIME_KEYS) and the
+// `visible: true` it adds where a file had none (spec G10: both predate
+// takeoff lists, and the desktop reads them the same way). The desktop's own
+// ppf stamp is NOT among them since the floor rounds made it load-bearing
+// (desktop _framing_ppf): a ppf the file had comes back, the same number; a
+// ppf this app worked out never reaches the file.
 import { readFile } from 'node:fs/promises';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +20,7 @@ import { PageStore } from '../js/core/page-store.js';
 import { takeoffListScoped } from '../js/core/takeoff-lists.js';
 import { LIBRARY, haveLibrary, skip } from './config.mjs';
 
-const RUNTIME = new Set(['_uid', 'ppf', 'ppf_recovered', 'scale_label', 'self_intersects']);
+const RUNTIME = new Set(['_uid', 'ppf_recovered', 'scale_label', 'self_intersects']);
 const TAG = 'takeoff_list';
 const FUTURE = 'zz_round_trip_future_key';
 const TL_META = { takeoff_lists: [{ list_id: 'tl-rt000001', label: 'Deck' }],
@@ -126,9 +129,14 @@ for await (const p of walk(ROOT)) {
     if (back.length !== lst.length) { problems.push(`page ${pg}: ${lst.length} items -> ${back.length}`); continue; }
     for (let i = 0; i < lst.length; i++) {
       const a = lst[i], b = back[i];
-      const want = Object.keys(a).filter(k => !RUNTIME.has(k)).sort().join();
+      const want = Object.keys(a).filter(k => !RUNTIME.has(k)
+        && !(k === 'ppf' && !(Number(a.ppf) > 0))).sort().join();
       const got = Object.keys(b).filter(k => !(k === 'visible' && !('visible' in a))).sort().join();
       if (got !== want) { problems.push(`page ${pg} item ${i}: keys ${want} -> ${got}`); break; }
+      if (Number(a.ppf) > 0 && b.ppf !== a.ppf) {
+        problems.push(`page ${pg} item ${i}: the file's own ppf ${a.ppf} -> ${b.ppf}`);
+        break;
+      }
       if (JSON.stringify(b[TAG]) !== JSON.stringify(a[TAG]) || JSON.stringify(b[FUTURE]) !== JSON.stringify(a[FUTURE])) {
         problems.push(`page ${pg} item ${i}: ${TAG} ${a[TAG]} -> ${b[TAG]}, ${FUTURE} ${JSON.stringify(a[FUTURE])} -> ${JSON.stringify(b[FUTURE])}`);
         break;
@@ -139,7 +147,7 @@ for await (const p of walk(ROOT)) {
   if (keyed !== nth) problems.push(`${nth} items sent, ${keyed} came back with every key`);
 
   const written = JSON.stringify(project.buildSaveMetadata());
-  for (const k of ['"_uid"', '"ppf"', '"ppf_recovered"', '"scale_label"']) {
+  for (const k of ['"_uid"', '"ppf_recovered"', '"scale_label"']) {
     if (written.includes(k)) problems.push(`runtime key leaked: ${k}`);
   }
 

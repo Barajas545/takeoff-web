@@ -48,6 +48,12 @@
 //      same items, tags, Groups (the heirs in none: desktop 3.08's
 //      set-or-pop) and totals; this app's save of it, twice the same bytes,
 //      reopens on the desktop as made, in silence.
+//   8. THE FLOOR ROUNDS: the DESKTOP makes framed floors with every key its
+//      rounds 1-6 write (rooms, pieces and notes with and without a room,
+//      an extra, a line left out, counted nails, an applied floor, on a
+//      calibrated sheet); this app's untouched save reopens equal and
+//      silent; its Materials-manager edits and a main shape's Delete leave
+//      the job the desktop's own doors leave doing the same.
 //
 // Needs the desktop source and its Python (PyQt5, PIL); SKIPS otherwise.
 // Nothing it writes is kept: a temp folder, removed at the end.
@@ -77,6 +83,8 @@ import {
 } from '../js/core/classify.js';
 import { takeoffListOf, inTakeoffList, takeoffNamingOf, WEB_TAKEOFF } from '../js/core/takeoff-lists.js';
 import { DESKTOP_SRC, haveDesktopSource, skip } from './config.mjs';
+import * as FLL from '../js/core/framing-lines.js';
+import { mergeEdit, noteRemoved, materialsResult } from '../js/ui/assemblies.js';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -839,6 +847,143 @@ try {
     && two7b.heard.every(([, t]) => t === '') && JSON.stringify([two7b.healWords, two7b.healAgain, d7b.asked])
     === JSON.stringify([[], '', []]), JSON.stringify([two7b.heard, two7b.healWords, d7b.asked]));
   for (const k of ['labels', 'counted', 'sums', 'groups']) eq(`...reopened: ${k}`, d7b[k], webSummary(p7b)[k]);
+
+  // ═══ 8. the floor rounds: every new key through a web open, edit and save ═══
+  // The DESKTOP makes three framed floors with every key its floor rounds
+  // write (rooms, pieces and notes with and without a room, an extra, a line
+  // left out, counted nails, an applied floor, on a calibrated sheet whose
+  // scale LABEL is not its stamp). THIS APP opens and saves it untouched:
+  // the desktop reopens it equal, in silence, twice the same bytes. Then
+  // THIS APP edits it -- the Materials manager on the floor with the extra
+  // (a quantity typed over the extra's line, a price on a counted nail line,
+  // an engine line removed) and on the applied floor (a frozen line renamed,
+  // one removed), and the floor's MAIN shape deleted -- and the DESKTOP does
+  // the same edits with its own doors on the same file: both saves reopen on
+  // the desktop as the same job, by its own readers.
+  console.log('\n-- 8. the floor rounds: rooms, pieces, notes, extras, left out, applied, counted nails --');
+  {
+    const made = path.join(dir, 'floor.takeoff');
+    await desktop('make-floor', made);
+    const c0 = await desktop('check-floor', made);
+    const reads0 = c0.reads || {};
+    ok('the desktop made it: a floor of three rooms with an extra, a line left out and counted nails; an applied floor',
+      reads0['Floor R'] && reads0['Floor R'].adds.length === 1 && reads0['Floor R'].excluded.length === 1
+      && reads0['Floor R'].counted > 0 && reads0['Floor A'] && reads0['Floor A'].applied
+      && reads0['Floor A'].marks > 0, JSON.stringify(reads0));
+    const quiet = c => c.unsaved === false && (c.heard || []).every(([, t]) => t === '') && !(c.asked || []).length;
+    ok('...and opening it puts nothing right and says nothing', quiet(c0), JSON.stringify([c0.heard, c0.asked]));
+    const fileBytes = await readFile(made);
+    const f0 = await openProject(new Blob([fileBytes]));
+    const keysIn = (rows, k) => rows.filter(([, m]) => k in m).length;
+    ok('...every key is in the file: framing_excluded, framing_line_adds, framing_applied, floor_room, '
+      + 'box_of, framing_add, an int mark, the pieces\' and notes\' rooms, every shape\'s ppf',
+      keysIn(c0.rows, 'framing_excluded') && keysIn(c0.rows, 'framing_line_adds') && keysIn(c0.rows, 'framing_applied')
+      && keysIn(c0.rows, 'floor_room') && c0.rows.every(([, m]) => Number(m.ppf) > 0)
+      && JSON.stringify(c0.rows).includes('"box_of"') && JSON.stringify(c0.rows).includes('"framing_add"')
+      && JSON.stringify(c0.rows).includes('"_picture_notes"') && JSON.stringify(c0.rows).includes('"framing_applied":0'));
+
+    // (a) opened and saved, nothing changed
+    const [pa, sa] = loadT(f0);
+    const b1 = await saveOf(pa, sa);
+    const b1b = await saveOf(pa, sa);
+    ok('this app saves it twice: the same bytes', b1.length === b1b.length && b1.every((x, i) => x === b1b[i]));
+    const p1 = path.join(dir, 'floor-web.takeoff');
+    await writeFile(p1, b1);
+    const c1 = await desktop('check-floor', p1);
+    ok('the desktop reopens this app\'s save in silence', quiet(c1), JSON.stringify([c1.heard, c1.asked]));
+    // (the one key this app adds: `visible: true` where a desktop item has
+    // none -- spec G10, read the same by both programs)
+    const seen = rows => rows.map(([l, m]) => [l, Object.fromEntries(Object.entries(m)
+      .filter(([k, v]) => !(k === 'visible' && v === true)))]);
+    ok('...where it adds anything, it is only `visible: true`', c1.rows.every(([, m], i) =>
+      Object.keys(m).filter(k => !(k in c0.rows[i][1])).every(k => k === 'visible' && m[k] === true)));
+    eq('...every item whole, key for key: rooms, pieces, notes, extras, left out, applied, counted, ppf',
+      seen(c1.rows), seen(c0.rows));
+    eq('...and its readers read the same: extras, left out, applied, int marks, counted, each shape\'s scale',
+      c1.reads, c0.reads);
+
+    // (b) edited here, and the same edits by the desktop's own doors
+    const [pe, se] = loadT(await openProject(new Blob([fileBytes])));
+    const main = name => [...pe.allItems()].map(([, m]) => m).find(m => m.name === name && !m.group_child);
+    const formOf = (ex, changes) => ({   // what assemblies.js editLine closes with
+      name: String(ex.name || '').trim(), purpose: String(ex.purpose || '').trim(),
+      qty: Number(ex.qty ?? ex.qty_per ?? 1) || 0,
+      qty_mode: ex.qty_mode ?? (('qty_per' in ex && !('qty_mode' in ex)) ? 'per_unit' : 'total'),
+      unit: String(ex.unit || 'each').trim() || 'each', unit_cost: Number(ex.unit_cost ?? 0) || 0,
+      cost_type: ex.cost_type || 'material', floor_level: String(ex.floor_level || '').trim(),
+      category: String(ex.category || '').trim(), sub_category: String(ex.sub_category || '').trim(),
+      notes: ex.notes || '', ...changes });
+    const edits = [];
+    const manage = (item, plan) => {
+      let lines = (item.associated_items || []).map(l => ({ ...l }));
+      const suppressed = Array.isArray(item.framing_suppressed) ? [...item.framing_suppressed] : [];
+      const desk = [];
+      for (const [pick, change] of plan) {
+        const i = lines.findIndex(pick);
+        if (i < 0) { ok('a line to edit is there', false, String(pick)); continue; }
+        const l = lines[i];
+        const ref = { key: FLL.lineKey(l), mark: Number.isInteger(l.framing_applied) ? l.framing_applied : null };
+        if (change) {
+          const form = formOf(l, change);
+          lines[i] = mergeEdit(l, form);
+          desk.push({ do: 'edit', ...ref, form });
+        } else {
+          noteRemoved(suppressed, lines.splice(i, 1)[0]);
+          desk.push({ do: 'delete', ...ref });
+        }
+      }
+      pe.setMaterials(item._uid, materialsResult(item, lines, suppressed));
+      edits.push({ op: 'materials', item: item.name, lines: desk });
+    };
+    const fR = main('Floor R');
+    const xLine = (fR.associated_items || []).find(l => l.framing_add);
+    manage(fR, [
+      [l => l === xLine || (l.framing_add && l.name === xLine.name), { qty: Number(xLine.qty) + 5 }],
+      [l => FLL.countedBoxOf(l) > 0, { unit_cost: 0.02 }],
+      [l => l.framing_gen && /^subfloor/i.test(String(l.purpose || '')) && !FLL.countedBoxOf(l), null],
+    ]);
+    const fA = main('Floor A');
+    manage(fA, [
+      [l => l.framing_applied === 0, { name: 'Joists (his own name)' }],
+      [l => l.framing_applied === 1, null],
+    ]);
+    const onX1 = pe.measurements[idxOf(pe, 'X1.0')] || [];
+    pe.dropShapes([onX1.find(m => m.name === 'Floor R' && !m.group_child)._uid]);
+    edits.push({ op: 'delete-shape', item: 'Floor R', sheet: 'X1.0' });
+    const heirR = main('Floor R');
+    ok('this app: the extra went with the typed quantity, the removal is remembered, the frozen line kept its mark',
+      heirR && !('framing_line_adds' in heirR) && (heirR.framing_suppressed || []).length === 1
+      && (main('Floor A').associated_items || []).some(l => l.name === 'Joists (his own name)' && l.framing_applied === 0),
+      JSON.stringify([heirR && heirR.framing_line_adds, heirR && heirR.framing_suppressed]));
+    ok('...and the deleted room\'s own piece and note were named after it before it went',
+      heirR && heirR.framing.params._floor_edits.find(e => e.id === 'run1').room
+      && heirR.framing.params._picture_notes.find(n => n.id === 'n1').room
+      === heirR.framing.params._floor_edits.find(e => e.id === 'run1').room,
+      JSON.stringify(heirR && heirR.framing.params._floor_edits));
+    const b2 = await saveOf(pe, se);
+    const b2b = await saveOf(pe, se);
+    ok('this app saves the edited job twice: the same bytes', b2.length === b2b.length && b2.every((x, i) => x === b2b[i]));
+    const p2 = path.join(dir, 'floor-web-edited.takeoff');
+    await writeFile(p2, b2);
+    const editsPath = path.join(dir, 'floor-edits.json');
+    await writeFile(editsPath, JSON.stringify(edits));
+    const p3 = path.join(dir, 'floor-desk-edited.takeoff');
+    await desktop('edit-floor', made, editsPath, p3);
+    const c2 = await desktop('check-floor', p2);
+    const c3 = await desktop('check-floor', p3);
+    ok('the desktop reopens this app\'s edited save in silence', quiet(c2), JSON.stringify([c2.heard, c2.asked]));
+    // a room named when its shape went is random on both sides
+    const known = new Set(JSON.stringify(c0.rows).match(/"r[0-9a-z]{8}"/g) || []);
+    const masked = rows => JSON.parse(JSON.stringify(rows, (k, v) => ((k === 'room' || k === 'floor_room')
+      && typeof v === 'string' && /^r[0-9a-f]{8}$/.test(v) && !known.has(`"${v}"`) ? 'NEW' : v)));
+    eq('...every item as the desktop\'s own edits leave it: the lines, the decisions beside them, the rooms',
+      seen(masked(c2.rows)), seen(masked(c3.rows)));
+    eq('...and its readers read the same of both', c2.reads, c3.reads);
+    ok('...the applied floor says what was changed and removed, as after its own edit',
+      c2.reads['Floor A'] && c2.reads['Floor A'].changes && c2.reads['Floor A'].changes[0].length === 1
+      && c2.reads['Floor A'].changes[1].length === 1 && c2.reads['Floor A'].marksInt,
+      JSON.stringify(c2.reads['Floor A']));
+  }
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

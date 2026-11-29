@@ -34,7 +34,10 @@
 //       whose run is still filed in one (3.07's put-back) hands on "no
 //       Group": the heir's stale in_group is popped, as the desktop's
 //       _promote_child pops it since its round 3 fixes (R3RF-2); v31's
-//       heir kept it.
+//       heir kept it. And since the desktop's floor rounds a shape's OWN
+//       ppf stamp (desktop _stamp_ppf, read first by _framing_ppf) is
+//       written back where the file had it -- v31 dropped it; the v31
+//       comparisons below take it off both sides and check it apart.
 //   T11 the source: nothing outside takeoff-lists.js assigns, deletes or
 //       defaults the three keys; the one writer of the tag is
 //       setTakeoffList, called by promoteChild and addItem alone;
@@ -498,6 +501,12 @@ const MAIN_EDITS = [
   }],
 ];
 
+/** The saved items without the shapes' own ppf: v31 dropped the file's stamp. */
+const noPpf = s => ({ ...s, measurements: Object.fromEntries(Object.entries(s.measurements)
+  .map(([k, l]) => [k, l.map(m => { const c = { ...m }; delete c.ppf; return c; })])) });
+const ppfs = s => Object.values(s.measurements).flat().map(m => m.ppf ?? null);
+const ORIG_PPF = ppfs(await M.openProject(new Blob([MAIN_ONLY])));
+
 async function savedAfter(mods, edit) {
   const { p, store } = await fresh(mods, MAIN_ONLY);
   const canvas = { addEventListener() {}, setPointerCapture() {}, releasePointerCapture() {},
@@ -523,7 +532,11 @@ for (const [name, edit] of MAIN_EDITS) {
   ok(`Main only · ${name}: no item carries a tag`, tagsIn(now.measurements) === 0);
   if (v31) {
     const was = await savedAfter(v31, edit);
-    eq(`Main only · ${name}: the save is v31's save, metadata and items`, canon(now), canon(was));
+    eq(`Main only · ${name}: the save is v31's save, metadata and items (the file's own ppf apart)`,
+      canon(noPpf(now)), canon(noPpf(was)));
+    ok(`Main only · ${name}: ...every shape the file stamped keeps its ppf; nothing else gains one`,
+      ppfs(now).every(v => v === null || ORIG_PPF.includes(v)) && ppfs(now).filter(v => v !== null).length > 0
+      && ppfs(was).every(v => v === null), canon(ppfs(now)));
   }
 }
 {
@@ -550,7 +563,8 @@ for (const [name, edit] of MAIN_EDITS) {
     const was = await savedAfter(v31, edit);
     eq('Main only · ...where v31\'s heir lost it', heir(was) ? heir(was).in_group ?? null : 'no heir', null);
     if (heir(now)) delete heir(now).in_group;
-    eq('Main only · ...and that one key is the only difference from v31\'s save, metadata and items', canon(now), canon(was));
+    eq('Main only · ...and that one key is the only difference from v31\'s save, metadata and items',
+      canon(noPpf(now)), canon(noPpf(was)));
   }
   // ...and its other half (desktop 3.08's round 3 fixes, R3RF-2): the item
   // in NO Group, its X2.0 run still filed in Stairs (as 3.07's put-back of a
@@ -573,7 +587,7 @@ for (const [name, edit] of MAIN_EDITS) {
     eq('Main only · ...where v31\'s heir kept the stale Group', heir(wasS) ? heir(wasS).in_group ?? null : 'no heir', GI);
     if (heir(wasS)) delete heir(wasS).in_group;
     eq('Main only · ...and that one key is the only difference from v31\'s save, metadata and items',
-      canon(nowS), canon(wasS));
+      canon(noPpf(nowS)), canon(noPpf(wasS)));
   }
 }
 {

@@ -61,6 +61,7 @@ const PORTABLE = [
   'takeoff-lists-view',  // what is painted is what is tapped, deleted, listed, badged and counted onto: Main's; and said so
   'takeoff-lists-outputs', // every report, table and export is Main's and names it; Main-only reports and writes as v31
   'takeoff-lists-browser', // by real taps: said on open, in the title and the list; Deck's pixels take nothing (skips without Chrome)
+  'framing-lines',      // a framed item's lines: keys, roles, extras, applied, room pins, nail boxes == the desktop's framing.py + viewer (skips without its source)
 ];
 
 // NEEDS THE LIBRARY: these read the estimator's real projects, which is the

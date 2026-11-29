@@ -1,0 +1,349 @@
+// A framed item's lines, as the web reads and edits them == the desktop's own
+// functions (its floor rounds 1-6).
+//
+// The desktop remembers what he did to a framed item's lines by IDENTITY:
+// framing_suppressed (line keys removed in the Materials manager),
+// framing_excluded and framing_line_adds (by what a line is FOR: "use:"
+// roles, old "for:" ones migrated), framing_applied (a frozen list, an INT
+// mark on each frozen line). And since round 4 a framed item COUNTS its nails
+// and screws (box_of), boxed only on the job's totals.
+//
+// tests/framing-lines-python-truth.py imports framing.py and lifts the
+// viewer's report and Materials-manager members by text; this runs
+// js/core/framing-lines.js, js/ui/report-html.js and js/ui/assemblies.js on
+// the same inputs:
+//
+//   1. every line the engine makes (every assembly, every choice, counted
+//      and boxed nails) + edge cases: key, role, purpose stem, box
+//   2. stored roles: migrate, words, lists; stored extras: what they mean
+//   3. numbers in words; the job's boxes; '120 EA · 36 LF' with counted
+//      nails as a count (subtotal) or as boxes (a job's total)
+//   4. the Materials manager: an edit, a removal, OK -- the item after it,
+//      and the desktop's own applied_changes / line_adds_of judging the
+//      web's result
+//   5. a floor of several rooms: the main shape's pieces and notes pinned
+//   6. the reports' wiring, by text
+//
+// Needs the desktop source (PTT_DESKTOP_SRC): it SKIPS without it.
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { DESKTOP_SRC, haveDesktopSource, skip } from './config.mjs';
+import * as FL from '../js/core/framing-lines.js';
+import { unitTotals } from '../js/ui/report-html.js';
+import { mergeEdit, noteRemoved, materialsResult, engineWords, framingNotes } from '../js/ui/assemblies.js';
+
+const run = promisify(execFile);
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!await haveDesktopSource()) skip('no desktop source at ' + DESKTOP_SRC);
+
+let fails = 0;
+let checks = 0;
+const shown = new Set();
+function ok(label, cond, detail = '') {
+  checks += 1;
+  if (cond) return;
+  fails += 1;
+  if (shown.has(label) && fails > 40) return;
+  shown.add(label);
+  console.log(`    FAIL ${label}${detail ? `\n         ${String(detail).slice(0, 600)}` : ''}`);
+}
+const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map(kk => [kk, x[kk]])) : x));
+
+async function python(args, input) {
+  const p = execFile('python', ['-B', path.join(here, 'framing-lines-python-truth.py'), ...args],
+    { maxBuffer: 1 << 28 });
+  if (input !== undefined) { p.stdin.end(input); }
+  let out = '';
+  let err = '';
+  p.stdout.on('data', d => { out += d; });
+  p.stderr.on('data', d => { err += d; });
+  await new Promise(res => p.on('close', res));
+  if (!out.trim()) throw new Error(err || 'no output');
+  return JSON.parse(out);
+}
+
+const T = await python([DESKTOP_SRC]);
+if (T.error) {
+  console.log(`    FAIL the desktop's framing-line members could not be lifted and run:\n    ${T.error}`);
+  console.log('\n1 check FAILED');
+  process.exit(1);
+}
+
+console.log('-- 1. every line the engine makes: its key, what it is for, its box --');
+let nCounted = 0;
+T.lines.forEach((m, i) => {
+  const t = T.lineTruth[i];
+  const got = { key: FL.lineKey(m), role: FL.lineRole(m), stem: FL.purposeStem(m.purpose),
+    norm: FL.normalizeKey(m.framing_key), counted: FL.countedBoxOf(m) > 0, box: FL.countedBoxOf(m) };
+  if (t.counted) nCounted += 1;
+  for (const k of Object.keys(t)) {
+    ok(`line ${k} == framing.py`, got[k] === t[k],
+      `${JSON.stringify(m).slice(0, 200)}: web ${JSON.stringify(got[k])}, desktop ${JSON.stringify(t[k])}`);
+  }
+});
+ok('the corpus has the engine\'s counted nail lines', nCounted > 50, nCounted);
+ok('...and its roles', T.roles.length > 60, T.roles.length);
+console.log(`   ${T.lines.length} lines, ${nCounted} of them counted nails or screws`);
+
+console.log('-- 2. stored roles and extras --');
+T.roles.forEach((r, i) => {
+  ok('migrate_role == framing.py', FL.migrateRole(r) === T.roleTruth[i].migrated,
+    `${r}: ${FL.migrateRole(r)} vs ${T.roleTruth[i].migrated}`);
+  ok('role_words == framing.py', FL.roleWords(r) === T.roleTruth[i].words,
+    `${r}: ${FL.roleWords(r)} vs ${T.roleTruth[i].words}`);
+});
+T.lists.forEach((l, i) => ok('roles_of == framing.py', canon(FL.rolesOf(l)) === canon(T.listsTruth[i]),
+  `${canon(l)}: ${canon(FL.rolesOf(l))} vs ${canon(T.listsTruth[i])}`));
+T.adds.forEach((a, i) => {
+  const got = [...FL.lineAddRoles({ framing_line_adds: a })].sort();
+  ok('the extras an item holds == framing.line_adds_of', canon(got) === canon(T.addsTruth[i]),
+    `${canon(a)}: ${canon(got)} vs ${canon(T.addsTruth[i])}`);
+});
+
+console.log('-- 3. numbers, boxes and unit totals --');
+T.nums.forEach((x, i) => {
+  const t = T.numTruth[i];
+  ok('_num_words', FL.numWords(x) === t.num, `${x}: ${FL.numWords(x)} vs ${t.num}`);
+  ok('_count_words', FL.countWords(x) === t.count, `${x}: ${FL.countWords(x)} vs ${t.count}`);
+  if (t.ceil !== null) ok('ceil_int', FL.ceilInt(x) === t.ceil, `${x}: ${FL.ceilInt(x)} vs ${t.ceil}`);
+  ok('extra_words (units)', FL.extraWords({ n: x }) === t.extra_u, `${x}: ${FL.extraWords({ n: x })} vs ${t.extra_u}`);
+  ok('extra_words (pct)', FL.extraWords({ n: x, mode: 'pct' }) === t.extra_p);
+});
+T.pools.forEach((p, i) => {
+  ok('pool_boxes == framing.py', canon(FL.poolBoxes(p)) === canon(T.poolTruth[i]),
+    `${canon(FL.poolBoxes(p))}\n         vs ${canon(T.poolTruth[i])}`);
+  ok('...and the viewer\'s _job_boxes', canon(FL.poolBoxes(p)) === canon(T.jobBoxTruth[i]));
+});
+T.totSets.forEach((s, i) => {
+  const es = s.map(e => ({ name: e.name, unit: e.unit, qty: e.qty, boxOf: e.box_of }));
+  ok('a subtotal == _unit_totals (counted nails said as a count)', unitTotals(es) === T.totalsTruth[i].open,
+    `${unitTotals(es)}\n         vs ${T.totalsTruth[i].open}`);
+  ok('a job\'s total == _unit_totals(boxed=True)', unitTotals(es, true) === T.totalsTruth[i].boxed,
+    `${unitTotals(es, true)}\n         vs ${T.totalsTruth[i].boxed}`);
+});
+ok('an old job\'s totals read as before: no "counted", no BOX added',
+  unitTotals([{ unit: 'EA', qty: 3 }, { unit: 'LF', qty: 10 }], true) === '10 LF   ·   3 EA');
+
+console.log('-- 3b. the Quantity Summary and the Material List of a job with counted nails --');
+const strip = s => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+  .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+const PARENTS = new Set(['Floor 1', 'Floor 2', 'Old floor']);
+function deskRollup(html) {
+  const out = [];
+  for (const m of html.matchAll(/<tr(?: bgcolor="[^"]*")?><td>(.*?)<\/td><td align="right">(.*?)<\/td><td>(.*?)<\/td>(?:<td align="right"><b>(.*?)<\/b><\/td>)?<td align="right">(\d+)<\/td><\/tr>/g)) {
+    out.push([strip(m[1]), m[2], strip(m[3]), m[4] === undefined ? null : strip(m[4]), Number(m[5])]);
+  }
+  return out.filter(r => !PARENTS.has(r[0])).sort((a, b) => (a[0] + a[2] < b[0] + b[2] ? -1 : 1));
+}
+function webRollup(html) {
+  const out = [];
+  for (const m of html.matchAll(/<tr><td>(.*?)<\/td><td class="n">(.*?)<\/td><td>(.*?)<\/td><td class="n">(\d+)<\/td>(?:<td class="n">(.*?)<\/td>)?<\/tr>/g)) {
+    out.push([strip(m[1]), m[2], strip(m[3]), m[5] === undefined ? null : strip(m[5]), Number(m[4])]);
+  }
+  return out.filter(r => !PARENTS.has(r[0])).sort((a, b) => (a[0] + a[2] < b[0] + b[2] ? -1 : 1));
+}
+function deskBand(html) {
+  const at = html.indexOf('Nails and screws - whole job');
+  if (at < 0) return { band: null, rows: (html.match(/font-size:11pt;color:[^;]*;font-weight:bold;">/g) || []).length };
+  const tail = html.slice(at);
+  const band = [...tail.matchAll(/font-weight:bold;">([^<]*)<\/span><\/td><td[^>]*><span[^>]*>&nbsp;([^<]*)<\/span><\/td><td[^>]*><span style="font-size:10pt;font-weight:bold;">([^<]*)<\/span><\/td><td[^>]*><span[^>]*>&nbsp;([^<]*)<\/span>/g)]
+    .map(m => [strip(m[1]), strip(m[2]), strip(m[3]), strip(m[4])]);
+  const rows = (html.slice(0, at).match(/font-size:11pt;color:[^;]*;font-weight:bold;">/g) || []).length;
+  return { band, rows };
+}
+function webBand(html) {
+  const at = html.indexOf('Nails and screws - whole job');
+  const head = at < 0 ? html : html.slice(0, at);
+  const rows = (head.match(/<tr><td>/g) || []).length;
+  if (at < 0) return { band: null, rows };
+  const band = [...html.slice(at).matchAll(/<tr><td>(.*?)<\/td><td>(.*?)<\/td><td class="n">(.*?)<\/td><td>(.*?)<\/td>/g)]
+    .map(m => [strip(m[3]), strip(m[4]), strip(m[1]), strip(m[2])]);
+  return { band, rows };
+}
+const R = await import('../js/ui/reports.js');
+const { Project } = await import('../js/core/project.js');
+T.jobs.forEach((job, i) => {
+  const items = job.map(([name, floor, it], k) => ({
+    ...structuredClone(it), type: 'area', name, label: name, floor_level: floor, category: 'Framing',
+    cost_type: 'material', value: 768, ppf: 10, visible: true, sort_order: k + 1,
+    points: [[0, 0], [320, 0], [320, 240], [0, 240]],
+  }));
+  const p = new Project();
+  p.loadFrom({ metadata: { project_name: 'Job', page_labels: ['X1.0'], dpi: 150 },
+    measurements: { 0: items }, annotations: {}, pageCount: 1 });
+  for (const costs of ['yes', '']) {
+    const opts = { groupBy: 'ft', notes: false, sheets: false, materials: true, subtotals: true,
+      costs: !!costs, totalsOnly: false };
+    const t = T.reportTruth[i][costs];
+    const wr = webRollup(R.buildReportHtml(p, () => 'X1.0', 'rollup', {}, opts));
+    const dr = deskRollup(t.rollup);
+    ok(`job ${i}${costs ? ' (costs)' : ''}: the Quantity Summary's material lines == the desktop's `
+      + '(counted nails as the job\'s boxes, beside an old item\'s, the count said)',
+    canon(wr) === canon(dr), `${canon(wr.filter(r => r[2] === 'BOX'))}\n         vs ${canon(dr.filter(r => r[2] === 'BOX'))}`);
+    const wb = webBand(R.buildReportHtml(p, () => 'X1.0', 'matlist', {}, opts));
+    const db = deskBand(t.matlist);
+    ok(`job ${i}: the Material List's last band "Nails and screws - whole job" == the desktop's`,
+      canon(wb.band) === canon(db.band), `${canon(wb.band)}\n         vs ${canon(db.band)}`);
+    ok(`job ${i}: ...and the rooms above it list the same number of lines (counted ones not among them)`,
+      wb.rows === db.rows, `${wb.rows} vs ${db.rows}`);
+  }
+  const est = R.buildReportHtml(p, () => 'X1.0', 'mto', {}, { groupBy: 'ft', notes: false, sheets: false,
+    materials: true, subtotals: true, costs: false, totalsOnly: false });
+  const sect = (est.match(/MATERIAL TOTAL: &nbsp;([^<]*)</) || [])[1] || '';
+  const counted = items.flatMap(it => it.associated_items).filter(a => FL.countedBoxOf(a));
+  if (counted.length) {
+    ok(`job ${i}: the Material Takeoff's MATERIAL TOTAL buys the boxes, its subtotals count`,
+      /BOX/.test(sect) && !/counted/.test(sect) && /nails &amp;amp; screws counted|nails &amp; screws counted/.test(est),
+      sect);
+  } else {
+    ok(`job ${i}: an old job's Material Takeoff says nothing of counting`, !/counted|whole job/.test(est));
+  }
+  const csv = R.buildCsv(R.collectRows(p, () => 'X1.0', {}));
+  ok(`job ${i}: the CSV keeps every line's own count, no boxes`,
+    counted.every(a => csv.includes(String(a.qty))) && !/whole job/.test(csv));
+});
+
+console.log('-- 4. the Materials manager: edit, remove, OK --');
+const webItems = [];
+T.scen.forEach((sc, i) => {
+  const t = T.scenTruth[i];
+  const item = structuredClone(sc.item);
+  let lines = (item.associated_items || []).map(l => ({ ...l }));
+  const suppressed = Array.isArray(item.framing_suppressed) ? [...item.framing_suppressed] : [];
+  for (const op of t.ops) {
+    if (op[0] === 'edit') lines[op[1]] = mergeEdit(lines[op[1]], op[3]);
+    else noteRemoved(suppressed, lines.splice(op[1], 1)[0]);
+  }
+  const res = materialsResult(item, lines, suppressed);
+  // what Project.setMaterials writes
+  item.associated_items = res.associated_items;
+  for (const k of ['framing_suppressed', 'framing_line_adds']) {
+    if (res[k] === undefined) delete item[k]; else item[k] = res[k];
+  }
+  webItems.push(item);
+  ok(`${sc.name}: the lines == the desktop's`, canon(item.associated_items) === canon(t.after.associated_items),
+    `${canon(item.associated_items)}\n         vs ${canon(t.after.associated_items)}`);
+  ok(`${sc.name}: ...key for key, in its order`,
+    JSON.stringify(item.associated_items.map(Object.keys)) === JSON.stringify(t.after.associated_items.map(Object.keys)));
+  ok(`${sc.name}: framing_suppressed == the desktop's`,
+    canon(item.framing_suppressed ?? null) === canon(t.after.framing_suppressed ?? null),
+    `${canon(item.framing_suppressed)} vs ${canon(t.after.framing_suppressed)}`);
+  ok(`${sc.name}: the extras left == the desktop's`, canon([...FL.lineAddRoles(item)].sort()) === canon(t.adds));
+  ok(`${sc.name}: framing_line_adds kept or taken off as there`, ('framing_line_adds' in item) === t.hasAdds);
+});
+const judged = await python([DESKTOP_SRC, '--judge'], JSON.stringify(webItems));
+judged.forEach((j, i) => {
+  const t = T.scenTruth[i];
+  ok(`${T.scen[i].name}: the desktop reads the web's extras as its own`, canon(j.adds) === canon(t.adds),
+    `${canon(j.adds)} vs ${canon(t.adds)}`);
+  ok(`${T.scen[i].name}: the desktop's applied_changes of the web's list == of its own`,
+    canon(j.changes) === canon(t.changes), `${canon(j.changes)} vs ${canon(t.changes)}`);
+  ok(`${T.scen[i].name}: every frozen mark is still an int`, j.marksInt, canon(j));
+});
+const withx = T.scen.find(s => s.name.startsWith('a price on the line carrying'));
+const xl = withx.item.associated_items.find(l => l.framing_add);
+ok('the line carrying an extra says it as the desktop does',
+  /^· engine \S+ \+ \S+ extra \(typing a quantity here replaces the extra\)$/.test(engineWords(xl))
+  || /^· engine \S+ \+ \S+% \(typing/.test(engineWords(xl)), engineWords(xl));
+ok('...an engine line says engine, his own line nothing',
+  engineWords({ framing_gen: true }) === '· engine' && engineWords({}) === ''
+  && engineWords({ framing_gen: true, qty_override: 3 }) === '· typed over');
+const exItem = T.scen.find(s => s.name.startsWith('excluded')).item;
+ok('the lines left out on the desktop are named, plainly',
+  framingNotes(exItem).some(t => t.includes('Do not include') && t.includes('floor joist')),
+  canon(framingNotes(exItem)));
+const apItem = T.scen.find(s => s.name.startsWith('an applied')).item;
+ok('an applied list says it is applied', framingNotes(apItem).some(t => t.startsWith('Applied on the desktop')));
+
+console.log('-- 5. a floor of several rooms: the main shape\'s pieces stay with it --');
+T.pins.forEach((p, i) => {
+  const m = structuredClone(p);
+  const before = structuredClone(p);
+  const did = FL.pinFloorRoomEdits(m, m, () => 'r01234567');
+  ok('_pin_floor_room_edits: whether it named anything', did === T.pinTruth[i].did, `${i}`);
+  ok('_pin_floor_room_edits: the shape after it', canon(m) === canon(T.pinTruth[i].after),
+    `${canon(m)}\n         vs ${canon(T.pinTruth[i].after)}`);
+  if (did) {
+    ok('...a NEW params object (an undo snapshot never shares the old one)',
+      m.framing !== p.framing && m.framing.params !== p.framing.params && canon(p) === canon(before));
+  }
+});
+
+console.log('-- 6. the wiring, by text --');
+const desk = await readFile(DESKTOP_SRC, 'utf-8');
+const rep = await readFile(new URL('../js/ui/report-html.js', import.meta.url), 'utf-8');
+const reps = await readFile(new URL('../js/ui/reports.js', import.meta.url), 'utf-8');
+ok('the desktop boxes the report section total, and only it', /tot_str\(sect, boxed=True\)/.test(desk));
+ok('the web boxes MATERIAL TOTAL and GRAND TOTAL, never a subtotal',
+  (rep.match(/totalString\([^)]*, true\)/g) || []).length === 2
+  && /totalString\(sectAcc, opts, true\)/.test(rep) && /totalString\(sorted, opts, true\)/.test(rep)
+  && /totalString\(acc2, opts\)/.test(rep) && /totalString\(acc1, opts\)/.test(rep));
+ok('every material row carries its box (collectItems)', /boxOf: countedBoxOf\(line\)/.test(reps));
+ok('the CSV and the workbook never box: no boxOf in their writers',
+  !/boxOf/.test(reps.slice(reps.indexOf('// ── CSV'))));
+const pv = await readFile(new URL('../js/core/project.js', import.meta.url), 'utf-8');
+const promote = desk.match(/_PROMOTE_KEYS = \(([\s\S]*?)\)/);
+const web = pv.match(/const PROMOTE_KEYS = \[([\s\S]*?)\]/);
+const names = s => [...s.matchAll(/["']([a-z_]+)["']/g)].map(x => x[1]);
+ok('PROMOTE_KEYS == the desktop\'s _PROMOTE_KEYS, in order',
+  promote && web && canon(names(promote[1])) === canon(names(web[1])),
+  `${promote && names(promote[1])} vs ${web && names(web[1])}`);
+
+console.log('-- 7. a framed item changed here: what did not follow, said plainly --');
+{
+  const nouns = desk.match(/_APPLY_NOUN = \{([^}]*)\}/);
+  const pairs = nouns ? [...nouns[1].matchAll(/"([a-z]+)": "([A-Za-z]+)"/g)].map(m => [m[1], m[2]]) : [];
+  ok('the names an item is called by == the desktop\'s _APPLY_NOUN',
+    pairs.length >= 5 && pairs.every(([a, w]) => FL.framedName({ framing: { assembly: a } }) === w
+      && FL.framedName({ name: 'Kitchen', framing: { assembly: a } }) === `${w} Kitchen`
+      && FL.framedName({ name: `${w.toLowerCase()} 2`, framing: { assembly: a } }) === `${w.toLowerCase()} 2`),
+    canon(pairs));
+  ok('...and an applied item\'s sentence is the desktop\'s own (_say_applied_once)',
+    desk.includes('is applied — its materials were not changed.")')
+    && FL.framedChangeWords(apItem) === 'Floor is applied — its materials were not changed.');
+  ok('an item the engine never framed says nothing',
+    FL.framedChangeWords({ name: 'Slab', associated_items: [{ name: 'x' }] }) === ''
+    && FL.framedChangeWords({ framing: { assembly: 'floor' }, associated_items: [{ name: 'mine' }] }) === '');
+  const three = structuredClone(T.scen[0].item);
+  const shapes = [0, 1, 2].map(k => ({ ...structuredClone(k ? {} : three), type: 'area', name: 'Floor',
+    group_id: 'g3', value: 100, points: [[0, 0], [10, 0], [10, 10]], ...(k ? { group_child: true } : {}) }));
+  const p = new Project();
+  p.loadFrom({ metadata: { page_labels: ['A', 'B'] }, measurements: { 0: [shapes[0]], 1: [shapes[1], shapes[2]] },
+    annotations: {}, pageCount: 2 });
+  const uid = p.measurements[0][0]._uid;
+  const probe = p.framedProbe([uid]);
+  p.dropShapes([uid]);
+  ok('deleting a framed floor\'s main shape: the desktop works it out again on opening (two rooms left)',
+    /not changed here .*works them out again when it opens the job/.test(p.framedSay(probe)), p.framedSay(probe));
+  const probe2 = p.framedProbe([p.measurements[1][1]._uid]);
+  p.dropShapes([p.measurements[1][1]._uid]);
+  ok('...one room left: open its Framing on the desktop', /open its Framing on the desktop/.test(p.framedSay(probe2)));
+  const probe3 = p.framedProbe([p.measurements[1][0]._uid]);
+  p.dropShapes([p.measurements[1][0]._uid]);
+  ok('...the last shape gone: nothing is left to speak of', p.framedSay(probe3) === '');
+  const ctl = await readFile(new URL('../js/tools/controller.js', import.meta.url), 'utf-8');
+  const mjs = await readFile(new URL('../js/main.js', import.meta.url), 'utf-8');
+  const asrc = await readFile(new URL('../js/ui/assemblies.js', import.meta.url), 'utf-8');
+  const ipsrc = await readFile(new URL('../js/ui/items-panel.js', import.meta.url), 'utf-8');
+  ok('the manager\'s ✎ and double-click MERGE the form over the line; ✕ remembers an engine line; OK writes the decisions',
+    (asrc.match(/lines\[i\] = mergeEdit\(lines\[i\], patch\)/g) || []).length === 2
+    && /noteRemoved\(suppressed, lines\.splice\(i, 1\)\[0\]\)/.test(asrc)
+    && /close\(materialsResult\(item, lines, suppressed\)\)/.test(asrc)
+    && !/lines\[i\] = patch;/.test(asrc));
+  ok('...main.js opens it on the item\'s MAIN shape and writes it as one undo step (setMaterials -> transact -> markDirty)',
+    /const owner = app\.project\.mainShapeOf\(item\);/.test(mjs)
+    && /app\.project\.setMaterials\(owner\._uid, done, \{ label: 'Materials' \}\)/.test(mjs)
+    && /setMaterials\([^)]*\)[\s\S]{0,400}this\.transact\(label/.test(pv));
+  ok('the Items list says an applied list is applied, as the desktop\'s badge does',
+    /applied \? ' {2}· {2}applied' : ''/.test(ipsrc) && /isApplied\(m\)/.test(ipsrc));
+  ok('the canvas says it after a reshape and a Delete; the item menu\'s Delete too',
+    (ctl.match(/framedSay\(/g) || []).length === 2 && /framedProbe\(\[press\.id\]\)/.test(ctl)
+    && /framedProbe\(here\)/.test(ctl) && /framedProbe\(\[item\._uid\]\)/.test(mjs));
+}
+
+console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- a framed item's lines read, edit and box as the desktop's own functions`);
+process.exit(fails ? 1 : 0);

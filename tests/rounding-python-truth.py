@@ -299,6 +299,13 @@ for _n in TREE.body:
                         IMPORTED.add(_t.id)
 
 PROVIDED_IMPORTS = {"math": math, "json": json}
+# The framing engine, since the floor rounds: a report's unit totals pool the
+# counted nails through its pool_boxes (_job_boxes). framing.py is a pure
+# module beside the viewer; it is the desktop's own, imported as it is.
+sys.path.insert(0, os.path.dirname(os.path.abspath(SRC)))
+sys.dont_write_bytecode = True
+import framing as _framing_module  # noqa: E402
+PROVIDED_IMPORTS["_framing"] = _framing_module
 
 
 def _class(name):

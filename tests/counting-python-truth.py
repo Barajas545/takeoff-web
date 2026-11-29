@@ -132,6 +132,10 @@ WIN_STUBS = {
     # 3.08: the takeoff a Ctrl+Z is to follow, forgotten on a job switch
     # (a view switch the web never makes: it is always in Main)
     "_undo_takeoff_to",
+    # The floor rounds' applied-list sentence for a sheet whose counting
+    # moved an APPLIED item ('Floor is applied -- its materials were not
+    # changed'). It is "" whenever _framing is absent, as it is here.
+    "_applied_moved_words",
 }
 
 # GLPageWidget: the item's drawing, and the multi-shape arithmetic.
@@ -143,6 +147,9 @@ GL_METHODS = ["item_rev_id", "_measurement_group", "_sync_group",
               # whole: a run re-adds its master, a master hands it on.
               "delete_item", "delete_shapes", "delete_selected_measurement",
               "_drop_shape", "_promote_child", "_group_master",
+              # ...and a page going: every main shape on it hands its item to
+              # its first run elsewhere (Delete Page)
+              "_promote_masters_leaving",
               # the count tool's held count, put down on a job switch
               "forget_armed_count", "_pending_name",
               # What is painted on the drawing on screen: the SHEET chip's
@@ -182,7 +189,18 @@ GL_STUBS = {"_measurements", "_current_page", "_main_window", "_undo_stack",
             "_count_category", "_count_named", "_count_left",
             "_last_floor", "_last_category", "_last_sub", "_last_cost_type",
             # 3.08: the takeoff he is in ("" = Main; the web's, always)
-            "_takeoff_list_active"}
+            "_takeoff_list_active",
+            # The floor rounds. The applied-list sentences a Delete says
+            # about an APPLIED item that loses some shapes (they need the
+            # framing engine: [] and "" here, as with _framing absent), the
+            # status line they go to, and the name an item is called by.
+            "_applied_losing", "_applied_left_words", "_applied_drop_words",
+            "_framing_status", "_applied_name",
+            # ...and the room pin: a floor drawn as several rooms whose MAIN
+            # shape goes names its unnamed pieces and notes after it first.
+            # That is not stood in for: Canvas runs the desktop's OWN
+            # method, lifted, against the desktop's own framing.py.
+            "_pin_floor_room_edits"}
 
 # TakeoffItemsPanel: the SHEET chip (3.06) -- which rows a list on one sheet
 # shows, what it says is left out, its title, a row's words (this sheet's
@@ -792,7 +810,48 @@ class _Box:
         self.gl._count_category = ""
 
 
+def _real_pin():
+    """GLPageWidget._pin_floor_room_edits, lifted by text and run with the
+    real framing.py (imported from beside the viewer), its uuid made
+    deterministic for the comparison."""
+    import uuid
+    sys.path.insert(0, os.path.dirname(os.path.abspath(SRC)))
+    sys.dont_write_bytecode = True
+    import framing as _F
+    ns = {"_framing": _F}
+    exec(compile(_text(_method(_class("GLPageWidget"), "_pin_floor_room_edits")),
+                 "<lifted _pin_floor_room_edits>", "exec"), ns)
+    fn = ns["_pin_floor_room_edits"]
+
+    class _U:
+        hex = "0123456789abcdef0123456789abcdef"
+
+    def pin(self, master, doomed):
+        real = uuid.uuid4
+        uuid.uuid4 = lambda: _U()
+        try:
+            return fn(self, master, doomed)
+        finally:
+            uuid.uuid4 = real
+    return pin
+
+
 class Canvas(NS["GL"]):
+    _pin_floor_room_edits = _real_pin()
+    _applied_drop_words = ""
+
+    def _applied_losing(self, doomed):
+        return []
+
+    def _applied_left_words(self, left):
+        return ""
+
+    def _framing_status(self, text):
+        self.tags.append(("status", text))
+
+    def _applied_name(self, m):
+        return str(m.get("name") or m.get("label") or "")
+
     def __init__(self, win, meas):
         self._win = win
         self._measurements = meas
@@ -887,6 +946,9 @@ class Canvas(NS["GL"]):
 
 
 class Win(NS["WinBase"]):
+    def _applied_moved_words(self, before, after, future=False, copies=False):
+        return ""          # needs the framing engine (absent here, as in the browser)
+
     def __init__(self, scn):
         md = copy.deepcopy(scn["metadata"])
         revs = md.pop("revisions", []) or []
@@ -2500,8 +2562,35 @@ def reopen(req):
         Win({"metadata": {}, "pageCount": 1, "measurements": {}}) \
             .gl_widget._promote_child(doomed, heir)
         heirs.append(heir)
+    # ...and the same through the desktop's OWN doors: a main shape deleted
+    # on the canvas (_drop_shape, which pins a floor's unnamed pieces to it
+    # first) and its sheet going (_promote_masters_leaving)
+    # _drop_shape asks `_framing is not None` before it pins: run it with the
+    # desktop's framing.py in place (the rest of the lifted set keeps it
+    # absent), the wall branch answered "not a wall that uses openings"
+    if req.get("drop"):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(SRC)))
+        sys.dont_write_bytecode = True
+        import framing as _F
+    for doomed, heir in req.get("drop") or []:
+        w = Win({"metadata": {}, "pageCount": 2,
+                 "measurements": {"0": [doomed], "1": [heir]}})
+        g = w.gl_widget
+        g._uses_openings = lambda m: False
+        NS["_framing"] = _F
+        try:
+            g._drop_shape(0, g._measurements[0][0])
+        finally:
+            NS["_framing"] = None
+        heirs.append(("drop", g._measurements[1][0]))
+    for doomed, heir in req.get("leave") or []:
+        w = Win({"metadata": {}, "pageCount": 2,
+                 "measurements": {"0": [doomed], "1": [heir]}})
+        g = w.gl_widget
+        g._promote_masters_leaving(g._measurements, 0)
+        heirs.append(("leave", g._measurements[1][0]))
     return {"moved": moved, "sums": [sum(v) for v in req.get("sums") or []],
-            "heirs": heirs}
+            "heirs": [h[1] if isinstance(h, tuple) else h for h in heirs]}
 
 
 if __name__ == "__main__":

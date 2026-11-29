@@ -39,6 +39,15 @@ reports, BEFORE anything else reads it, whether opening it changed anything
 what the status line says; then the takeoffs as the file holds them and as
 the desktop reads them, every item's takeoff tag, and the summary below.
 
+`make-floor` builds three framed floors with every key the desktop's floor
+rounds (1-6) write: a floor of three rooms with pieces and picture notes
+placed with and without a room, an extra on a line, a line left out, its
+nails and screws counted, an applied floor, on a calibrated sheet.
+`check-floor` opens such a file (the one the WEB saved) and reports what the
+open said, every item whole, and what the desktop's own readers make of each
+framed item; `edit-floor <file> <edits.json> <out>` does the web's edits
+with the desktop's own doors (its Materials manager, Delete on the canvas).
+
 `classes` opens a file the web RENAMED floors and trades in (Round 7) and
 reports what the desktop reads off it: the job's own names, where each kind
 of new pin is filed, a door and a window placed with its own pin tools, and
@@ -662,6 +671,219 @@ def check_two():
     return out
 
 
+# ── the floor rounds (desktop rounds 1-6): a job with every new key ─────
+
+FLOOR_PPF = 10.37        # a CALIBRATED sheet: its label ('10.4 px/ft') is a shade off
+
+
+def _framing_window_calculates():
+    """The framing window opened by a door answers by pressing its own
+    'Calculate materials' (a real click), as he does."""
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtWidgets import QPushButton
+
+    def run_(self):
+        self.resize(1400, 900)
+        self.show()
+        for _ in range(4):
+            app.processEvents()
+        if self.isVisible():
+            b = [x for x in self.findChildren(QPushButton)
+                 if x.text() == "Calculate materials" and x.isVisible()]
+            assert len(b) == 1, [x.text() for x in self.findChildren(QPushButton)]
+            QTest.mouseClick(b[0], Qt.LeftButton)
+            app.processEvents()
+        self.hide()
+        return self.result()
+    V.FramingDialog.exec_ = run_
+
+
+def make_floor(out):
+    """Three framed floors with the floor rounds' keys, made by the desktop:
+    'Floor R' drawn as THREE rooms (X1.0, X2.0, X2.0) with pieces and notes
+    placed with and without a room, an extra on its rim ('Add extra...'),
+    its blocking left out ('Do not include'), its nails and screws COUNTED
+    (round 4: every new framed item); 'Floor A' framed and APPLIED (R8);
+    'Floor S' framed on one sheet. On a calibrated sheet, so every shape's
+    own ppf stamp matters."""
+    import framing as F
+    _framing_window_calculates()
+    W2, H2 = 900, 700
+    labs = ("X1.0", "X2.0")
+    win.images = [Image.new("RGB", (W2, H2), (255, 255, 255)) for _ in labs]
+    gl._images = list(win.images)
+    gl._page_sizes = {i: (W2, H2) for i in range(len(labs))}
+    win.metadata = {"page_labels": list(labs), "page_labels_custom": {},
+                    "page_names": {}, "dpi": 150, "pixels_per_foot": FLOOR_PPF,
+                    "project_name": "Floors", "project_id": 5151}
+    win._revisions = []
+    win._vision_callouts = {}
+    win._page_moves_waiting = []
+    win._sheet_made = {}
+    win._file_pages = None
+    win._file_stamp = None
+    gl._pixels_per_foot = FLOOR_PPF
+    gl._zoom = 1.0
+    gl._page_origin = lambda: (0.0, 0.0)
+    gl.set_measurements({})
+    gl.set_annotations({})
+    gl.clear_undo_history()
+    gl.clear_page_preview(update=False)
+    gl._current_page = 0
+    gl._append_target = None
+    win.thumb_panel.populate(win.images, list(labs), {}, {})
+    st = win.settings
+    st.set("framing_defaults", {})
+    st.set("framing_answers_v", 280)
+    win._unsaved = False
+    dlg = ["Floor", "", (1, 0, 0), "Level 1", "Framing", "", "material", 0.0]
+    gl._show_item_dialog = lambda *a, **k: tuple(dlg)
+
+    def rect(x0, y0, w, d):
+        p = FLOOR_PPF
+        return [(x0, y0), (x0 + w * p, y0), (x0 + w * p, y0 + d * p), (x0, y0 + d * p)]
+
+    def framed(name, page, pts):
+        dlg[0] = name
+        gl._current_page = page
+        gl._pending_framing = "floor"
+        gl._finalize_area(pts)
+        return gl._measurements[page][-1]
+
+    def add_room(m, page, pts):
+        gl._current_page = page
+        gl._append_target = m
+        gl._finalize_area(pts)
+        gl._append_target = None
+
+    fr = framed("Floor R", 0, rect(100, 100, 24, 16))
+    assert fr.get("framing"), "Floor R is framed"
+    add_room(fr, 1, rect(100, 100, 16, 12))
+    add_room(fr, 1, rect(400, 300, 12, 10))
+    shapes = [s for _pg, s in gl._framing_shapes(fr)]
+    assert len(shapes) == 3, len(shapes)
+    shapes[1]["floor_room"] = "rroom002"
+    P = dict(fr["framing"]["params"])
+    P[F.FLOOR_EDITS_KEY] = list(P.get(F.FLOOR_EDITS_KEY) or []) + [
+        {"id": "run1", "op": "add", "kind": "joist_run", "at_ft": [0.0, 5.0], "to_ft": [12.0, 5.0]},
+        {"id": "run2", "op": "add", "kind": "joist_run", "at_ft": [0.0, 4.0], "to_ft": [10.0, 4.0],
+         F.FLOOR_ROOM_KEY: "rroom002"}]
+    P[F.PICTURE_NOTES_KEY] = [
+        {"id": "n1", "kind": "text", "pts": [[4.0, 4.0]], "text": "check bearing"},
+        {"id": "n2", "kind": "arrow", "pts": [[1.0, 1.0], [3.0, 2.0]], F.FLOOR_ROOM_KEY: "rroom002"}]
+    fr["framing"] = dict(fr["framing"], params=P)
+    gl.recompute_framing(fr)
+    lines = fr.get("associated_items") or []
+    rim = next(ai for ai in lines if ai.get("framing_gen") and "rim" in str(ai.get("purpose")).lower())
+    blk = next((ai for ai in lines if ai.get("framing_gen")
+                and str(ai.get("purpose", "")).lower().startswith("blocking")), None)
+    fr["framing_line_adds"] = {F.line_role(rim): {"n": 2, "mode": "units"}}
+    if blk is not None:
+        fr["framing_excluded"] = [F.line_role(blk)]
+    gl.recompute_framing(fr)
+
+    fa = framed("Floor A", 0, rect(500, 100, 20, 14))
+    assert gl.apply_framing(fa, push=False), "Floor A applied"
+    framed("Floor S", 1, rect(500, 400, 14, 12))
+    gl._current_page = 0
+    settle()
+    save(out)
+    return {"made": True}
+
+
+def floor_rows():
+    """Every item, whole, with where it is: the store as the desktop holds it."""
+    labs = labels()
+    meas = gl._measurements or {}
+    out = []
+    for pg in sorted(meas, key=V.page_sort_key):
+        for m in meas.get(pg) or []:
+            out.append([labs[pg] if isinstance(pg, int) and 0 <= pg < len(labs) else str(pg),
+                        json.loads(json.dumps(m, default=str))])
+    return out
+
+
+def floor_reads():
+    """What the desktop's own readers make of each framed item."""
+    import framing as F
+    out = {}
+    for _lab, m in floor_rows():
+        if m.get("group_child") or not m.get("framing"):
+            continue
+        live = next(x for pg in gl._measurements for x in gl._measurements[pg]
+                    if x.get("name") == m.get("name") and not x.get("group_child"))
+        marks = [ai.get(F.APPLIED_KEY) for ai in live.get("associated_items") or []
+                 if F.APPLIED_KEY in ai]
+        out[m["name"]] = {
+            "adds": sorted(F.line_adds_of(live)),
+            "excluded": F.roles_of(live.get("framing_excluded")),
+            "applied": F.is_applied(live),
+            "changes": list(F.applied_changes(live)) if F.is_applied(live) else None,
+            "marksInt": all(type(v) is int for v in marks), "marks": len(marks),
+            "counted": sum(1 for ai in live.get("associated_items") or [] if F.is_counted_line(ai)),
+            "shapePpf": [s.get("ppf") for _pg, s in gl._framing_shapes(live)],
+            "framingPpf": [gl._framing_ppf(pg, s) for pg, s in gl._framing_shapes(live)],
+        }
+    return out
+
+
+def check_floor():
+    """What opening a floor job did (FIRST), then the store and the readers."""
+    unsaved = bool(win._unsaved)
+    heard = list(HEARD)
+    return {"unsaved": unsaved, "heard": heard, "rows": floor_rows(), "reads": floor_reads()}
+
+
+def edit_floor(path, edits_path, out):
+    """The web's edits, done by the DESKTOP's own doors on the same file:
+    the Materials manager (its real dialog, the line form answering what
+    the web's form closed with), then Delete on the canvas."""
+    with open(edits_path, "r", encoding="utf-8") as fh:
+        edits = json.load(fh)
+    ANSWER["default"] = V.QMessageBox.No
+    load(path)
+    ANSWER["default"] = V.QMessageBox.Yes
+    import framing as F
+    FORM = {}
+
+    class _Form:
+        def __init__(self, *a, **k):
+            pass
+
+        def exec_(self):
+            return V.QDialog.Accepted
+
+        def get_result(self):
+            return dict(FORM["r"])
+    V.AssociatedItemDialog = _Form
+
+    def master(name):
+        return next(x for pg in gl._measurements for x in gl._measurements[pg]
+                    if x.get("name") == name and not x.get("group_child"))
+    for batch in edits:
+        if batch["op"] == "materials":
+            m = master(batch["item"])
+            d = V.AssociatedItemsManagerDialog(m)
+            for e in batch["lines"]:
+                idx = next(i for i, ai in enumerate(d._items) if F.line_key(ai) == e["key"]
+                           or (e.get("mark") is not None and ai.get(F.APPLIED_KEY) == e["mark"]))
+                if e["do"] == "edit":
+                    FORM["r"] = e["form"]
+                    d._edit_item(idx)
+                else:
+                    d._delete_item(idx)
+            d.accept()
+        elif batch["op"] == "delete-shape":
+            m = master(batch["item"])
+            pg = at(batch["sheet"])
+            gl._current_page = pg
+            gl._sel_meas = m
+            gl.delete_selected_measurement()
+        settle()
+    save(out)
+    return {"edited": True}
+
+
 def main():
     cmd, path = sys.argv[1], sys.argv[2]
     if cmd == "make":
@@ -695,6 +917,15 @@ def main():
         load(path)
         out = summary()
         out["classes"] = classes()
+    elif cmd == "make-floor":
+        out = make_floor(path)
+    elif cmd == "check-floor":
+        ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
+        listen_for_heals()
+        load(path)
+        out = check_floor()
+    elif cmd == "edit-floor":
+        out = edit_floor(path, sys.argv[3], sys.argv[4])
     elif cmd == "delete-rev":
         load(path)
         rev = rev_by_name(sys.argv[3])

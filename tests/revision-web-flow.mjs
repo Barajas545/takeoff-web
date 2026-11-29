@@ -670,7 +670,8 @@ function apartJob() {
   // first when the list is on one sheet -- deleteFromList -- and otherwise
   // hands over to the whole-item question, unchanged)
   ok('from the list it asks and deletes the whole item; from the drawing, the shape',
-    /if \(from === 'list'\) \{ void deleteFromList\(item\); return; \}\s*app\.project\.dropShapes\(\[item\._uid\]\)/.test(menu)
+    // (the floor rounds: what a framed item's Delete did not do is read first)
+    /if \(from === 'list'\) \{ void deleteFromList\(item\); return; \}\s*(?:const framed = app\.project\.framedProbe\(\[item\._uid\]\);\s*)?app\.project\.dropShapes\(\[item\._uid\]\)/.test(menu)
     && /if \(!ch\) \{ await deleteWholeItem\(item\); return; \}/.test(body('async function deleteFromList(')));
   ok('the drawing opens it as the drawing',
     src.includes("showItemMenu: (item, ev) => showItemMenu(item, ev, { from: 'canvas' })"));
@@ -727,6 +728,10 @@ function apartJob() {
       isolate: ids => calls.push(['isolate', ids]),
       dropShapes: ids => calls.push(['dropShapes', ids]),
       findItem: id => (id === item._uid ? { pageKey: 0, item } : null),
+      // what a framed item's Delete says (Project.framedProbe/framedSay):
+      // this item is not framed, so nothing
+      framedProbe: () => [],
+      framedSay: () => '',
     } },
     // The list not on one sheet (the SHEET chip off): its Delete is the
     // whole item's question (deleteFromList, lifted with the menu, hands
