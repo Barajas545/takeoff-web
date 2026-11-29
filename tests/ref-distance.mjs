@@ -351,6 +351,33 @@ console.log('\n-- the stamp survives the round trip this app does to itself --')
   eq('its stored label is untouched too', ref.label, "3'-6\"");
 }
 
+{
+  // The file's own stamp is written back only while it is still the file's
+  // number. Re-value everything changes an item's ppf and not its value; a
+  // save that wrote the new stamp beside the old value sent the desktop
+  // (_framing_ppf reads the stamp first) to re-measure a 168 sq ft floor as
+  // 45 on an idle vertex grab. Left off, the desktop recovers the scale from
+  // the points and the value, which still agree.
+  const p = new Project();
+  p.loadFrom({
+    metadata: { dpi: 150, pixels_per_foot: 37.5, page_scales: { 0: 37.5 } },
+    measurements: { 0: [
+      refItem({ ppf: 150, scale: '1"' }),
+      { type: 'distance', points: [[0, 0], [375, 0]], value: 10, ppf: 37.5, visible: true },
+      { type: 'distance', points: [[0, 0], [750, 0]], value: 20, visible: true },
+    ] },
+    annotations: {}, pageCount: 1,
+  });
+  const saved = () => p.buildSaveMetadata().measurements['0'].map(m => m.ppf ?? null);
+  eq('opened: the file\'s stamps go back as they came; a recovered one never', saved(), [150, 37.5, null]);
+  p.restampPage(0, 18.75);
+  eq('after Re-value everything: a changed stamp is left off, the reference line keeps its own',
+    saved(), [150, null, null]);
+  eq('...and the item still has the new scale in this app', p.measurements['0'][1].ppf, 18.75);
+  p.undo();
+  eq('undone: the file\'s stamp is the item\'s again, and is written again', saved(), [150, 37.5, null]);
+}
+
 // ═══ 5. dragging one re-measures at its own scale ═════════════════════════
 console.log('\n-- dragged, it re-measures at its own scale --');
 {

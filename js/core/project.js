@@ -117,17 +117,30 @@ export function newId(prefix = 'i') {
 // would be one more thing every copy and comparison had to know about; the
 // _uid rides every undo copy and no copy made here keeps it); a ppf this app
 // worked out (recovered, or the sheet's) is still never written.
+//
+// And the stamp is written back only while it is STILL the number the file
+// had (the map keeps it per _uid). 'Re-value everything' (restampPage) puts
+// the sheet's new scale on an item without re-measuring its value; written
+// out, that new stamp sat beside a value measured at the old scale, the
+// desktop read the stamp first (_framing_ppf), skipped its own recovery
+// (_restamp_scaled_shapes skips a stamped shape) and an idle vertex grab
+// re-measured a 168 sq ft floor as 45. A changed stamp is left off, as
+// before this round, and the desktop recovers the scale from the points and
+// the value, which still agree. An undo back to the file's stamp writes it
+// again.
 const RUNTIME_KEYS = ['_uid', 'ppf', 'ppf_recovered', 'scale_label', 'self_intersects'];
 
 /** Deep copy of a store with every runtime-only key removed (a ppf kept
- *  for the items in `keepPpf`, a set of _uid). */
+ *  for the items in `keepPpf`, a Map of _uid -> the file's own stamp, while
+ *  the item's ppf still equals it). */
 function stripRuntimeKeys(store, keepPpf = null) {
   const out = {};
   for (const [k, list] of Object.entries(store)) {
     if (!Array.isArray(list) || !list.length) continue;
     out[String(k)] = list.map(item => {
       const copy = { ...item };
-      const keep = !!keepPpf && keepPpf.has(item._uid) && Number(item.ppf) > 0;
+      const keep = !!keepPpf && keepPpf.has(item._uid) && Number(item.ppf) > 0
+        && Number(item.ppf) === keepPpf.get(item._uid);
       for (const key of RUNTIME_KEYS) {
         if (key === 'ppf' && keep) continue;
         delete copy[key];
@@ -147,8 +160,9 @@ export class Project extends EventTarget {
   reset() {
     // Another project from here on (loadFrom resets first): see changeCount.
     this._changes = (this._changes || 0) + 1;
-    // the items whose ppf is the FILE's stamp, by _uid (stripRuntimeKeys)
-    this._filePpf = new Set();
+    // the FILE's own ppf stamp, by _uid (stripRuntimeKeys writes it back
+    // only while the item's ppf still equals it)
+    this._filePpf = new Map();
     this.metadata = {
       project_name: '',
       internal_id_number: '',
@@ -291,7 +305,7 @@ export class Project extends EventTarget {
         if (it.visible === undefined) it.visible = true;
         // The desktop's own stamp, written back as it came (RUNTIME_KEYS)
         // (a stamp that is a scale: a zero or a word is recovered over, as before)
-        if (Number(it.ppf) > 0) this._filePpf.add(it._uid);
+        if (Number(it.ppf) > 0) this._filePpf.set(it._uid, Number(it.ppf));
         if (!(Number(it.ppf) > 0)) {
           const recovered = recoverPpf(it);
           it.ppf = recovered ?? pagePpf;
@@ -564,7 +578,7 @@ export class Project extends EventTarget {
         m = f ? f.item : null;
         n = m ? 1 : 0;
       }
-      const w = m && n ? framedChangeWords(m, n) : '';
+      const w = m && n ? framedChangeWords(m) : '';
       if (w && !said.includes(w)) said.push(w);
     }
     return said.join(' ');

@@ -419,18 +419,22 @@ export function isFramed(m) {
 
 /**
  * The sentence for a framed item whose shape this app just changed or took
- * away (`shapes`: how many shapes the item has now). This app has no
- * framing engine, so its lumber and hardware did not follow: an applied
- * list never does (the desktop's own words), a floor or wall of several
- * shapes is worked out again by the desktop when it opens the job (it
- * re-frames every multi-shape item on open), and one of a single shape
- * only when he opens its Framing there. '' for an item that is not framed.
+ * away (`m`: its main shape as it is now). This app has no framing engine,
+ * so its lumber and hardware did not follow: an applied list never does
+ * (the desktop's own words); an item that has a group_id is worked out
+ * again by the desktop when it opens the job; and a true single shape only
+ * when he opens its Framing there. '' for an item that is not framed.
+ *
+ * Decided by the group_id, NOT by how many shapes are left: the desktop's
+ * _resync_group_totals re-frames every master that has a group_id on open
+ * (_sync_group -> recompute_framing), and it never clears one, so a floor
+ * cut down here to its one last shape is still re-framed there.
  */
-export function framedChangeWords(m, shapes = 1) {
+export function framedChangeWords(m) {
   if (!isFramed(m)) return '';
   const who = framedName(m);
   if (isApplied(m)) return `${who} is applied — its materials were not changed.`;
-  return shapes > 1
+  return m.group_id && !m.group_child
     ? `${who}: its framing materials were not changed here (this app has no framing engine); `
       + 'the desktop works them out again when it opens the job.'
     : `${who}: its framing materials were not changed here (this app has no framing engine); `

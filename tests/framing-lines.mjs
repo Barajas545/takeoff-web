@@ -321,10 +321,26 @@ console.log('-- 7. a framed item changed here: what did not follow, said plainly
     /not changed here .*works them out again when it opens the job/.test(p.framedSay(probe)), p.framedSay(probe));
   const probe2 = p.framedProbe([p.measurements[1][1]._uid]);
   p.dropShapes([p.measurements[1][1]._uid]);
-  ok('...one room left: open its Framing on the desktop', /open its Framing on the desktop/.test(p.framedSay(probe2)));
+  // the desktop re-frames on open every master with a group_id, whatever its
+  // shape count (_resync_group_totals), and never clears one
+  const resync = (desk.match(/def _resync_group_totals\(self\):[\s\S]*?\n    def /) || [''])[0];
+  ok('the desktop re-frames on open every master that has a group_id (_resync_group_totals -> _sync_group)',
+    /if m\.get\("group_id"\) and not m\.get\("group_child"\):\s*\n\s*try:\s*\n[^\n]*\n\s*gl\._sync_group\(m\)/.test(resync),
+    resync.slice(0, 200));
+  const left = p.framedSay(probe2);
+  ok('...so one room left, still grouped: the desktop works it out again on opening, no trip to Framing',
+    /works them out again when it opens the job/.test(left) && !/open its Framing/.test(left), left);
   const probe3 = p.framedProbe([p.measurements[1][0]._uid]);
   p.dropShapes([p.measurements[1][0]._uid]);
   ok('...the last shape gone: nothing is left to speak of', p.framedSay(probe3) === '');
+  const lone = { ...structuredClone(three), type: 'area', name: 'Floor', value: 100,
+    points: [[0, 0], [10, 0], [10, 10]] };
+  delete lone.group_id; delete lone.group_child;
+  const p1 = new Project();
+  p1.loadFrom({ metadata: { page_labels: ['A'] }, measurements: { 0: [lone] }, annotations: {}, pageCount: 1 });
+  const loneSay = p1.framedSay(p1.framedProbe([p1.measurements[0][0]._uid]));
+  ok('a true single shape (never grouped): open its Framing on the desktop',
+    /open its Framing on the desktop/.test(loneSay), loneSay);
   const ctl = await readFile(new URL('../js/tools/controller.js', import.meta.url), 'utf-8');
   const mjs = await readFile(new URL('../js/main.js', import.meta.url), 'utf-8');
   const asrc = await readFile(new URL('../js/ui/assemblies.js', import.meta.url), 'utf-8');
