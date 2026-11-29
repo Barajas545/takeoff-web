@@ -251,10 +251,12 @@ console.log('\n-- and distinctly, so it cannot be read as takeoff --');
 
 // ═══ 4. the stamp survives a save ═════════════════════════════════════════
 //
-// The save strips `ppf` from every item, and that is only safe because the
-// next open inverts it back out of the item's own geometry. The page here is
-// deliberately a 1/4" sheet and the reference line a 1" detail, so a
-// fallback to the page's scale cannot pass as a recovery.
+// The save writes back a `ppf` the FILE stamped (the desktop's own, read
+// first by its framing since the floor rounds) and strips one this app
+// worked out -- that is only safe because the next open inverts it back out
+// of the item's own geometry. The page here is deliberately a 1/4" sheet and
+// the reference line a 1" detail, so a fallback to the page's scale cannot
+// pass as a recovery.
 console.log('\n-- the stamp survives the round trip this app does to itself --');
 {
   const PAGE_PPF = computePixelsPerFoot(150, 0.25, 1);   // 37.5, the sheet
@@ -270,7 +272,7 @@ console.log('\n-- the stamp survives the round trip this app does to itself --')
 
   const meta = before.buildSaveMetadata();
   const saved = meta.measurements['0'][0];
-  eq('the save still strips the runtime stamp', saved.ppf, undefined);
+  eq('the save keeps the stamp the file had, the same number', saved.ppf, REF_PPF);
   eq('and the runtime id with it', saved._uid, undefined);
   for (const k of ['type', 'points', 'value', 'precision', 'scale', 'color',
     'label', 'notes', 'visible']) {
@@ -285,7 +287,15 @@ console.log('\n-- the stamp survives the round trip this app does to itself --')
     page_scales: { 0: PAGE_PPF } };
   after.measurements = JSON.parse(JSON.stringify(meta.measurements));
   after._backfillItems();
-  const back = after.measurements['0'][0];
+  eq('...and it comes back as the stamp it is', after.measurements['0'][0].ppf, REF_PPF);
+  // ...and a line with no stamp (one this app saved, its ppf worked out
+  // here and never written) recovers it from its own geometry
+  const unstamped = new Project();
+  unstamped.metadata = { ...after.metadata };
+  unstamped.measurements = JSON.parse(JSON.stringify(meta.measurements));
+  delete unstamped.measurements['0'][0].ppf;
+  unstamped._backfillItems();
+  const back = unstamped.measurements['0'][0];
 
   near('the scale comes back exactly, not as the sheet\'s', back.ppf, REF_PPF, 1e-9);
   eq('and it is marked as recovered, not assumed', back.ppf_recovered, true);
