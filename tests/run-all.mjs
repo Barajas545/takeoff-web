@@ -35,6 +35,7 @@ const PORTABLE = [
   'catalog-search',     // the matcher (differential part needs its truth file)
   'revisions-logic',    // edge cases + the committed snapshot; live diff opt-in
   'ref-distance',       // it is drawn, distinctly, and keeps its own scale
+  'keep-scale',         // a new sheet scale changes no item; undo/redo tell the scale box; old shapes re-measured at their own
   'revision-counting',  // what counts == the desktop's own methods (closure-checked)
   'revision-web-flow',  // origins follow their sheets; stamp, book, undo; reports
   'count-undo',         // Ctrl+Z keeps the count: the desktop's sections; diff + tag check need its source
@@ -61,6 +62,7 @@ const PORTABLE = [
   'takeoff-lists-view',  // what is painted is what is tapped, deleted, listed, badged and counted onto: Main's; and said so
   'takeoff-lists-outputs', // every report, table and export is Main's and names it; Main-only reports and writes as v31
   'takeoff-lists-browser', // by real taps: said on open, in the title and the list; Deck's pixels take nothing (skips without Chrome)
+  'keep-scale-browser', // by real taps: a new sheet scale changes no item; new work at it; an old shape dragged at its own; undo (skips without Chrome)
   'framing-lines',      // a framed item's lines: keys, roles, extras, applied, room pins, nail boxes == the desktop's framing.py + viewer (skips without its source)
 ];
 

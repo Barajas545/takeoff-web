@@ -54,6 +54,11 @@
 //      calibrated sheet); this app's untouched save reopens equal and
 //      silent; its Materials-manager edits and a main shape's Delete leave
 //      the job the desktop's own doors leave doing the same.
+//   9. A NEW SHEET SCALE: this app sets a framed sheet to another scale and
+//      draws a line there; every old item keeps its value and stamp, the
+//      new line is measured at the new scale, and the desktop reopens it in
+//      silence, reads each shape at its own scale and its vertex grab moves
+//      none.
 //
 // Needs the desktop source and its Python (PyQt5, PIL); SKIPS otherwise.
 // Nothing it writes is kept: a temp folder, removed at the end.
@@ -469,7 +474,7 @@ try {
   // job left in Deck). This app opens it and edits House through EVERY door
   // that writes the job -- the doors are js/'s callers of the Project's
   // writers (addItem, updateItem, removeItems, dropShapes, setVisible,
-  // transact, pushUndo, setPageScale, restampPage, notePagesInserted,
+  // transact, pushUndo, setPageScale, notePagesInserted,
   // notePageRemoved, setPageLabel, setPageName, addAnnotation, the booking,
   // undo and redo): each is driven through the producer the app's button
   // drives (ToolController's pointer events and keys, main.js's own
@@ -665,13 +670,15 @@ try {
   ct.setVersionView('', null);
   await mainRun('countThisVersion', pgT, '');
   door('Count this version: X2.0 counts from its own drawing again (Deck boards\' run there counts again)', working() === '');
-  // the scale: Keep existing work on X1.0, Re-value everything on X3.0 (Deck's runs there too: the scale is the sheet's)
+  // the scale: a new one on X1.0 and on X3.0 (Deck's runs there too: the scale is the sheet's); every item keeps its own
   pt.setPageScale(idxT('X1.0'), 20);
   const beamRun = shapeOf('Beam', 'X3.0', true);
-  pt.restampPage(idxT('X3.0'), 12.5);
-  door('the scale: X1.0 kept, X3.0 restamped -- Deck\'s Beam run there with it (the scale is the sheet\'s)',
-    pt.pagePpf(idxT('X1.0')) === 20 && pt.pagePpf(idxT('X3.0')) === 12.5 && beamRun.ppf === 12.5,
-    JSON.stringify([pt.pagePpf(idxT('X1.0')), beamRun.ppf]));
+  const beamWas = [beamRun.ppf, beamRun.value, beamRun.scale_label];
+  pt.setPageScale(idxT('X3.0'), 12.5);
+  door('the scale: X1.0 and X3.0 set -- Deck\'s Beam run there keeps its own scale and value',
+    pt.pagePpf(idxT('X1.0')) === 20 && pt.pagePpf(idxT('X3.0')) === 12.5
+      && JSON.stringify([beamRun.ppf, beamRun.value, beamRun.scale_label]) === JSON.stringify(beamWas),
+    JSON.stringify([pt.pagePpf(idxT('X1.0')), beamRun.ppf, beamWas]));
   // Add Blank Sheet after X2.0 (main.js: PageStore.addPage, notePagesInserted, its label and title)
   const at = idxT('X2.0') + 1;
   st.addPage({ kind: 'png', data: blankPng(800, 600), width: 800, height: 600 }, at);
@@ -983,6 +990,66 @@ try {
       c2.reads['Floor A'] && c2.reads['Floor A'].changes && c2.reads['Floor A'].changes[0].length === 1
       && c2.reads['Floor A'].changes[1].length === 1 && c2.reads['Floor A'].marksInt,
       JSON.stringify(c2.reads['Floor A']));
+  }
+  // ═══ 9. a new sheet scale: every item keeps its own (his rule, 2026-11-30) ═══
+  // THIS APP opens the desktop's floor job and sets X1.0 to 1/8" (18.75 px/ft;
+  // the sheet was calibrated at 10.37). Floor R's main shape and the applied
+  // Floor A are on it: neither changes. A new line drawn there is measured at
+  // the new scale. Saved twice; the DESKTOP opens it in silence, holds every
+  // old item exactly as it made it, reads each old shape at its own 10.37
+  // (_framing_ppf), the new line at 18.75 (recovered from its points and
+  // value, as for any line a web save carries), and its own vertex grab
+  // moves no shape. One Undo of each step here gives the untouched save.
+  console.log('\n-- 9. a new sheet scale: every item keeps its own, and the desktop reads it so --');
+  {
+    const made = path.join(dir, 'floor.takeoff');
+    const c0 = await desktop('check-keep-scale', made);
+    ok('the baseline: the desktop\'s own vertex grab moves none of its own shapes',
+      c0.remeasure.shapes > 0 && c0.remeasure.moved === 0, JSON.stringify(c0.remeasure));
+    const [pk, sk] = loadT(await openProject(new Blob([await readFile(made)])));
+    // what the untouched save holds; project_modified is the minute it is
+    // saved, so it is left out of the comparison
+    const held = () => { const m = pk.buildSaveMetadata(); delete m.project_modified; return JSON.stringify(m); };
+    const meta0 = held();
+    const x1 = idxOf(pk, 'X1.0');
+    const NEW = 18.75;                                   // 1/8" at 150 dpi
+    const look = () => JSON.stringify(Object.entries(pk.measurements)
+      .map(([pg, l]) => [pg, l.map(m => [m.name, m.value, m.perimeter ?? null, m.ppf, m.scale ?? null, m.scale_label])]));
+    const before = look();
+    const cc = pk.changeCount;
+    pk.setPageScale(x1, NEW);
+    eq('this app: X1.0 is at 1/8" for new measurements', pk.pagePpf(x1), NEW);
+    eq('...every item keeps its value, perimeter, ppf and scale, on every sheet', look(), before);
+    eq('...in one undo step, marked unsaved', [pk.changeCount - cc, pk.undoLabel, pk.dirty], [1, 'Set sheet scale', true]);
+    const line = pk.addItem(x1, { type: 'distance', name: 'New line', label: 'New line', value: 0,
+      points: [[100, 600], [100 + NEW * 12, 600]], color: [0, 0.8, 0.2, 1] }, { label: 'Distance' });
+    recompute(line);
+    eq('a line drawn after it is measured at the new scale', [line.ppf, line.value], [NEW, 12]);
+    const bk = await saveOf(pk, sk);
+    const bk2 = await saveOf(pk, sk);
+    ok('this app saves it twice: the same bytes', bk.length === bk2.length && bk.every((x, i) => x === bk2[i]));
+    const pK = path.join(dir, 'floor-new-scale.takeoff');
+    await writeFile(pK, bk);
+    const c1 = await desktop('check-keep-scale', pK);
+    const quiet = c => c.unsaved === false && (c.heard || []).every(([, t]) => t === '') && !(c.asked || []).length;
+    ok('the desktop reopens it in silence', quiet(c1), JSON.stringify([c1.heard, c1.asked]));
+    const seen = rows => rows.map(([l, m]) => [l, Object.fromEntries(Object.entries(m)
+      .filter(([k, v]) => !(k === 'visible' && v === true)))]);
+    const old = rows => rows.filter(([, m]) => m.name !== 'New line');
+    eq('...every old item exactly as the desktop made it: values, perimeters, stamps, scale words',
+      seen(old(c1.rows)), seen(c0.rows));
+    eq('...its readers read the same of every framed item, each shape at its own 10.37', c1.reads, c0.reads);
+    const newRow = (c1.rows.find(([, m]) => m.name === 'New line') || [])[1] || {};
+    const newPpf = (c1.ppfs.find(([, n]) => n === 'New line') || [])[2];
+    ok('...the new line: 12 ft, read at 18.75 px/ft', newRow.value === 12 && Math.abs(newPpf - NEW) < 1e-6,
+      JSON.stringify([newRow, newPpf]));
+    eq('...the old shapes read at the scale they were drawn at', c1.ppfs.filter(r => r[1] !== 'New line'), c0.ppfs);
+    eq('...and every shape re-measured through the desktop\'s own vertex grab: none moves',
+      [c1.remeasure.shapes, c1.remeasure.moved, c1.remeasure.units], [c0.remeasure.shapes + 1, 0, 0]);
+    pk.undo();
+    pk.undo();
+    eq('...two Undos here (the line, the scale): the untouched save again', held(), meta0);
+    eq('...and the sheet is at its own scale again', pk.pagePpf(x1), 10.37);
   }
 } finally {
   await rm(dir, { recursive: true, force: true });

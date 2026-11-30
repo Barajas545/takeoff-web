@@ -43,7 +43,7 @@
 //       and the Delete sheet words U9's). A Main-only job renames and sets
 //       the whole job, in v31's words.
 //   T13 the words: the list's top line, empty state, foot and title (its
-//       tooltip and a tap), main.js's syncTitle, setSheetScale's question
+//       tooltip and a tap), main.js's syncTitle, setSheetScale's status line
 //       and the sentence on open (lifted by text and run), the tile tip and
 //       the Count button's tooltip (the real VersionBar) -- House wherever
 //       Main would be, a tag with no record in its own words, and with no
@@ -1018,7 +1018,7 @@ if (v31) {
 //
 // What a job of several takeoffs is SAID in: the Items list's top line, its
 // empty state, its foot and its title (tooltip and tap) through the real
-// ItemsPanel; main.js's syncTitle, setSheetScale's question and the
+// ItemsPanel; main.js's syncTitle, setSheetScale's status line and the
 // sentence on open (sayLeftOutAtOpen), each lifted by text and run; the
 // tile tip through the real CountingModel; the version bar's Count tooltip
 // through the real VersionBar with main.js's own state line. House (Main's
@@ -1268,17 +1268,19 @@ log('\n-- T13: the words a job of several takeoffs is said in --');
         ['Two Takeoffs — House', '• Two Takeoffs — House — Professional Takeoff Tools', false]]);
   }
 
-  // ── main.js: setSheetScale's question (U10) ──
-  const scaleAsk = async (src, p, c, page) => {
-    const bodies = [];
-    const D = {
-      showDialog: async build => { const d = build(() => {}); bodies.push(d.body.textContent); return null; },
-      el: () => ({ style: {}, textContent: '' }), dlg: o => o, button: () => ({}),
-    };
-    const fn = liftFn(src, 'setSheetScale', { app: { project: p, currentPage: page }, D,
-      KEEPS_OWN_SCALE: M.KEEPS_OWN_SCALE, controller: c, syncScaleSelect() {}, setStatus() {} });
+  // ── main.js: setSheetScale (U10) -- no question; every item keeps its scale ──
+  // His rule, 2026-11-30: a new sheet scale is for new measurements only.
+  // The scale is the sheet's, every takeoff's, and so is the rule: the other
+  // takeoffs' work on the sheet keeps its numbers too.
+  const scaleSet = async (src, p, c, page) => {
+    const asked = [], said = [];
+    const D = { showDialog: async () => { asked.push(1); return null; } };
+    const env = { app: { project: p, currentPage: page }, D, controller: c, syncScaleSelect() {},
+      setStatus: t => said.push(t) };
+    env.scaleSetWords = liftFn(src, 'scaleSetWords', env);
+    const fn = liftFn(src, 'setSheetScale', env);
     await fn(25);
-    return bodies;
+    return { asked, said };
   };
   {
     const p = await fresh();
@@ -1287,17 +1289,21 @@ log('\n-- T13: the words a job of several takeoffs is said in --');
       && (m.points || []).length);
     eq('the fixture: X1.0 holds 10 measurements, 3 of them Deck\'s; X2.0 6, 2; X3.0 2, 2',
       [0, 1, 2].map(pg => [mine(pg).length, mine(pg).filter(isDeck).length]), [[10, 3], [6, 2], [2, 2]]);
-    const cc0 = [p.changeCount, p.dirty];
-    const ask = await scaleAsk(MAIN, p, c, 0);
-    eq('the scale question on X1.0 says how much of the sheet\'s work is in other takeoffs (the re-value reaches it too)',
-      (ask[0] || '').split('\n')[0],
-      'This sheet already carries 10 measurements (3 of them are in other takeoffs, not shown here), each recorded at '
-      + 'the scale it was drawn at.');
-    const p1 = await fresh({ edit: o => { o.measurements[2] = o.measurements[2].filter(m => m.name !== 'Ledger'); } });
-    eq('...one of one: "1 of them is"', ((await scaleAsk(MAIN, p1, ctlRig(p1, 2).c, 2))[0] || '').split('\n')[0],
-      'This sheet already carries 1 measurement (1 of them is in other takeoffs, not shown here), each recorded at '
-      + 'the scale it was drawn at.');
-    eq('...and nothing was changed by asking (Cancel)', [p.changeCount, p.dirty], cc0);
+    const look = pg => JSON.stringify((p.measurements[pg] || []).map(m => [m.value, m.ppf, m.scale, m.scale_label]));
+    const before = look(0);
+    const cc0 = p.changeCount;
+    const { asked, said } = await scaleSet(MAIN, p, c, 0);
+    eq('a new scale on X1.0 asks nothing', asked.length, 0);
+    eq('...sets the sheet\'s scale for new measurements', p.pagePpf(0), 25);
+    eq('...and every item on the sheet, Deck\'s too, keeps its value, ppf and scale', look(0), before);
+    eq('...in one undo step through markDirty', [p.changeCount - cc0, p.undoLabel, p.dirty],
+      [1, 'Set sheet scale', true]);
+    eq('...and the status line says the items keep their scale', said,
+      [`Sheet scale set to ${p.pageScaleLabel(0)} for new measurements. Items already on this sheet keep the scale `
+        + 'they were drawn at.']);
+    const p0 = await fresh({ edit: o => { o.measurements[2] = []; } });
+    eq('...a sheet with nothing drawn on it is just told the scale',
+      (await scaleSet(MAIN, p0, ctlRig(p0, 2).c, 2)).said, [`Sheet scale set to ${p0.pageScaleLabel(2)}`]);
   }
 
   // ── main.js: the sentence on open (U7) ──
@@ -1415,11 +1421,16 @@ log('\n-- T13: the words a job of several takeoffs is said in --');
     }
     eq('Main-only: syncTitle\'s bar and tab are v31\'s', titleRun(MAIN, pm, c),
       titleRun(V31_MAIN, pOld, cOld).map(x => x));
+    // v31 asked Keep or Re-value here; his rule of 2026-11-30 took the
+    // question away on purpose, so this is no longer v31's: nothing is asked
+    // and nothing drawn moves, on every sheet.
     for (const pg of [0, 1, 2]) {
       const pa = await fresh({ edit: mainOnly });
-      const pb = await fresh({ mods: v31, edit: mainOnly });
-      eq(`Main-only X${pg + 1}.0: the scale question is v31's`, await scaleAsk(MAIN, pa, ctlRig(pa, pg).c, pg),
-        await scaleAsk(V31_MAIN, pb, null, pg));
+      const look = () => JSON.stringify((pa.measurements[pg] || []).map(m => [m.value, m.ppf, m.scale_label]));
+      const before = look();
+      const { asked } = await scaleSet(MAIN, pa, ctlRig(pa, pg).c, pg);
+      eq(`Main-only X${pg + 1}.0: a new scale asks nothing and every item keeps its scale`,
+        [asked.length, look(), pa.pagePpf(pg)], [0, before, 25]);
     }
     eq('Main-only: on open, what is said is v31\'s, and no toast', [openSaid(MAIN, pm, false).priced, openSaid(MAIN, pm, false).finger],
       [openSaid(V31_MAIN, pOld, false, v31.CountingModel).priced, []]);

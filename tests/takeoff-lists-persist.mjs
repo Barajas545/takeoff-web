@@ -263,7 +263,7 @@ await path6('E13 Set for blank: every item in the job with no floor level', ({ p
   M.assignClassification(p, 'floor_level', 'Level 2', M.unfiledItems(p.measurements, 'floor_level'));
 });
 await path6('E14 scale, sheet labels and names, Project info', ({ p }) => {
-  p.restampPage(0, 20);
+  p.setPageScale(0, 20);
   p.setPageScale(1, 15);
   p.setPageLabel(0, 'X9.0');
   p.setPageName(1, 'Plan');

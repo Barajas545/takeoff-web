@@ -48,6 +48,13 @@ open said, every item whole, and what the desktop's own readers make of each
 framed item; `edit-floor <file> <edits.json> <out>` does the web's edits
 with the desktop's own doors (its Materials manager, Delete on the canvas).
 
+`check-keep-scale` opens a floor job the WEB gave a new sheet scale (his
+rule of 2026-11-30: every item keeps the scale it was drawn at) and reports
+what `check-floor` does, the scale each scaled shape is read at by the
+desktop's own reader (_framing_ppf), and then re-measures every scaled shape
+through its own _recalc_measurement -- the vertex grab -- and says how many
+moved, and by how much.
+
 `classes` opens a file the web RENAMED floors and trades in (Round 7) and
 reports what the desktop reads off it: the job's own names, where each kind
 of new pin is filed, a door and a window placed with its own pin tools, and
@@ -884,6 +891,43 @@ def edit_floor(path, edits_path, out):
     return {"edited": True}
 
 
+def shape_ppfs():
+    """[sheet, name, the scale the desktop reads the shape at] for every
+    scaled shape: its own stamp, else what _restamp_scaled_shapes recovered
+    from its points and value at load (_framing_ppf)."""
+    labs = labels()
+    out = []
+    for pg in sorted(gl._measurements or {}, key=V.page_sort_key):
+        for m in gl._measurements[pg] or []:
+            if m.get("type") in gl._SCALED_SHAPE_TYPES:
+                out.append([labs[pg] if isinstance(pg, int) and 0 <= pg < len(labs) else str(pg),
+                            m.get("name"), round(gl._framing_ppf(pg, m), 6)])
+    return out
+
+
+def remeasure_all():
+    """Every scaled shape re-measured through the desktop's own vertex-grab
+    path (_recalc_measurement): how many of their stored numbers moved, and
+    by how much in all. A file whose stamps agree with its values moves
+    none."""
+    keys = ("value", "perimeter", "flat_area", "total_ft", "own_value",
+            "own_perimeter", "own_flat", "own_total_ft")
+    shapes = [m for pg in gl._measurements for m in gl._measurements[pg] or []
+              if m.get("type") in gl._SCALED_SHAPE_TYPES]
+    before = [{k: m.get(k) for k in keys} for m in shapes]
+    for m in shapes:
+        gl._recalc_measurement(m)
+    moved, units, which = 0, 0.0, []
+    for m, b in zip(shapes, before):
+        d = sum(abs(float(m.get(k) or 0) - float(b[k] or 0)) for k in keys
+                if isinstance(b[k], (int, float)) or isinstance(m.get(k), (int, float)))
+        if d > 1e-6:
+            moved += 1
+            units += d
+            which.append([m.get("name"), m.get("type"), b["value"], m.get("value")])
+    return {"shapes": len(shapes), "moved": moved, "units": round(units, 6), "which": which}
+
+
 def main():
     cmd, path = sys.argv[1], sys.argv[2]
     if cmd == "make":
@@ -924,6 +968,13 @@ def main():
         listen_for_heals()
         load(path)
         out = check_floor()
+    elif cmd == "check-keep-scale":
+        ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
+        listen_for_heals()
+        load(path)
+        out = check_floor()
+        out["ppfs"] = shape_ppfs()
+        out["remeasure"] = remeasure_all()
     elif cmd == "edit-floor":
         out = edit_floor(path, sys.argv[3], sys.argv[4])
     elif cmd == "delete-rev":
