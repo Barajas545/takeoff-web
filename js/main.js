@@ -182,7 +182,7 @@ const controller = new ToolController({
     alert: D.alertDialog,
     // A calibration set the sheet's scale: the status line says the items
     // already drawn keep theirs, as the scale box does (setSheetScale).
-    scaleSet: page => setStatus(scaleSetWords(page)),
+    scaleSet: page => sayScaleSet(page),
     openProperties: item => openProperties(item),
     // From the drawing: its Delete takes the one shape that was pressed.
     showItemMenu: (item, ev) => showItemMenu(item, ev, { from: 'canvas' }),
@@ -3324,7 +3324,18 @@ $('scaleSelect').addEventListener('change', async ev => {
 async function setSheetScale(ppf) {
   app.project.setPageScale(app.currentPage, ppf);
   syncScaleSelect();
-  setStatus(scaleSetWords(app.currentPage));
+  sayScaleSet(app.currentPage);
+}
+
+/**
+ * Say the sheet's new scale on the status line, as a step's sentence
+ * (stepSaid): an Undo, a Redo or the next edit takes it down, so the line
+ * never goes on naming a scale the Undo has just taken back.
+ */
+function sayScaleSet(page) {
+  const words = scaleSetWords(page);
+  setStatus(words);
+  stepSaid = words;
 }
 
 /**

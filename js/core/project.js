@@ -23,7 +23,7 @@
 import {
   STANDALONE_PAGE, shiftPageKey, comparePageKeys, intKeyed,
 } from './takeoff-file.js';
-import { DEFAULT_DPI, DEFAULT_PPF, scaleLabelFor } from './units.js';
+import { DEFAULT_DPI, DEFAULT_PPF, scaleLabelFor, ppfOfScaleLabel } from './units.js';
 import { polygonArea, pathLength } from './geom.js';
 import { shapeOwn } from './measure.js';
 import {
@@ -283,7 +283,9 @@ export class Project extends EventTarget {
    * So the ppf is not guessed from the page. It is recovered from the item
    * itself: the geometry is in pixels and the value is in feet, so their ratio
    * IS the scale that item was drawn at, exactly. Only where that cannot be
-   * inverted — a count, a pin, a zero value — does the page's scale stand in.
+   * inverted — a count, a pin, a zero value — are the scale words the item
+   * recorded read instead, and only with none that this app can read does
+   * the page's scale stand in.
    *
    * `value` is never recomputed here. What the estimator measured is what the
    * file says, and this app's job is to keep it that way.
@@ -298,7 +300,13 @@ export class Project extends EventTarget {
         // (a stamp that is a scale: a zero or a word is recovered over, as before)
         if (Number(it.ppf) > 0) this._filePpf.set(it._uid, Number(it.ppf));
         if (!(Number(it.ppf) > 0)) {
-          const recovered = recoverPpf(it);
+          // Then the scale words the shape recorded when it was drawn, and
+          // only then the sheet (desktop _framing_ppf: stamp, words, sheet).
+          // The sheet's scale may have been changed since this shape was
+          // drawn, and a sheet change must not re-measure it: a crossed
+          // outline (value 0) cannot be inverted, but its '1/4"' still says
+          // what it was drawn at.
+          const recovered = recoverPpf(it) ?? ppfOfScaleLabel(it.scale, this.dpi);
           it.ppf = recovered ?? pagePpf;
           it.ppf_recovered = recovered != null;
           if (!it.scale) it.scale_label = scaleLabelFor(it.ppf, this.dpi);

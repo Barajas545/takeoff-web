@@ -1276,8 +1276,10 @@ log('\n-- T13: the words a job of several takeoffs is said in --');
     const asked = [], said = [];
     const D = { showDialog: async () => { asked.push(1); return null; } };
     const env = { app: { project: p, currentPage: page }, D, controller: c, syncScaleSelect() {},
-      setStatus: t => said.push(t) };
+      setStatus: t => said.push(t), stepSaid: '' };
     env.scaleSetWords = liftFn(src, 'scaleSetWords', env);
+    // the status line is said as a step's sentence, so an Undo takes it down
+    if (fnText(src, 'sayScaleSet')) env.sayScaleSet = liftFn(src, 'sayScaleSet', env);
     const fn = liftFn(src, 'setSheetScale', env);
     await fn(25);
     return { asked, said };

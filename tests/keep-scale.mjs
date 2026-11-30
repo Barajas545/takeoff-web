@@ -148,6 +148,46 @@ console.log('-- 5. nothing that sets a scale re-values --');
     writes, 2);
 }
 
+console.log('-- 6. saved and reopened: a shape no geometry can invert keeps its own scale words --');
+{
+  // A crossed outline ('bowtie') measures 0, so its points and value cannot
+  // give its scale back. Saved with its '1/4"' and no stamp (a web-drawn
+  // item's ppf is not written; v33's Re-value dropped the desktop's), then
+  // reopened on a sheet set to 1/8": the desktop's _framing_ppf reads the
+  // shape's words before the sheet, so it stays at 37.5.
+  const bow = [[0, 0], [375, 375], [375, 0], [0, 375]];
+  const p = new Project();
+  p.loadFrom({ metadata: { dpi: 150, pixels_per_foot: 37.5, page_scales: { 0: 37.5 } },
+    measurements: {}, annotations: {}, pageCount: 1 });
+  const m = p.addItem(0, { type: 'area', name: 'Bowtie', points: bow, ppf: 37.5, scale: '1/4"' });
+  recompute(m);
+  eq('drawn: a crossed outline measures 0', m.value, 0);
+  p.setPageScale(0, 18.75);
+  const meta = JSON.parse(JSON.stringify(p.buildSaveMetadata()));
+  const rec = meta.measurements['0'].find(r => r.name === 'Bowtie');
+  eq('saved with its words and no stamp', [rec.value, rec.scale, rec.ppf ?? null], [0, '1/4"', null]);
+  const q = new Project();
+  q.loadFrom({ metadata: meta, measurements: meta.measurements, annotations: meta.annotations, pageCount: 1 });
+  const back = q.measurements[0].find(r => r.name === 'Bowtie');
+  eq('reopened on a 1/8" sheet: at its own 1/4" (37.5), not the sheet\'s 18.75', [q.pagePpf(0), back.ppf], [18.75, 37.5]);
+  ok('...and not listed as an assumed scale', !q.itemsWithAssumedScale().some(([, it]) => it === back));
+  back.points = [[0, 0], [375, 0], [375, 375], [0, 375]];
+  recompute(back);
+  eq('untangled into a square: 100 sq ft at 37.5 (the desktop\'s answer), not 400', back.value, 100);
+
+  // words the app does not write, and no words at all: the sheet, as before
+  const r = new Project();
+  r.loadFrom({ metadata: { dpi: 150, pixels_per_foot: 18.75, page_scales: { 0: 18.75 } },
+    measurements: { 0: [
+      { type: 'area', name: 'Odd', points: bow, value: 0, scale: 'not a scale', visible: true },
+      { type: 'area', name: 'Bare', points: bow, value: 0, visible: true },
+      { type: 'area', name: 'Px', points: bow, value: 0, scale: '28.0 px/ft', visible: true },
+    ] }, annotations: {}, pageCount: 1 });
+  eq('unknown words and no words take the sheet; px/ft words are read',
+    r.measurements[0].map(x => [x.name, x.ppf, x.ppf_recovered]),
+    [['Odd', 18.75, false], ['Bare', 18.75, false], ['Px', 28, true]]);
+}
+
 console.log(fails ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- a new sheet scale changes no item; Undo and Redo tell the scale box; `
     + 'an old shape is re-measured at its own scale');

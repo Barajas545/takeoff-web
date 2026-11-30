@@ -410,12 +410,16 @@ async function layout(L) {
   eq(`${L.name}: one Undo puts the sheet's scale back, every item as it was`,
     [s2.sheet, s2.x1, s2.x2, s2.undo], [s0.sheet, s0.x1, s0.x2, s0.undo]);
   eq(`${L.name}: ...the scale box and the scale readout show the sheet's own scale again`, [s2.sel, s2.ro], [s0.sel, s0.ro]);
+  ok(`${L.name}: ...and the status line no longer says the sheet is set to the scale just undone`,
+    !/Sheet scale set to/.test(s2.status), s2.status);
   await tapBar('redoBtn', 'Redo');
   await sleep(400);
   const s3 = await read();
   eq(`${L.name}: one Redo: the new scale again, every item still as it was`,
     [s3.sheet, s3.x1, s3.x2, s3.undo], [NEW, s0.x1, s0.x2, s1.undo]);
   eq(`${L.name}: ...and the scale box and the readout show it`, [s3.sel, s3.ro], [s1.sel, s1.ro]);
+  ok(`${L.name}: ...and the status line names no scale but the one the sheet has`,
+    !/Sheet scale set to/.test(s3.status) || s3.status === s1.status, s3.status);
 
   // ── 3. a new line drawn after it, by real taps: measured at the new scale ──
   const place = () => evaluate(`(() => { TakeoffApp.viewport.setZoomAt(0, 0, ${L.zoom});
