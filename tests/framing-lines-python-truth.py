@@ -261,6 +261,29 @@ EDGE = [
 for e in EDGE:
     lines.append(e)
 
+# a floor of two rooms with a crawl hatch and a typed opening: ONE hanger
+# line for both purposes (round 9: framing_parts), and the lines it comes
+# apart into where he decided about one purpose only
+PARTS_P = {"opening_count": 1, "opening_w_across_ft": 4, "opening_l_along_ft": 6,
+           "access_hatch": "22x30 framed"}
+
+
+def _room(w, dp, rid=None):
+    g = {"area_sf": w * dp, "perimeter_ft": 2 * (w + dp), "rect_long_ft": max(w, dp),
+         "rect_short_ft": min(w, dp), "corners": 4, "poly_ft": [(0, 0), (w, 0), (w, dp), (0, dp)]}
+    if rid:
+        g["floor_room"] = rid
+    return g
+
+
+PARTS_GEN = F.merge_lines([F.compute("floor", PARTS_P, s)
+                           for s in F.floor_group_geoms(PARTS_P, [_room(20, 14), _room(20, 14, "r2")])])
+COMBINED = next(m for m in PARTS_GEN if m.get("framing_parts"))
+PART_ROLES = F.line_part_roles(COMBINED)
+TAILS = next(r for r in PART_ROLES if "tail" in r)
+for m in [COMBINED] + [x for x in F.split_line_parts(PARTS_GEN, [TAILS]) if x not in PARTS_GEN]:
+    lines.append(m)
+
 line_truth = [{"key": F.line_key(m), "role": F.line_role(m),
                "stem": F._purpose_stem(m.get("purpose")),
                "norm": F.normalize_key(m.get("framing_key")),
@@ -398,7 +421,32 @@ scen("an applied list: a frozen line edited and one removed", applied,
 scen("excluded lines stay excluded", framed_floor(excluded=[jrole, "for:df|EA|blocking"]),
      [["edit", "rim", {"qty": 1}]])
 
-PRED = {"joist": joist, "nails": nails, "rim": rim, "mine": mine, "frozen": frozen}
+
+
+def parts_floor(adds=None, excluded=None):
+    item = {"type": "area", "value": 560, "name": "Floor",
+            "framing": {"assembly": "floor", "params": dict(PARTS_P)}, "associated_items": []}
+    if adds:
+        item["framing_line_adds"] = adds
+    if excluded:
+        item["framing_excluded"] = excluded
+    F.refresh_materials(item, [dict(m) for m in PARTS_GEN])
+    return item
+
+
+both = lambda ai: bool(ai.get("framing_parts"))
+tails = lambda ai: isinstance(ai.get("framing_add"), dict) and "tail" in str(ai.get("purpose", "")).lower()
+scen("one hanger line for two purposes, removed", parts_floor(), [["delete", "both"]])
+scen("one hanger line for two purposes, a quantity typed over it", parts_floor(),
+     [["edit", "both", {"qty": 13}]])
+scen("the tails' own line carrying an extra, a quantity typed over it",
+     parts_floor(adds={TAILS: {"n": 2, "mode": "units"}}), [["edit", "tails", {"qty": 9}]])
+hatch = lambda ai: ai.get("framing_gen") and str(ai.get("purpose", "")).startswith("Crawl access hatch")
+scen("the tails left out alone, the hatch's line removed", parts_floor(excluded=[TAILS]),
+     [["delete", "hatch"]])
+
+PRED = {"joist": joist, "nails": nails, "rim": rim, "mine": mine, "frozen": frozen,
+        "both": both, "tails": tails, "hatch": hatch}
 scen_truth = []
 for sc in SCEN:
     m = copy.deepcopy(sc["item"])

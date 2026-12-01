@@ -322,10 +322,11 @@ console.log('-- 7. a framed item changed here: what did not follow, said plainly
   const probe2 = p.framedProbe([p.measurements[1][1]._uid]);
   p.dropShapes([p.measurements[1][1]._uid]);
   // the desktop re-frames on open every master with a group_id, whatever its
-  // shape count (_resync_group_totals), and never clears one
+  // shape count (_resync_group_totals), and never clears one (since its round
+  // 9 it notes the list before, to say when the list changed)
   const resync = (desk.match(/def _resync_group_totals\(self\):[\s\S]*?\n    def /) || [''])[0];
   ok('the desktop re-frames on open every master that has a group_id (_resync_group_totals -> _sync_group)',
-    /if m\.get\("group_id"\) and not m\.get\("group_child"\):\s*\n\s*try:\s*\n[^\n]*\n\s*gl\._sync_group\(m\)/.test(resync),
+    /if m\.get\("group_id"\) and not m\.get\("group_child"\):\s*\n\s*try:\s*\n(?:[^\n]*\n){1,4}?\s*gl\._sync_group\(m\)/.test(resync),
     resync.slice(0, 200));
   const left = p.framedSay(probe2);
   ok('...so one room left, still grouped: the desktop works it out again on opening, no trip to Framing',

@@ -59,6 +59,14 @@
 //      new line is measured at the new scale, and the desktop reopens it in
 //      silence, reads each shape at its own scale and its vertex grab moves
 //      none.
+//  10. ONE HANGER LINE FOR TWO PURPOSES (desktop round 9, framing_parts):
+//      two-room floors with a crawl hatch and a typed opening, with nothing
+//      decided, one purpose left out, an extra on one purpose, the combined
+//      row left out. This app lists and reports them as the desktop does,
+//      carries framing_parts through a save exactly, and its Remove and
+//      typed quantity on such a row leave the job the desktop's own
+//      Materials manager leaves; the desktop's engine works both out again
+//      the same way.
 //
 // Needs the desktop source and its Python (PyQt5, PIL); SKIPS otherwise.
 // Nothing it writes is kept: a temp folder, removed at the end.
@@ -89,7 +97,7 @@ import {
 import { takeoffListOf, inTakeoffList, takeoffNamingOf, WEB_TAKEOFF } from '../js/core/takeoff-lists.js';
 import { DESKTOP_SRC, haveDesktopSource, skip } from './config.mjs';
 import * as FLL from '../js/core/framing-lines.js';
-import { mergeEdit, noteRemoved, materialsResult } from '../js/ui/assemblies.js';
+import { mergeEdit, noteRemoved, materialsResult, framingNotes } from '../js/ui/assemblies.js';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -234,6 +242,36 @@ function blankPng(w, h) {
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
   return new Uint8Array(Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr),
     chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
+
+/**
+ * What the desktop says on opening a save, judged against what it says on
+ * opening its OWN edits of the same job. Since its round 9 an open that
+ * works a framed list out otherwise names those items ("Opened with this
+ * version's framing rules: the material list of A, B was worked out
+ * again..."). This app has no framing engine: when it deletes a framed
+ * item's shape, the desktop's Delete re-frames at once but this app's
+ * cannot, so the desktop does it on opening and names that item -- which
+ * is what this app told him (framedChangeWords). So: the same open, the
+ * same questions, and the items named are the desktop's own plus, at
+ * most, the ones whose shape this app changed.
+ */
+function sameOpen(c2, c3, shapeChanged) {
+  const said = c => (c.heard || []).map(([w, t]) => [w, /^Opened with this version's framing rules/.test(t) ? 'RELISTED' : t]);
+  const named = c => {
+    const t = (c.heard || []).map(([, x]) => x).find(x => /^Opened with this version's framing rules/.test(x)) || '';
+    const m = t.match(/material list of (.*?) (?:was|were) worked out again/);
+    return m ? m[1].split(', ').sort() : [];
+  };
+  const mine = named(c3);
+  const want = [...new Set([...mine, ...named(c2).filter(n => shapeChanged.includes(n))])].sort();
+  const sameWords = JSON.stringify(said(c2).filter(([, t]) => t !== 'RELISTED'))
+    === JSON.stringify(said(c3).filter(([, t]) => t !== 'RELISTED'));
+  // (a list worked out again on opening marks the job changed: Save keeps it)
+  const unsaved = c3.unsaved || named(c2).length > mine.length;
+  return { ok: c2.unsaved === unsaved && JSON.stringify(c2.asked) === JSON.stringify(c3.asked) && sameWords
+    && JSON.stringify(named(c2)) === JSON.stringify(want) && mine.every(n => named(c2).includes(n)),
+  detail: JSON.stringify({ web: [c2.unsaved, c2.heard], desktop: [c3.unsaved, c3.heard] }) };
 }
 
 const SAME = ['labels', 'origin', 'book', 'counted', 'sums', 'estimate', 'marks', 'tiles',
@@ -978,7 +1016,12 @@ try {
     await desktop('edit-floor', made, editsPath, p3);
     const c2 = await desktop('check-floor', p2);
     const c3 = await desktop('check-floor', p3);
-    ok('the desktop reopens this app\'s edited save in silence', quiet(c2), JSON.stringify([c2.heard, c2.asked]));
+    // Since desktop round 9 an open that works a floor's list out otherwise
+    // says so: this app's save must open with the words the desktop's own
+    // edits open with, not more.
+    const o8 = sameOpen(c2, c3, ['Floor R']);
+    ok('the desktop reopens this app\'s edited save as it reopens its own edits; it may name only Floor R more, '
+      + 'whose shape this app deleted', o8.ok, o8.detail);
     // a room named when its shape went is random on both sides
     const known = new Set(JSON.stringify(c0.rows).match(/"r[0-9a-z]{8}"/g) || []);
     const masked = rows => JSON.parse(JSON.stringify(rows, (k, v) => ((k === 'room' || k === 'floor_room')
@@ -1050,6 +1093,154 @@ try {
     pk.undo();
     eq('...two Undos here (the line, the scale): the untouched save again', held(), meta0);
     eq('...and the sheet is at its own scale again', pk.pagePpf(x1), 10.37);
+  }
+  // ═══ 10. one hanger line for two purposes (desktop round 9: framing_parts) ═══
+  // The DESKTOP makes two-room floors with a crawl hatch and a typed opening,
+  // whose ONE hanger line serves the hatch and the tail joists (it carries
+  // framing_parts: the hangers of each purpose): nothing decided (H, Q), the
+  // tails left out alone (T: the hatch's line alone), an extra on the tails
+  // alone (X: two lines), the combined row left out (E: both purposes
+  // stored). This app has no framing engine and cannot split a line, so it
+  // must show the lines as the desktop left them, carry framing_parts through
+  // a save exactly, and write, for what it CAN do to such a row (Remove it,
+  // type a quantity over it), exactly what the desktop's own Materials
+  // manager writes for the same row. The desktop then reopens both saves and
+  // works every floor out again with its engine: the same lines, the same
+  // totals, the same words.
+  console.log('\n-- 10. one hanger line for the crawl hatch and the tail joists (framing_parts) --');
+  {
+    const made = path.join(dir, 'parts.takeoff');
+    const m0 = await desktop('make-parts', made);
+    const [hatchRole, tailRole] = m0.roles;
+    const c0 = await desktop('check-parts', made);
+    const quiet = c => c.unsaved === false && (c.heard || []).every(([, t]) => t === '') && !(c.asked || []).length
+      && !(c.relisted || []).length;
+    ok('the desktop made it, and reopens its own save in silence', quiet(c0), JSON.stringify([c0.heard, c0.relisted]));
+    const deskItem = (c, name) => (c.rows.find(([, m]) => m.name === name && !m.group_child) || [])[1] || {};
+    const hangers = m => (m.associated_items || []).filter(l => /LUS210 hanger/.test(String(l.name)))
+      .map(l => [l.purpose, l.qty, l.framing_parts || null]);
+    const HATCH = 'Crawl access hatch — headers and the cut joist';
+    const TAIL = 'Tail joists at openings';
+    eq('...Floor H: one hanger line for both, 4 + 6', hangers(deskItem(c0, 'Floor H')),
+      [[`${HATCH}; ${TAIL}`, 10, [[HATCH, 4], [TAIL, 6]]]]);
+    eq('...Floor T (tails left out alone): the hatch\'s line alone', hangers(deskItem(c0, 'Floor T')), [[HATCH, 4, null]]);
+    eq('...Floor X (an extra on the tails alone): two lines', hangers(deskItem(c0, 'Floor X')),
+      [[HATCH, 4, null], [TAIL, 8, null]]);
+    eq('...Floor E (the combined row left out): no hanger line, both purposes stored',
+      [hangers(deskItem(c0, 'Floor E')), deskItem(c0, 'Floor E').framing_excluded], [[], [hatchRole, tailRole]]);
+
+    // (a) this app opens it: the lines it shows and reports are the desktop's
+    const bytes0 = await readFile(made);
+    const [pa, sa] = loadT(await openProject(new Blob([bytes0])));
+    const webItem = (p, name) => [...p.allItems()].map(([, m]) => m).find(m => m.name === name && !m.group_child);
+    for (const n of ['Floor H', 'Floor Q', 'Floor T', 'Floor X', 'Floor E']) {
+      eq(`this app lists ${n}'s lines as the desktop does`, (webItem(pa, n).associated_items || [])
+        .map(l => [l.name, l.purpose, l.qty]), (deskItem(c0, n).associated_items || []).map(l => [l.name, l.purpose, l.qty]));
+    }
+    eq('...and its report rows are the desktop\'s', webSummary(pa).estimate, c0.estimate);
+    eq('...what the desktop left out is said in its words: both purposes of Floor E\'s one line',
+      framingNotes(webItem(pa, 'Floor E')).filter(t => /Do not include/.test(t)),
+      [`Left out in the desktop's framing window (Do not include): ${FLL.roleWords(hatchRole)}, `
+        + `${FLL.roleWords(tailRole)}. They are in no report.`]);
+    const webIds = p => Object.fromEntries(Object.keys(c0.ids).map(n => [n, (webItem(p, n).associated_items || [])
+      .filter(l => l.framing_gen).map(l => [FLL.lineKey(l), FLL.lineRole(l)])]));
+    eq('...every engine line\'s key and role, the combined one too, are framing.py\'s', webIds(pa), c0.ids);
+    const b1 = await saveOf(pa, sa);
+    const b1b = await saveOf(pa, sa);
+    ok('this app saves it twice: the same bytes', b1.length === b1b.length && b1.every((x, i) => x === b1b[i]));
+    const p1 = path.join(dir, 'parts-web.takeoff');
+    await writeFile(p1, b1);
+    const c1 = await desktop('check-parts', p1);
+    ok('the desktop reopens this app\'s save in silence, nothing worked out otherwise', quiet(c1),
+      JSON.stringify([c1.heard, c1.relisted]));
+    const seen = rows => rows.map(([l, m]) => [l, Object.fromEntries(Object.entries(m)
+      .filter(([k, v]) => !(k === 'visible' && v === true)))]);
+    eq('...every item whole, framing_parts and every decision exactly as the desktop wrote them (4.0 stays 4.0)',
+      seen(c1.rows), seen(c0.rows));
+    eq('...the same totals', c1.estimate, c0.estimate);
+    eq('...and its readers read the same', c1.reads, c0.reads);
+
+    // (b) edited here, and the same edits by the desktop's own doors (its
+    // Materials manager, Delete on the canvas)
+    const [pe, se] = loadT(await openProject(new Blob([bytes0])));
+    const formOf = (ex, changes) => ({
+      name: String(ex.name || '').trim(), purpose: String(ex.purpose || '').trim(),
+      qty: Number(ex.qty ?? ex.qty_per ?? 1) || 0,
+      qty_mode: ex.qty_mode ?? (('qty_per' in ex && !('qty_mode' in ex)) ? 'per_unit' : 'total'),
+      unit: String(ex.unit || 'each').trim() || 'each', unit_cost: Number(ex.unit_cost ?? 0) || 0,
+      cost_type: ex.cost_type || 'material', floor_level: String(ex.floor_level || '').trim(),
+      category: String(ex.category || '').trim(), sub_category: String(ex.sub_category || '').trim(),
+      notes: ex.notes || '', ...changes });
+    const edits = [];
+    const manage = (item, plan) => {
+      const lines = (item.associated_items || []).map(l => ({ ...l }));
+      const suppressed = Array.isArray(item.framing_suppressed) ? [...item.framing_suppressed] : [];
+      const desk = [];
+      for (const [pick, change] of plan) {
+        const i = lines.findIndex(pick);
+        if (i < 0) { ok(`a line to edit is on ${item.name}`, false, String(pick)); continue; }
+        const l = lines[i];
+        const ref = { key: FLL.lineKey(l), mark: null };
+        if (change) {
+          const form = formOf(l, change);
+          lines[i] = mergeEdit(l, form);
+          desk.push({ do: 'edit', ...ref, form });
+        } else {
+          noteRemoved(suppressed, lines.splice(i, 1)[0]);
+          desk.push({ do: 'delete', ...ref });
+        }
+      }
+      pe.setMaterials(item._uid, materialsResult(item, lines, suppressed));
+      edits.push({ op: 'materials', item: item.name, lines: desk });
+    };
+    const both = l => Array.isArray(l.framing_parts);
+    manage(webItem(pe, 'Floor H'), [[both, null]]);
+    manage(webItem(pe, 'Floor Q'), [[both, { qty: 13 }]]);
+    manage(webItem(pe, 'Floor X'), [[l => l.framing_add && l.purpose === TAIL, { qty: 9 }]]);
+    // ...and Floor Q's MAIN shape deleted: its heir on X2.0 takes the lines over
+    const qMain = (pe.measurements[idxOf(pe, 'X1.0')] || []).find(m => m.name === 'Floor Q' && !m.group_child);
+    pe.dropShapes([qMain._uid]);
+    edits.push({ op: 'delete-shape', item: 'Floor Q', sheet: 'X1.0' });
+    const hW = webItem(pe, 'Floor H');
+    const qW = webItem(pe, 'Floor Q');
+    const xW = webItem(pe, 'Floor X');
+    const qLine = qW.associated_items.find(both);
+    ok('this app: the combined line removed is remembered by its one key; typed over, it keeps its parts; '
+      + 'the tails\' extra went with the number typed over it; Floor Q\'s heir on X2.0 carries all of it',
+      JSON.stringify(hW.framing_suppressed) === JSON.stringify([FLL.lineKey(
+        webItem(pa, 'Floor H').associated_items.find(both))])
+      && qLine && qLine.qty_override === 13 && (pe.measurements[idxOf(pe, 'X2.0')] || []).includes(qW)&& JSON.stringify(qLine.framing_parts) === JSON.stringify([[HATCH, 4], [TAIL, 6]])
+      && !('framing_line_adds' in xW) && !(xW.associated_items.some(l => l.framing_add)),
+      JSON.stringify([hW.framing_suppressed, qLine, xW.framing_line_adds]));
+    const b2 = await saveOf(pe, se);
+    const b2b = await saveOf(pe, se);
+    ok('this app saves the edited job twice: the same bytes', b2.length === b2b.length && b2.every((x, i) => x === b2b[i]));
+    const p2 = path.join(dir, 'parts-web-edited.takeoff');
+    await writeFile(p2, b2);
+    const editsPath = path.join(dir, 'parts-edits.json');
+    await writeFile(editsPath, JSON.stringify(edits));
+    const p3 = path.join(dir, 'parts-desk-edited.takeoff');
+    await desktop('edit-floor', made, editsPath, p3);
+    const c2 = await desktop('check-parts', p2);
+    const c3 = await desktop('check-parts', p3);
+    const o10 = sameOpen(c2, c3, ['Floor Q']);
+    ok('the desktop reopens this app\'s edited save as it reopens its own edits; it may name only Floor Q more, '
+      + 'whose shape this app deleted', o10.ok, o10.detail);
+    eq('...every item as the desktop\'s own edits leave it, after its engine works each floor out again',
+      seen(c2.rows), seen(c3.rows));
+    eq('...the same totals', c2.estimate, c3.estimate);
+    eq('...and its readers read the same of both', c2.reads, c3.reads);
+    eq('...Floor H: the combined line stays removed', hangers(deskItem(c2, 'Floor H')), []);
+    eq('...the floors this app did not touch are as the desktop made them',
+      seen(c2.rows.filter(([, m]) => ['Floor T', 'Floor E'].includes(m.name))),
+      seen(c0.rows.filter(([, m]) => ['Floor T', 'Floor E'].includes(m.name))));
+    // The desktop's own rule, followed and not judged here: a number typed
+    // over the tails' line drops the extra that split it off, so its engine
+    // puts the two purposes back on one line when it opens the job (the
+    // typed number was the split line's) and says the list changed. Both
+    // doors lead there.
+    eq('...Floor X: both reopen as one line again, and say so', [hangers(deskItem(c2, 'Floor X')).map(([pu, q]) => [pu, q]),
+      c2.relisted.includes('Floor X')], [[[`${HATCH}; ${TAIL}`, 10]], true]);
   }
 } finally {
   await rm(dir, { recursive: true, force: true });

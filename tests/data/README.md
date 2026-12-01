@@ -337,3 +337,18 @@ python -B tests/make-two-takeoffs.py <desktop 3.08 program folder> --write
 
 (ids come from a seeded generator, so a rerun makes the same items with the
 same ids; tests read the ids from the file all the same).
+
+## hanger-parts.takeoff
+
+Two-room framed floors with a crawl hatch and one typed opening, made by the
+desktop's **own producers** (its area tool, Add Shape, its framing engine and
+writer, run offscreen) from synthetic data only: "Parts", white sheets
+X1.0-X2.0. On Floor H and Floor Q ONE hanger line serves the hatch and the
+tail joists and carries `framing_parts` (desktop round 9); Floor T has the
+tails left out alone, Floor X an extra on the tails alone, Floor E the
+combined row left out (both purposes stored). `tests/hanger-parts-browser.mjs`
+opens it by real taps. Remake it with
+
+```
+PTT_DESKTOP_SRC=<desktop>/pdf_fast_viewer.py python -B tests/desktop-round-trip.py make-parts tests/data/hanger-parts.takeoff
+```

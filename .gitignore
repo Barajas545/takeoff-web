@@ -38,6 +38,9 @@ Thumbs.db
 # ...except the one synthetic job made by the desktop's own producers
 # (tests/make-two-takeoffs.py): two takeoffs, sheets X1.0-X3.0, no client.
 !tests/data/two-takeoffs.takeoff
+# ...and the synthetic floors of one hanger line for two purposes
+# (desktop-round-trip.py make-parts): sheets X1.0-X2.0, no client.
+!tests/data/hanger-parts.takeoff
 *.pdfcache
 
 # the internal build notes stay local
