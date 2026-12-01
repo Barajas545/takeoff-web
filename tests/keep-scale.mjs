@@ -215,6 +215,37 @@ console.log('-- 7. scale words that say zero are no answer: the sheet, as the de
   eq('untangled into a square: 400 sq ft at the sheet\'s 18.75, not 100 at 37.5', z.value, 400);
 }
 
+console.log('-- 8. an endless ppf stamp is no stamp: the words, then the sheet, and not written back --');
+{
+  // 1e999 in the JSON text parses to Infinity, and "Infinity" as a string
+  // reads as Infinity too. Number(Infinity) > 0 let it through as the file's
+  // stamp: off the assumed list, re-measured at DEFAULT_PPF 37.5, and saved
+  // back as null or "Infinity".
+  const bow = [[0, 0], [375, 375], [375, 0], [0, 375]];
+  const raw = `{"metadata":{"dpi":150,"pixels_per_foot":18.75,"page_scales":{"0":18.75}},"measurements":{"0":[
+    {"type":"area","name":"Big","points":${JSON.stringify(bow)},"value":0,"ppf":1e999,"scale":"1/8\\"","visible":true},
+    {"type":"area","name":"Str","points":${JSON.stringify(bow)},"value":0,"ppf":"Infinity","scale":"1/8\\"","visible":true},
+    {"type":"area","name":"NoWords","points":${JSON.stringify(bow)},"value":0,"ppf":-1e999,"visible":true}]},
+    "annotations":{},"pageCount":1}`;
+  const d = JSON.parse(raw);
+  const r = new Project();
+  r.loadFrom(d);
+  eq('the words 1/8" give 18.75 for both endless stamps; no words take the sheet, not recovered',
+    r.measurements[0].map(x => [x.name, x.ppf, x.ppf_recovered]),
+    [['Big', 18.75, true], ['Str', 18.75, true], ['NoWords', 18.75, false]]);
+  eq('...and only the one with nothing to read is on the assumed list',
+    r.itemsWithAssumedScale().map(([, it]) => it.name), ['NoWords']);
+  for (const it of r.measurements[0]) { it.points = [[0, 0], [375, 0], [375, 375], [0, 375]]; recompute(it); }
+  eq('untangled: 400 sq ft at 18.75 each, not 100 at 37.5',
+    r.measurements[0].map(x => x.value), [400, 400, 400]);
+  const saved = JSON.parse(JSON.stringify(r.buildSaveMetadata()));
+  eq('...and no endless stamp is written back (no ppf key at all)',
+    saved.measurements[0].map(x => 'ppf' in x), [false, false, false]);
+  const a = r.addItem(0, { type: 'area', name: 'New', points: [[0, 0], [375, 0], [375, 375], [0, 375]],
+    value: 0, ppf: Infinity });
+  eq('addItem with an endless ppf takes the sheet\'s', a.ppf, 18.75);
+}
+
 console.log(fails ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- a new sheet scale changes no item; Undo and Redo tell the scale box; `
     + 'an old shape is re-measured at its own scale');

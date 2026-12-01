@@ -698,7 +698,8 @@ if (!/\nfunction customScaleAnswer\(/.test(MAIN)) {
   ok('Custom… scale: the box\'s answer is read by customScaleAnswer (main.js), so OK on the text as shown '
     + 'can be told from a figure he typed', false);
 } else {
-  const answer = lift(MAIN, ['customScaleAnswer']).customScaleAnswer;
+  const answer = lift(MAIN, ['customScaleAnswer'],
+    { CALIBRATE_MIN_PPF: U.CALIBRATE_MIN_PPF, CALIBRATE_MAX_PPF: U.CALIBRATE_MAX_PPF }).customScaleAnswer;
   const shown = P.pyFixed(16.125, 2);
   eq('Custom… scale: the box shows 16.125 px/ft as Python rounds it', shown, '16.12');
   eq('...OK on it as shown is no change', answer(shown, shown), 'unchanged');
@@ -706,6 +707,12 @@ if (!/\nfunction customScaleAnswer\(/.test(MAIN)) {
   eq('...a figure he typed is read as typed', answer('16.2', shown), 16.2);
   eq('...and 16.13 too (not the figure shown)', answer('16.13', shown), 16.13);
   for (const t of [null, '', '0', '-3', 'junk', 'Infinity', '1e999', '-0']) eq(`...${JSON.stringify(t)} is no scale`, answer(t, shown), null);
+  // Outside calibration's band (0.5-1500 px/ft) a square measures Infinity
+  // or absurd, and its label reads '0.0 px/ft'; not a decimal is not a figure.
+  for (const t of ['1e-300', '1e-5', '0.04', '0.49', '1500.01', '1e4', '0x10', '0b11', '0o7', '1_0', '16 ft'])
+    eq(`...${JSON.stringify(t)} is no scale`, answer(t, shown), null);
+  for (const [t, v] of [['0.5', 0.5], ['1500', 1500], ['+18.75', 18.75], ['.5', 0.5], ['3.', 3], ['1.875e1', 18.75], [' 37.5 ', 37.5]])
+    eq(`...${JSON.stringify(t)} is ${v} px/ft`, answer(t, shown), v);
   ok('...and the Custom… handler sets a scale only from a figure he typed',
     /const shown = pyFixed\(app\.project\.pagePpf\(app\.currentPage\), 2\);\n {4}const txt = await D\.promptDialog\('Custom Scale', 'Pixels per foot', shown,/
       .test(MAIN)

@@ -48,6 +48,7 @@ import { importPdf, canvasToPng } from './core/pdf-import.js';
 import {
   SCALE_PRESETS, EXTENDED_SCALES, computePixelsPerFoot, scaleLabelFor,
   DEFAULT_DPI, DEFAULT_PPF, formatFtIn, refScaleWords,
+  CALIBRATE_MIN_PPF, CALIBRATE_MAX_PPF,
 } from './core/units.js';
 import { recompute } from './core/measure.js';
 import { boundingBox } from './core/geom.js';
@@ -3288,13 +3289,18 @@ function syncScaleSelect() {
  * OK on that text as it was shown is no change -- the sheet keeps its exact
  * scale, never the rounded figure (16.125 px/ft is shown 16.12 and stays
  * 16.125). A figure he typed is read as typed -- if it is a scale: zero,
- * negative and endless ('Infinity', '1e999') are none.
+ * negative and endless ('Infinity', '1e999') are none, and so is a figure
+ * outside the band calibration and recoverPpf use (0.5 to 1500 px/ft:
+ * 1e-300 measured a square as Infinity and saved it as null). Only a
+ * plain decimal is a figure ('0x10', '0b11', '0o7' are not; Python's
+ * float() refuses them too).
  */
 function customScaleAnswer(txt, shown) {
   if (txt === null || txt === undefined) return null;
   if (String(txt).trim() === shown) return 'unchanged';
+  if (!/^\s*\+?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$/i.test(String(txt))) return null;
   const n = Number(txt);
-  return Number.isFinite(n) && n > 0 ? n : null;
+  return Number.isFinite(n) && n >= CALIBRATE_MIN_PPF && n <= CALIBRATE_MAX_PPF ? n : null;
 }
 
 $('scaleSelect').addEventListener('change', async ev => {
