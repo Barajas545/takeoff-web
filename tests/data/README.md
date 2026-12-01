@@ -352,3 +352,16 @@ opens it by real taps. Remake it with
 ```
 PTT_DESKTOP_SRC=<desktop>/pdf_fast_viewer.py python -B tests/desktop-round-trip.py make-parts tests/data/hanger-parts.takeoff
 ```
+
+## hanger-parts-r8.takeoff
+
+The same floors made by the desktop as it was BEFORE round 9 (its commit
+e15334a, the one before framing_parts): each floor has one hanger line for the
+hatch and the tails with no `framing_parts`, and on Floor E that whole row was
+left out through that desktop's own framing-window path, which stored only the
+hatch's role (`framing_excluded = ['use:crawl acce hatch']`). Synthetic data
+only. `tests/desktop-round-trip.mjs` section 10 (d) checks that the round-9
+desktop opens this app's save of it exactly as it opens the file itself. It
+was made with a copy of `desktop-round-trip.py`'s make-parts run against that
+older desktop source (without the round-9 checks), then the Floor E decision;
+remake it the same way if it is ever lost.

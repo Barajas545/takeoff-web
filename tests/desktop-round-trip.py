@@ -53,6 +53,9 @@ whose one hanger line serves both (desktop round 9: framing_parts), with
 nothing decided, the tails left out alone, an extra on the tails alone, and
 the combined row left out; `check-parts` is check-floor plus the job's
 estimate rows and the items whose framed list the open worked out again.
+`decide-parts <file> <plan.json>` opens such a file and makes framing-window
+decisions on its floors through the desktop's own path, and reports their
+hanger lines before, in the window, and after.
 
 `check-keep-scale` opens a floor job the WEB gave a new sheet scale (his
 rule of 2026-11-30: every item keeps the scale it was drawn at) and reports
@@ -996,6 +999,48 @@ def check_parts():
     return out
 
 
+def decide_parts(plan_path):
+    """His framing-window decisions on an open job, one per floor, through
+    the desktop's own path (framing_preview_for for the window's rows, then
+    _framing_line_choice + _take_framing_line_choice + recompute_framing, as
+    Calculate takes them). plan: [{item, set: {excluded|suppressed|adds}}].
+    Reports each floor's hanger lines as opened, the window's hanger rows
+    and the hanger lines after."""
+    import framing as F
+    with open(plan_path, "r", encoding="utf-8") as fh:
+        plan = json.load(fh)
+
+    def master(name):
+        return next(x for pg in gl._measurements for x in gl._measurements[pg] or []
+                    if x.get("name") == name and not x.get("group_child"))
+
+    def hang(m):
+        return [[ai.get("purpose"), ai.get("qty"), ai.get("qty_override"),
+                 ai.get("framing_parts"), F.line_key(ai)]
+                for ai in m.get("associated_items") or [] if "LUS210 hanger" in str(ai.get("name"))]
+
+    out = {"open": {}, "window": {}, "after": {}, "excluded": {}}
+    for step in plan:
+        m = master(step["item"])
+        out["open"][step["item"]] = hang(m)
+        dec = {"excluded": F.roles_of(m.get("framing_excluded")),
+               "suppressed": list(m.get("framing_suppressed") or []),
+               "adds": F.line_adds_of(m)}
+        dec.update(step["set"])
+        fr = m["framing"]
+        _lines, _err, info = gl.framing_preview_for(m, fr["assembly"], fr["params"], decisions=dec)
+        out["window"][step["item"]] = [[r.get("purpose"), r.get("qty"), r.get("_out"), r.get("qty_override")]
+                                       for r in info["rows"] if "LUS210 hanger" in str(r.get("name"))]
+        gl._push_undo()
+        gl._framing_line_choice = (id(m), dec)
+        gl._take_framing_line_choice(m)
+        gl.recompute_framing(m)
+        settle()
+        out["after"][step["item"]] = hang(m)
+        out["excluded"][step["item"]] = list(m.get("framing_excluded") or [])
+    return out
+
+
 def shape_ppfs():
     """[sheet, name, the scale the desktop reads the shape at] for every
     scaled shape: its own stamp, else what _restamp_scaled_shapes recovered
@@ -1089,6 +1134,11 @@ def main():
         out["remeasure"] = remeasure_all()
     elif cmd == "edit-floor":
         out = edit_floor(path, sys.argv[3], sys.argv[4])
+    elif cmd == "decide-parts":
+        ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
+        listen_for_heals()
+        load(path)
+        out = decide_parts(sys.argv[3])
     elif cmd == "delete-rev":
         load(path)
         rev = rev_by_name(sys.argv[3])

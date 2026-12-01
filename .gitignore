@@ -41,6 +41,7 @@ Thumbs.db
 # ...and the synthetic floors of one hanger line for two purposes
 # (desktop-round-trip.py make-parts): sheets X1.0-X2.0, no client.
 !tests/data/hanger-parts.takeoff
+!tests/data/hanger-parts-r8.takeoff
 *.pdfcache
 
 # the internal build notes stay local

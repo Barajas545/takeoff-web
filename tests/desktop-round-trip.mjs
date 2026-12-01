@@ -66,7 +66,10 @@
 //      carries framing_parts through a save exactly, and its Remove and
 //      typed quantity on such a row leave the job the desktop's own
 //      Materials manager leaves; the desktop's engine works both out again
-//      the same way.
+//      the same way. A Remove or number on the hatch-alone line, then a
+//      framing-window decision that joins or splits the purposes, ends where
+//      the desktop's own edits end; and a job saved before round 9 opens on
+//      the round-9 desktop as the file itself does.
 //
 // Needs the desktop source and its Python (PyQt5, PIL); SKIPS otherwise.
 // Nothing it writes is kept: a temp folder, removed at the end.
@@ -1241,6 +1244,96 @@ try {
     // doors lead there.
     eq('...Floor X: both reopen as one line again, and say so', [hangers(deskItem(c2, 'Floor X')).map(([pu, q]) => [pu, q]),
       c2.relisted.includes('Floor X')], [[[`${HATCH}; ${TAIL}`, 10]], true]);
+
+    // (c) a Remove or a typed number on the HATCH-ALONE line (the line the
+    // desktop splits off when the tails are decided about), and on the
+    // combined line, then a later framing-window decision that joins or
+    // splits the purposes again. The desktop keys the combined line by the
+    // hatch's purpose (framing.split_line_parts), so such a Remove or number
+    // follows the line across the join: that is the desktop's design (open
+    // there, not this app's to decide). What this app owes is to write what
+    // the desktop's own Materials manager writes, so that whatever the
+    // desktop's engine does with the decision afterwards, it does the same
+    // with this app's save.
+    {
+      const [pc, sc] = loadT(await openProject(new Blob([bytes0])));
+      const editsC = [];
+      const manageC = (item, pick, change) => {
+        const lines = (item.associated_items || []).map(l => ({ ...l }));
+        const suppressed = Array.isArray(item.framing_suppressed) ? [...item.framing_suppressed] : [];
+        const i = lines.findIndex(pick);
+        if (i < 0) { ok(`a line to edit is on ${item.name}`, false); return; }
+        const ref = { key: FLL.lineKey(lines[i]), mark: null };
+        if (change) {
+          const form = formOf(lines[i], change);
+          lines[i] = mergeEdit(lines[i], form);
+          editsC.push({ op: 'materials', item: item.name, lines: [{ do: 'edit', ...ref, form }] });
+        } else {
+          noteRemoved(suppressed, lines.splice(i, 1)[0]);
+          editsC.push({ op: 'materials', item: item.name, lines: [{ do: 'delete', ...ref }] });
+        }
+        pc.setMaterials(item._uid, materialsResult(item, lines, suppressed));
+      };
+      manageC(webItem(pc, 'Floor T'), l => l.purpose === HATCH, null);       // Remove the hatch-alone line
+      manageC(webItem(pc, 'Floor X'), l => l.purpose === HATCH, { qty: 7 }); // 7 over the hatch-alone line
+      manageC(webItem(pc, 'Floor Q'), both, { qty: 13 });                     // 13 over the combined line
+      const p4 = path.join(dir, 'parts-web-hatch.takeoff');
+      await writeFile(p4, await saveOf(pc, sc));
+      const editsC_ = path.join(dir, 'parts-edits-hatch.json');
+      await writeFile(editsC_, JSON.stringify(editsC));
+      const p5 = path.join(dir, 'parts-desk-hatch.takeoff');
+      await desktop('edit-floor', made, editsC_, p5);
+      const planC = path.join(dir, 'parts-plan.json');
+      await writeFile(planC, JSON.stringify([
+        { item: 'Floor T', set: { excluded: [] } },          // Include again the tails
+        { item: 'Floor X', set: { adds: {} } },              // the extra on the tails taken off
+        { item: 'Floor Q', set: { excluded: [tailRole] } },  // Do not include the tails
+      ]));
+      const d4 = await desktop('decide-parts', p4, planC);
+      const d5 = await desktop('decide-parts', p5, planC);
+      const noFile = s => String(s || '').split('   ·   ').filter(x => !/outside your project library/.test(x));
+      ok('the desktop took a decision on each of the three floors (and saw the hatch-alone lines)',
+        ['open', 'window', 'after'].every(k => Object.keys(d4[k] || {}).length === 3)
+        && (d4.open['Floor X'] || []).some(r => r[0] === HATCH && r[1] === 7), JSON.stringify(d4.open));
+      for (const k of ['open', 'window', 'after', 'excluded']) {
+        eq(`a framing-window decision after this app's edits of the hatch-alone and combined lines: the desktop's `
+          + `${k === 'open' ? 'lines as opened' : k === 'window' ? 'window rows' : k === 'after' ? 'lines after' : 'left-out purposes'}`
+          + ' are those after its own edits', d4[k], d5[k]);
+      }
+      eq('...and it says the same', [noFile(d4.status), d4.asked], [noFile(d5.status), d5.asked]);
+    }
+
+    // (d) a job saved by the desktop BEFORE round 9 (tests/data/
+    // hanger-parts-r8.takeoff): there each floor had one hanger line for the
+    // hatch and the tails with no framing_parts, and on Floor E he left that
+    // whole row out, which that desktop stored as the hatch's role alone. The
+    // round-9 desktop reads that as 'the hatch only' and buys the tails'
+    // hangers when it opens the job (open in framing.py). This app carries
+    // the file through unchanged: whatever the desktop makes of the file
+    // itself, it makes of this app's save, in the same words.
+    {
+      const r8 = path.join(here, 'data', 'hanger-parts-r8.takeoff');
+      const [pr, sr] = loadT(await openProject(new Blob([await readFile(r8)])));
+      const e = webItem(pr, 'Floor E');
+      eq('a job from before round 9: this app shows Floor E with its hanger row left out, as that desktop left it',
+        [hangers(e), e.framing_excluded, framingNotes(e).filter(t => /Do not include/.test(t)).length],
+        [[], [hatchRole], 1]);
+      const p6 = path.join(dir, 'parts-r8-web.takeoff');
+      await writeFile(p6, await saveOf(pr, sr));
+      const c6 = await desktop('check-parts', p6);
+      const c7 = await desktop('check-parts', r8);
+      const noFile = c => (c.heard || []).map(([w, t]) => [w, String(t).split('   ·   ')
+        .filter(x => !/outside your project library/.test(x)).join('   ·   ')]);
+      eq('...the round-9 desktop opens this app\'s save as it opens the file itself: the same items',
+        seen(c6.rows), seen(c7.rows));
+      eq('...the same totals, the same lists worked out again, the same words',
+        [c6.estimate, c6.relisted, noFile(c6), c6.asked, c6.unsaved], [c7.estimate, c7.relisted, noFile(c7), c7.asked, c7.unsaved]);
+      const tails = hangers(deskItem(c7, 'Floor E')).filter(([pu]) => pu === TAIL);
+      if (tails.length) {
+        console.log(`  KNOWN (desktop framing.py, not this app): the round-9 desktop buys ${tails[0][1]} tail-joist `
+          + 'hangers on Floor E that he had left out before round 9');
+      }
+    }
   }
 } finally {
   await rm(dir, { recursive: true, force: true });
