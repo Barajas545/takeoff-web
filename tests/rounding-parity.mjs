@@ -705,7 +705,7 @@ if (!/\nfunction customScaleAnswer\(/.test(MAIN)) {
   eq('...with the spaces a finger leaves too', answer(` ${shown} `, shown), 'unchanged');
   eq('...a figure he typed is read as typed', answer('16.2', shown), 16.2);
   eq('...and 16.13 too (not the figure shown)', answer('16.13', shown), 16.13);
-  for (const t of [null, '', '0', '-3', 'junk']) eq(`...${JSON.stringify(t)} is no scale`, answer(t, shown), null);
+  for (const t of [null, '', '0', '-3', 'junk', 'Infinity', '1e999', '-0']) eq(`...${JSON.stringify(t)} is no scale`, answer(t, shown), null);
   ok('...and the Custom… handler sets a scale only from a figure he typed',
     /const shown = pyFixed\(app\.project\.pagePpf\(app\.currentPage\), 2\);\n {4}const txt = await D\.promptDialog\('Custom Scale', 'Pixels per foot', shown,/
       .test(MAIN)

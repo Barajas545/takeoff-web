@@ -305,8 +305,11 @@ export class Project extends EventTarget {
           // The sheet's scale may have been changed since this shape was
           // drawn, and a sheet change must not re-measure it: a crossed
           // outline (value 0) cannot be inverted, but its '1/4"' still says
-          // what it was drawn at.
-          const recovered = recoverPpf(it) ?? ppfOfScaleLabel(it.scale, this.dpi);
+          // what it was drawn at. Only a figure that is a scale counts: a 0
+          // from '0.0 px/ft' is no answer (desktop `if v:`), and taking it
+          // would mark the shape recovered and draw it at DEFAULT_PPF.
+          const found = recoverPpf(it) ?? ppfOfScaleLabel(it.scale, this.dpi);
+          const recovered = Number.isFinite(found) && found > 0 ? found : null;
           it.ppf = recovered ?? pagePpf;
           it.ppf_recovered = recovered != null;
           if (!it.scale) it.scale_label = scaleLabelFor(it.ppf, this.dpi);

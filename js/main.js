@@ -3287,13 +3287,14 @@ function syncScaleSelect() {
  * none. The box shows the sheet's scale to 2 places (Python's rounding), so
  * OK on that text as it was shown is no change -- the sheet keeps its exact
  * scale, never the rounded figure (16.125 px/ft is shown 16.12 and stays
- * 16.125). A figure he typed is read as typed.
+ * 16.125). A figure he typed is read as typed -- if it is a scale: zero,
+ * negative and endless ('Infinity', '1e999') are none.
  */
 function customScaleAnswer(txt, shown) {
   if (txt === null || txt === undefined) return null;
   if (String(txt).trim() === shown) return 'unchanged';
   const n = Number(txt);
-  return n > 0 ? n : null;
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 $('scaleSelect').addEventListener('change', async ev => {
