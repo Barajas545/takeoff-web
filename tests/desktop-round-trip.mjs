@@ -1304,8 +1304,9 @@ try {
     }
 
     // (d) a job saved by the desktop BEFORE round 9 (tests/data/
-    // hanger-parts-r8.takeoff): there each floor had one hanger line for the
-    // hatch and the tails with no framing_parts, and on Floor E he left that
+    // hanger-parts-r8.takeoff): there one hanger line served the hatch and
+    // the tails with no framing_parts (Floors H, Q and X keep it; on Floor T
+    // that line was removed, framing_suppressed), and on Floor E he left that
     // whole row out, which that desktop stored as the hatch's role alone. The
     // round-9 desktop reads that as 'the hatch only' and buys the tails'
     // hangers when it opens the job (open in framing.py). This app carries
@@ -1314,6 +1315,16 @@ try {
     {
       const r8 = path.join(here, 'data', 'hanger-parts-r8.takeoff');
       const [pr, sr] = loadT(await openProject(new Blob([await readFile(r8)])));
+      // the file holds what tests/data/README.md says it holds
+      const lineKeys = n => (webItem(pr, n).associated_items || []).filter(l => /LUS210 hanger/.test(String(l.name)))
+        .map(l => [l.framing_key, l.framing_parts || null]);
+      const combined = 'Simpson LUS210 hanger|LUS210|EA|crawl acces hatch';
+      eq('the fixture is what its README says: one combined line on H, Q and X, removed on T, left out on E',
+        ['Floor H', 'Floor Q', 'Floor T', 'Floor X', 'Floor E'].map(n => [n, lineKeys(n),
+          webItem(pr, n).framing_suppressed || null, webItem(pr, n).framing_excluded || null]),
+        [['Floor H', [[combined, null]], null, null], ['Floor Q', [[combined, null]], null, null],
+          ['Floor T', [], [combined], null], ['Floor X', [[combined, null]], null, null],
+          ['Floor E', [], null, [hatchRole]]]);
       const e = webItem(pr, 'Floor E');
       eq('a job from before round 9: this app shows Floor E with its hanger row left out, as that desktop left it',
         [hangers(e), e.framing_excluded, framingNotes(e).filter(t => /Do not include/.test(t)).length],
