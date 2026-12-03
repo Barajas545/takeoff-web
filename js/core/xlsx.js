@@ -162,12 +162,17 @@ export const STYLES = {
 
 const STYLE_ORDER = Object.keys(STYLES);
 const STYLE_INDEX = Object.fromEntries(STYLE_ORDER.map((k, i) => [k, i]));
+// Styles at the END of the list, written only into a workbook a cell of
+// which uses them: a workbook with no such cell is byte for byte what it
+// was before they were added (the indexes before them never move).
+const WHEN_USED = ['money6'];
 
-function buildStyles() {
+function buildStyles(used = new Set()) {
+  const order = STYLE_ORDER.filter(k => !WHEN_USED.includes(k) || used.has(k));
   const numFmts = [];
   const numFmtIds = {};
   let nextFmt = 164;
-  for (const key of STYLE_ORDER) {
+  for (const key of order) {
     const f = STYLES[key].numFmt;
     if (f && !(f in numFmtIds)) {
       numFmtIds[f] = nextFmt++;
@@ -175,7 +180,7 @@ function buildStyles() {
     }
   }
 
-  const fonts = STYLE_ORDER.map(key => {
+  const fonts = order.map(key => {
     const s = STYLES[key];
     return `<font><sz val="${s.size || 11}"/><name val="Calibri"/>` +
       (s.bold ? '<b/>' : '') +
@@ -186,7 +191,7 @@ function buildStyles() {
   const fills = ['<fill><patternFill patternType="none"/></fill>',
                  '<fill><patternFill patternType="gray125"/></fill>'];
   const fillIndex = {};
-  for (const key of STYLE_ORDER) {
+  for (const key of order) {
     const c = STYLES[key].fill;
     if (c && !(c in fillIndex)) {
       fillIndex[c] = fills.length;
@@ -194,7 +199,7 @@ function buildStyles() {
     }
   }
 
-  const xfs = STYLE_ORDER.map((key, i) => {
+  const xfs = order.map((key, i) => {
     const s = STYLES[key];
     const fillId = s.fill ? fillIndex[s.fill] : 0;
     const numId = s.numFmt ? numFmtIds[s.numFmt] : 0;
@@ -331,7 +336,13 @@ ${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.open
 <Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`);
 
-  push('xl/styles.xml', buildStyles());
+  const used = new Set();
+  for (const sh of sheets) {
+    for (const row of sh.rows || []) {
+      for (const c of row || []) if (c && typeof c === 'object' && 'v' in c) used.add(c.s);
+    }
+  }
+  push('xl/styles.xml', buildStyles(used));
   sheets.forEach((s, i) => {
     push(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows, { cols: s.cols, freeze: s.freeze, header }));
   });

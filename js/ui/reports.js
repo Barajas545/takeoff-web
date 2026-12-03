@@ -356,7 +356,6 @@ export function collectRows(project, pageLabel, filters = {}) {
     delete r._rate;
     delete r._ratePlaces;
     r.ItemUnitCost = rate ? pyRound(Number.isFinite(rate) ? rate : 0, places) : null;
-    if (places === 6) PLACES6.add(r);
     // desktop: round(qty * rate, 2) -- Python's round, a cent tie to even
     r.ItemTotalCost = (rate && qty) ? pyRound(qty * rate, 2) : null;
   }
@@ -401,9 +400,6 @@ function takeoffQtyCell(it) {
 // always are (round(rate, 4), round(qty * rate, 2)), and buildCsv asks
 // PY_FLOATS for the rest.
 const PY_FLOATS = new WeakMap();
-// The rows whose ItemUnitCost is a price per nail, to 6 places (the
-// workbook shows its own digits).
-const PLACES6 = new WeakSet();
 
 /**
  * A JSON number as the desktop reads it: an int when it is whole -- which
@@ -682,7 +678,8 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
       const v = r[k];
       if (v === null || v === undefined) return '';
       if (k === 'ItemTotalCost') return cell(v, 'money');
-      if (k === 'ItemUnitCost') return cell(v, PLACES6.has(r) ? 'money6' : 'money4');
+      // (a counted nail line's price per nail has up to 6 places: shown to them)
+      if (k === 'ItemUnitCost') return cell(v, pyRound(v, 4) === v ? 'money4' : 'money6');
       if (typeof v === 'number') return cell(v, 'general');
       return v;
     }));

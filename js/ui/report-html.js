@@ -48,7 +48,6 @@ export const PRINT_CSS = `
  .rpt tr.mat td { color:#555; }
  .rpt tr.mat td:first-child { padding-left:26px; }
  .rpt .note { color:#666; font-size:11px; }
- .rpt tr.boxsaid td { text-align:right; font-size:10.5px; font-style:italic; color:#6a7480; }
  .rpt .dim { color:#8a8a8a; font-size:10.5px; }
  .rpt .warn { color:#a33; font-weight:600; }
  @media print { .rpt tr { page-break-inside: avoid; } .rpt thead { display: table-header-group; } }
@@ -327,7 +326,12 @@ export function groupedHtml(items, options) {
         `${esc(totalString(sectAcc, opts, true, boxOf(ctv)))}</td></tr>`);
       const said = options.costs ? boxSentence(ctv, sectAcc) : '';
       // why the total is more than the items' subtotals add up to
-      if (said) out.push(`<tr class="boxsaid"><td colspan="${nCols}">${esc(said)}</td></tr>`);
+      // (styled on the row itself: the stylesheet of a report with no
+      // counted boxes stays as it was)
+      if (said) {
+        out.push(`<tr class="boxsaid"><td colspan="${nCols}" style="text-align:right;font-size:10.5px;`
+          + `font-style:italic;color:#6a7480">${esc(said)}</td></tr>`);
+      }
     }
     sectAcc = [];
   };

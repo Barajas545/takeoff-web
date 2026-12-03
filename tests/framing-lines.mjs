@@ -102,6 +102,19 @@ T.roles.forEach((r, i) => {
 });
 T.lists.forEach((l, i) => ok('roles_of == framing.py', canon(FL.rolesOf(l)) === canon(T.listsTruth[i]),
   `${canon(l)}: ${canon(FL.rolesOf(l))} vs ${canon(T.listsTruth[i])}`));
+T.lists.forEach((l, i) => ok('is_plain_role == framing.py (the round-10 mark and a whole-line identity are not roles)',
+  canon(l.map(FL.isPlainRole)) === canon(T.plainTruth[i]), `${canon(l)}: ${canon(l.map(FL.isPlainRole))} vs ${canon(T.plainTruth[i])}`));
+{
+  const marked = { framing_excluded: [FL.EXCLUDED_MARK, 'use:crawl access hatch', `${FL.LINE_OUT_PREFIX}use:crawl access hatch`] };
+  const said = framingNotes(marked).join(' ');
+  ok('a 3.09 list is said in plain words: no mark, no "line:" spelled out',
+    said.includes('crawl access hatch') && !said.includes(FL.EXCLUDED_MARK) && !said.includes(FL.LINE_OUT_PREFIX)
+    && /all of that line is left out/.test(said), said);
+  const old = framingNotes({ framing_excluded: ['use:crawl access hatch'] }).join(' ');
+  ok('...a list saved before 3.09 says the desktop decides on opening', /before 3\.09/.test(old), old);
+  const now = framingNotes({ framing_excluded: [FL.EXCLUDED_MARK, 'use:crawl access hatch'] }).join(' ');
+  ok('...a 3.09 list of plain roles says nothing more', !/before 3\.09|all of that line/.test(now), now);
+}
 T.adds.forEach((a, i) => {
   const got = [...FL.lineAddRoles({ framing_line_adds: a })].sort();
   ok('the extras an item holds == framing.line_adds_of', canon(got) === canon(T.addsTruth[i]),
@@ -240,7 +253,7 @@ T.jobs.forEach((job, i) => {
       const dt = [...d.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => [m[1], strip(m[2])]);
       ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: each section's TOTAL == the desktop's _grouped_html`
         + ' (whole boxes at the box price)', canon(wt) === canon(dt), `${canon(wt)}\n         vs ${canon(dt)}`);
-      const ws = [...w.matchAll(/<tr class="boxsaid"><td colspan="\d+">(.*?)<\/td>/g)].map(m => strip(m[1]));
+      const ws = [...w.matchAll(/<tr class="boxsaid"><td colspan="\d+"[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
       const ds = [...d.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)].map(m => strip(m[1]));
       ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: the sentence under each total == the desktop's`,
         canon(ws) === canon(ds), `${canon(ws)}\n         vs ${canon(ds)}`);
