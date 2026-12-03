@@ -18,7 +18,10 @@
 //   4. The Floor and Trade choices (a line's own trade is one).
 //   5. The Excel export: GRAND TOTAL == the Estimate's (== the desktop's
 //      sections added up), a counted line's price per nail to its places and
-//      its box price in words, each total its column's sum.
+//      its box price in words, each total its column's sum; the rest-of-the-
+//      boxes row's Notes == the Estimate's sentence word for word. GRAND
+//      TOTAL again on the job with a counted line costed LABOR, whose boxes
+//      the desktop buys apart from the MATERIAL section's.
 //
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5: SKIPS without the
 // source.
@@ -89,26 +92,37 @@ for (const key of ['estimate', 'mto', 'labor', 'rollup', 'matlist']) {
   }
 }
 
-const desk = await new Promise((resolve, reject) => {
-  const p = execFile('python', ['-B', path.join(here, 'report-center-python-truth.py'), DESKTOP_SRC],
-    { maxBuffer: 1 << 28, windowsHide: true }, (err, out, errText) => {
-      if (!String(out || '').trim()) { reject(new Error(errText || (err && err.message) || 'no output')); return; }
-      resolve(JSON.parse(out));
-    });
-  p.stdin.end(JSON.stringify({ job: JOB, cases: CASES }));
-});
-if (desk.error) {
-  console.log(`    FAIL the desktop's Report Center could not be run:\n    ${desk.error}`);
-  console.log('\n1 check FAILED');
-  process.exit(1);
+// The same job with the labor item's counted line costed LABOR: its boxes are
+// the LABOR section's own, so the workbook must box the two sections apart
+// (pooling them buys one box fewer -- the 3.09 third-pass review's finding).
+const LABOR_NAILS_JOB = structuredClone(JOB);
+LABOR_NAILS_JOB[0][2].associated_items[0].cost_type = 'labor';
+
+async function deskRun(job, cases) {
+  const out = await new Promise((resolve, reject) => {
+    const p = execFile('python', ['-B', path.join(here, 'report-center-python-truth.py'), DESKTOP_SRC],
+      { maxBuffer: 1 << 28, windowsHide: true }, (err, o, errText) => {
+        if (!String(o || '').trim()) { reject(new Error(errText || (err && err.message) || 'no output')); return; }
+        resolve(JSON.parse(o));
+      });
+    p.stdin.end(JSON.stringify({ job, cases }));
+  });
+  if (out.error) {
+    console.log(`    FAIL the desktop's Report Center could not be run:\n    ${out.error}`);
+    console.log('\n1 check FAILED');
+    process.exit(1);
+  }
+  return out;
 }
+const desk = await deskRun(JOB, CASES);
+const deskLaborNails = await deskRun(LABOR_NAILS_JOB, [CASES[0]]);
 
 const R = await import('../js/ui/reports.js');
 const { Project } = await import('../js/core/project.js');
-const project = () => {
+const project = (job = JOB) => {
   const p = new Project();
   p.loadFrom({ metadata: { project_name: 'Job', page_labels: ['X1.0'], dpi: 150 },
-    measurements: structuredClone(JOB), annotations: {}, pageCount: 1 });
+    measurements: structuredClone(job), annotations: {}, pageCount: 1 });
   return p;
 };
 const P = project();
@@ -192,72 +206,103 @@ globalThis.document = {
 };
 globalThis.URL.createObjectURL = b => { blob = b; return 'blob:x'; };
 globalThis.URL.revokeObjectURL = () => {};
-await R.exportWorkbook(project(), label, {});
-const zip = Buffer.from(await blob.arrayBuffer());
-const files = {};
-for (let at = 0; zip.readUInt32LE(at) === 0x04034b50;) {
-  const size = zip.readUInt32LE(at + 18);
-  const nLen = zip.readUInt16LE(at + 26);
-  const xLen = zip.readUInt16LE(at + 28);
-  const name = zip.slice(at + 30, at + 30 + nLen).toString('utf8');
-  const start = at + 30 + nLen + xLen;
-  files[name] = zip.slice(start, start + size).toString('utf8');
-  at = start + size;
-}
 const unxml = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-const fmts = {};
-for (const m of (files['xl/styles.xml'] || '').matchAll(/<numFmt numFmtId="(\d+)" formatCode="([^"]*)"\/>/g)) fmts[m[1]] = unxml(m[2]);
-const xfs = [...((files['xl/styles.xml'] || '').match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/) || ['', ''])[1]
-  .matchAll(/<xf numFmtId="(\d+)"/g)].map(m => fmts[m[1]] || '');
-function sheetRows(n) {
-  const rows = [];
-  for (const r of (files[`xl/worksheets/sheet${n}.xml`] || '').matchAll(/<row r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
-    const row = [];
-    for (const c of r[2].matchAll(/<c r="([A-Z]+)\d+"(?: s="(\d+)")?(?: t="(\w+)")?>([\s\S]*?)<\/c>/g)) {
-      const col = c[1].charCodeAt(0) - 65;
-      const v = c[3] === 'inlineStr' ? unxml((c[4].match(/<t[^>]*>([\s\S]*?)<\/t>/) || ['', ''])[1])
-        : Number((c[4].match(/<v>(.*?)<\/v>/) || ['', 'NaN'])[1]);
-      row[col] = { v, fmt: xfs[Number(c[2] || 0)] };
-    }
-    rows[Number(r[1]) - 1] = row;
-  }
-  return rows;
-}
-const tk = sheetRows(1);
-const ms = sheetRows(2);
 const num = c => (c && typeof c.v === 'number' ? c.v : 0);
-const est = R.buildReportHtml(project(), label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
-  materials: true, subtotals: true, costs: true, totalsOnly: false });
-const estGrand = (dollars(strip((est.match(/GRAND TOTAL: &nbsp;(.*?)<\/td>/) || ['', ''])[1])))[0];
-const deskSum = [...desk.html.c0.matchAll(/(?:LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)]
-  .reduce((n, m) => n + Number(dollars(strip(m[1]))[0].replace(/[$,]/g, '')), 0);
 const money = v => `$${v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
-const grandRow = tk.filter(Boolean).find(r => r[0] && r[0].v === 'GRAND TOTAL');
-ok('Takeoff: GRAND TOTAL == the Estimate Summary\'s GRAND TOTAL (whole boxes at the box price)',
-  grandRow && money(num(grandRow[8])) === estGrand, `${grandRow && num(grandRow[8])} vs ${estGrand}`);
-ok('...== the desktop Estimate\'s LABOR and MATERIAL totals added up', estGrand === money(deskSum),
-  `${estGrand} vs ${money(deskSum)}`);
 const between = (rows, from, upTo) => rows.slice(from, upTo).filter(Boolean);
-const tkBody = between(tk, 4, tk.indexOf(grandRow));
-ok('...and still the sum of the Total cells above it (=SUM of the column)',
-  Math.abs(tkBody.reduce((n, r) => n + num(r[8]), 0) - num(grandRow[8])) < 1e-9);
-const restRow = tkBody.find(r => r[0] && /rest of the whole boxes/.test(r[0].v));
-ok('...one row charges the rest of the whole boxes, and says why',
-  !!restRow && /Nails and screws: \d+ boxes/.test((restRow[9] || {}).v || ''), J(restRow));
+async function workbook(job) {
+  blob = null;
+  await R.exportWorkbook(project(job), label, {});
+  const zip = Buffer.from(await blob.arrayBuffer());
+  const files = {};
+  for (let at = 0; zip.readUInt32LE(at) === 0x04034b50;) {
+    const size = zip.readUInt32LE(at + 18);
+    const nLen = zip.readUInt16LE(at + 26);
+    const xLen = zip.readUInt16LE(at + 28);
+    const name = zip.slice(at + 30, at + 30 + nLen).toString('utf8');
+    const start = at + 30 + nLen + xLen;
+    files[name] = zip.slice(start, start + size).toString('utf8');
+    at = start + size;
+  }
+  const fmts = {};
+  for (const m of (files['xl/styles.xml'] || '').matchAll(/<numFmt numFmtId="(\d+)" formatCode="([^"]*)"\/>/g)) fmts[m[1]] = unxml(m[2]);
+  const xfs = [...((files['xl/styles.xml'] || '').match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/) || ['', ''])[1]
+    .matchAll(/<xf numFmtId="(\d+)"/g)].map(m => fmts[m[1]] || '');
+  const sheetRows = n => {
+    const rows = [];
+    for (const r of (files[`xl/worksheets/sheet${n}.xml`] || '').matchAll(/<row r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
+      const row = [];
+      for (const c of r[2].matchAll(/<c r="([A-Z]+)\d+"(?: s="(\d+)")?(?: t="(\w+)")?>([\s\S]*?)<\/c>/g)) {
+        const col = c[1].charCodeAt(0) - 65;
+        const v = c[3] === 'inlineStr' ? unxml((c[4].match(/<t[^>]*>([\s\S]*?)<\/t>/) || ['', ''])[1])
+          : Number((c[4].match(/<v>(.*?)<\/v>/) || ['', 'NaN'])[1]);
+        row[col] = { v, fmt: xfs[Number(c[2] || 0)] };
+      }
+      rows[Number(r[1]) - 1] = row;
+    }
+    return rows;
+  };
+  return { tk: sheetRows(1), ms: sheetRows(2) };
+}
+
+// One job's GRAND TOTAL: the workbook's == the Estimate Summary's == the
+// desktop Estimate's sections added up; the rest-of-the-boxes row on both
+// sheets, each sheet's total still the sum of its column.
+async function grandChecks(job, deskEstimateHtml, tag) {
+  const { tk, ms } = await workbook(job);
+  const est = R.buildReportHtml(project(job), label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
+    materials: true, subtotals: true, costs: true, totalsOnly: false });
+  const estGrand = (dollars(strip((est.match(/GRAND TOTAL: &nbsp;(.*?)<\/td>/) || ['', ''])[1])))[0];
+  const deskSum = [...deskEstimateHtml.matchAll(/(?:LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)]
+    .reduce((n, m) => n + Number(dollars(strip(m[1]))[0].replace(/[$,]/g, '')), 0);
+  const grandRow = tk.filter(Boolean).find(r => r[0] && r[0].v === 'GRAND TOTAL');
+  ok(`${tag}Takeoff: GRAND TOTAL == the Estimate Summary's GRAND TOTAL (whole boxes at the box price)`,
+    grandRow && money(num(grandRow[8])) === estGrand, `${grandRow && num(grandRow[8])} vs ${estGrand}`);
+  ok(`${tag}...== the desktop Estimate's LABOR and MATERIAL totals added up`, estGrand === money(deskSum),
+    `${estGrand} vs ${money(deskSum)}`);
+  const tkBody = between(tk, 4, tk.indexOf(grandRow));
+  ok(`${tag}...and still the sum of the Total cells above it (=SUM of the column)`,
+    Math.abs(tkBody.reduce((n, r) => n + num(r[8]), 0) - num(grandRow[8])) < 1e-9);
+  const restRow = tkBody.find(r => r[0] && /rest of the whole boxes/.test(r[0].v));
+  ok(`${tag}...one row charges the rest of the whole boxes, and says why`,
+    !!restRow && /Nails and screws: \d+ boxes/.test((restRow[9] || {}).v || ''), J(restRow));
+  const msTotal = ms.filter(Boolean).find(r => r[0] && r[0].v === 'TOTAL');
+  const msBody = between(ms, 1, ms.indexOf(msTotal));
+  ok(`${tag}Materials: TOTAL is the sum of the Total cells above it, the rest of the whole boxes among them`,
+    !!msTotal && Math.abs(msBody.reduce((n, r) => n + num(r[8]), 0) - num(msTotal[8])) < 1e-9
+    && msBody.some(r => r[1] && /rest of the whole boxes/.test(r[1].v)));
+  return { tkBody, msBody, restRow, est };
+}
+
+const { tkBody, msBody, restRow, est } = await grandChecks(JOB, desk.html.c0, '');
+// The row's Notes are the Estimate's own sentence, word for word -- apart from
+// the clause on money under LABOR items, which only the Estimate (where the
+// LABOR total is beside it) says.
+const estSaid = [...est.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]))
+  .find(s => /^Nails and screws: /.test(s)) || '';
+const estSaidNoLabor = estSaid.replace(/ \([^()]*under LABOR items[^()]*\)/, '');
+ok('...the row\'s Notes are the Estimate\'s sentence word for word (older items\' own box lines among it)',
+  !!restRow && strip((restRow[9] || {}).v || '') === estSaidNoLabor
+  && /buy 2 more boxes of these on their own box lines/.test(estSaidNoLabor)
+  && estSaidNoLabor !== estSaid,
+  `${J(restRow && restRow[9])}\n         vs ${J(estSaidNoLabor)}`);
 const counted = tkBody.filter(r => r[0] && /16d Common nails/.test(r[0].v) && r[6] && r[6].v === 'EA');
 ok('Takeoff: a counted line\'s Unit Cost is its price per nail, shown to its places ($0.018, not $0.02)',
   counted.length === 4 && counted.every(r => r[7].fmt === '"$"#,##0.00####'), J(counted.map(r => r[7])));
 ok('...and its Notes say the box price', counted.every(r => /priced \$(45|50)\.00 per box of 2,500/.test((r[9] || {}).v || '')),
   J(counted.map(r => r[9])));
-const msTotal = ms.filter(Boolean).find(r => r[0] && r[0].v === 'TOTAL');
-const msBody = between(ms, 1, ms.indexOf(msTotal));
-ok('Materials: TOTAL is the sum of the Total cells above it, the rest of the whole boxes among them',
-  !!msTotal && Math.abs(msBody.reduce((n, r) => n + num(r[8]), 0) - num(msTotal[8])) < 1e-9
-  && msBody.some(r => r[1] && /rest of the whole boxes/.test(r[1].v)));
 const msCounted = msBody.filter(r => r[1] && /16d Common nails/.test(r[1].v) && r[6] && r[6].v === 'EA');
 ok('Materials: a counted line\'s Unit Cost to its places, its box price in its Notes',
   msCounted.length === 4 && msCounted.every(r => r[7].fmt === '"$"#,##0.00####'
     && /per box of 2,500/.test((r[9] || {}).v || '')), J(msCounted.map(r => [r[7], r[9]])));
+
+// A counted line costed LABOR: its boxes are the LABOR section's, bought apart
+// from the MATERIAL section's (pooled, the two would share a last box).
+await grandChecks(LABOR_NAILS_JOB, deskLaborNails.html.c0, 'a counted line costed labor: ');
+const deskLaborBoxes = [...deskLaborNails.html.c0.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)]
+  .map(m => m[1] + ' ' + ((strip(m[2]).match(/(\d+) BOX/) || ['', '0'])[1]));
+ok('...the desktop boxes that job in both sections (the case the test is for)',
+  J(deskLaborBoxes) === J(['LABOR 1', 'MATERIAL 5']), J(deskLaborBoxes));
 
 console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop 3.09 Report Center's`);
 process.exit(fails ? 1 : 0);
