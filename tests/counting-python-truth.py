@@ -142,6 +142,11 @@ WIN_STUBS = {
     # desktop round 9: the framed items whose list _resync_group_totals
     # worked out again and changed, for the open to say (a record, no number)
     "_resync_relisted",
+    # desktop 3.09: ...and, per such item, the lines that moved, for the
+    # open's sentence (_list_moves of two list signatures). Both are only
+    # reached when _framing_list_sig gives a list, and it gives None with
+    # _framing absent, as here: a record, no number.
+    "_resync_relisted_moves", "_list_moves",
 }
 
 # GLPageWidget: the item's drawing, and the multi-shape arithmetic.

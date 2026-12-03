@@ -98,7 +98,8 @@ MODULE_SEED = ["format_ft", "format_distance_precision", "format_ft_in",
 # Static methods, lifted into stand-ins that carry the class's own name
 # (ReportCenterDialog._unit_totals calls ReportCenterDialog._fmt_qty).
 STATICS = {"TakeoffItemsPanel": ["_value_str"],
-           "ReportCenterDialog": ["_fmt_qty", "_unit_totals"]}
+           # (3.09: _unit_totals asks _counted_in which lines are counted nails)
+           "ReportCenterDialog": ["_fmt_qty", "_unit_totals", "_counted_in"]}
 
 # Methods run on a stand-in `self`, and the DECLARED stubs each may read:
 # the data a corpus case sets, and the recorders of what would be painted
@@ -258,9 +259,10 @@ SLICES = [
      "f'{total:g}'", ["total"]),
     ("xlsx_mats_total", "TakeoffReportDialog", "_export_excel", "expr",
      "f\"{rec['total']:g}\"", ["rec"]),
-    # the printed report's money
-    ("report_money", "ReportCenterDialog", "_grouped_html", "expr",
-     "f'${rt:,.2f}'", ["rt"]),
+    # the printed report's money: the Rate cell (3.09: _grouped_html hands
+    # it to _rate_text, which says a counted nail line's box price instead)
+    ("report_money", "ReportCenterDialog", "_rate_text", "expr",
+     "f\"${float(e.get('rate') or 0):,.2f}\"", ["e"]),
     # the materials of an item: a line's quantity, the parent's measurement
     ("mat_total", "AssociatedItemsManagerDialog", "_item_row", "expr",
      "f'{qty:g} {unit} (total)'", ["qty", "unit"]),
@@ -1085,7 +1087,7 @@ def run_corpus():
     # money, the report's
     for v in [0.125, 0.375, 1234.625, 1.005, 2.675, -0.125, 1e21, 999999.995,
               1234567.125, 0.005, 10.0]:
-        case("report_money", [r(v)], SLICE_FNS["report_money"](v))
+        case("report_money", [r(v)], SLICE_FNS["report_money"]({"rate": v}))
     # the zoom readout: int(zoom * 100), and "Fit " on the floor
     for z in [0.125, 0.29, 0.335, 0.215, 1.0, 0.565, 2.675, 0.07, 10.0,
               0.0105, 0.57, 0.58, 1.15, 0.995, 0.1234, 0.055]:
