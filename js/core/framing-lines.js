@@ -217,16 +217,38 @@ function isOldSolidHeader(role) {
   return false;
 }
 
+/** framing.EXCLUDED_MARK: written in every 'Do not include' list the
+ *  desktop saves since its round 10 (3.09). A list without it was saved
+ *  before round 9 knew a hanger line of several purposes. */
+export const EXCLUDED_MARK = 'rule:parts r10';
+/** framing.LINE_OUT_PREFIX: "line:<identity>", leave out WHOLE a line of
+ *  several purposes whose own identity this is. */
+export const LINE_OUT_PREFIX = 'line:';
+
+/** framing.is_plain_role: an identity of what a line is for -- not the
+ *  list's mark and not a whole-line identity. */
+export function isPlainRole(r) {
+  const s = pyTruthy(r) ? pyStr(r) : '';
+  return !!s && s !== EXCLUDED_MARK && !s.startsWith(LINE_OUT_PREFIX);
+}
+
 /**
  * framing.roles_of WITHOUT the answers: an old solid-header identity is read
  * as the desktop reads it when it has no answers to go by (the header marked
- * on its opening). Reading it from the answers needs the wall engine.
+ * on its opening). Reading it from the answers needs the wall engine. The
+ * round-10 mark and a whole-line identity are kept as they are (the inner
+ * identity migrated), as there. Never written back: the web keeps a stored
+ * list exactly as it was saved.
  */
 export function rolesOf(roles) {
   const out = [];
   for (const r of Array.isArray(roles) ? roles : []) {
     if (!pyTruthy(r)) continue;
-    const ms = isOldSolidHeader(r) ? [MARKED_SOLID_HEADER] : [migrateRole(r)];
+    const s = pyStr(r);
+    let ms;
+    if (s === EXCLUDED_MARK) ms = [s];
+    else if (s.startsWith(LINE_OUT_PREFIX)) ms = [LINE_OUT_PREFIX + migrateRole(s.slice(LINE_OUT_PREFIX.length))];
+    else ms = isOldSolidHeader(r) ? [MARKED_SOLID_HEADER] : [migrateRole(r)];
     for (const m of ms) if (m && !out.includes(m)) out.push(m);
   }
   return out;

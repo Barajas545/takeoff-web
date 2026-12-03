@@ -340,6 +340,13 @@ ROLES += ["for:df|EA|floor joist", "for:df|EA|header ply", "for:df|EA|header",
           "use:beam you placed|df", "use:nail|gun nail ring", "use:header|sawn"]
 role_truth = [{"migrated": F.migrate_role(r), "words": F.role_words(r)} for r in ROLES]
 lists = [ROLES[i:i + 5] for i in range(0, len(ROLES), 5)] + [["use:header|df", "", None, "use:header|df"]]
+# desktop round 10 (3.09): the list's mark and a whole-line identity
+lists += [[F.EXCLUDED_MARK, "use:crawl access hatch", F.LINE_OUT_PREFIX + "use:crawl access hatch"],
+          ["use:tail joist", F.LINE_OUT_PREFIX + "for:simpson hanger|EA|crawl access hatch",
+           F.EXCLUDED_MARK, F.EXCLUDED_MARK],
+          F.excluded_to_save(["use:crawl access hatch", "for:df|EA|floor joist"]),
+          [F.LINE_OUT_PREFIX + "", F.LINE_OUT_PREFIX]]
+plain_truth = [[F.is_plain_role(r) for r in lst] for lst in lists]
 lists_truth = [F.roles_of(lst) for lst in lists]
 
 # extras as stored -> the roles line_adds_of reads (an item with no answers)
@@ -795,7 +802,7 @@ print(json.dumps({
     "jobs": JOBS, "reportTruth": report_truth,
     "framingPy": os.path.join(os.path.dirname(os.path.abspath(SRC)), "framing.py"),
     "lines": lines, "lineTruth": line_truth,
-    "roles": ROLES, "roleTruth": role_truth, "lists": lists, "listsTruth": lists_truth,
+    "roles": ROLES, "roleTruth": role_truth, "lists": lists, "listsTruth": lists_truth, "plainTruth": plain_truth,
     "adds": ADDS, "addsTruth": adds_truth,
     "nums": NUMS, "numTruth": num_truth,
     "pools": POOLS, "poolTruth": pool_truth, "jobBoxTruth": jobbox_truth,

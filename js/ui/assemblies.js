@@ -19,7 +19,7 @@ import { attachSearch, catalogPrice } from './catalog.js';
 import { pyG, pyMoney } from '../core/pyformat.js';
 import {
   lineKey, lineRole, lineAddRoles, addRoleOf, numWords, extraWords, isApplied,
-  rolesOf, roleWords, countedBoxOf, countedBoxPrice, boxPriceWords, countWords, catalogBoxSize,
+  rolesOf, roleWords, isPlainRole, EXCLUDED_MARK, LINE_OUT_PREFIX, countedBoxOf, countedBoxPrice, boxPriceWords, countWords, catalogBoxSize,
 } from '../core/framing-lines.js';
 import { pyFixed, pyRound } from '../core/pyformat.js';
 
@@ -122,10 +122,23 @@ export function framingNotes(item) {
       + 'answers change. Lines edited here stay as typed; Un-apply on the desktop '
       + 'brings the automatic list back.');
   }
-  const left = rolesOf(item && item.framing_excluded);
-  if (left.length) {
-    out.push(`Left out in the desktop's framing window (Do not include): `
-      + `${left.map(roleWords).join(', ')}. They are in no report.`);
+  // (desktop 3.09: the list carries a mark, and may name a line of several
+  // purposes to leave out whole -- said as such, never as roles)
+  const all = rolesOf(item && item.framing_excluded);
+  const left = all.filter(isPlainRole);
+  const whole = all.filter(r => r.startsWith(LINE_OUT_PREFIX))
+    .map(r => r.slice(LINE_OUT_PREFIX.length));
+  if (left.length || whole.length) {
+    let t = "Left out in the desktop's framing window (Do not include): "
+      + `${(left.length ? left : whole).map(roleWords).join(', ')}.`;
+    if (whole.length) {
+      t += ` Where one of those lines also bought something else, all of that line is left out: `
+        + `${whole.map(roleWords).join(', ')}.`;
+    } else if (!all.includes(EXCLUDED_MARK)) {
+      t += ' Saved by a desktop build before 3.09: where one of those lines also bought '
+        + 'something else, the desktop works out on opening whether all of it was left out.';
+    }
+    out.push(`${t} They are in no report.`);
   }
   return out;
 }
