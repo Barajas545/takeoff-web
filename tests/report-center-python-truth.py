@@ -1,0 +1,65 @@
+"""The desktop's REAL Report Center over one job, offscreen and read only.
+
+    python report-center-python-truth.py <pdf_fast_viewer.py>   (job + cases on stdin)
+
+stdin is JSON {"job": {page: [items]}, "cases": [{id, key, floor, trade,
+materials, groupBy, costs, subtotals}]}. Prints JSON {"floors": [...],
+"trades": [...], "html": {id: the report's HTML, or null when the combo has
+no such choice}} -- what ReportCenterDialog._build_html makes with its own
+combos and ticks set, nothing lifted or copied.
+"""
+import json
+import os
+import sys
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+sys.dont_write_bytecode = True
+
+
+def main():
+    src = sys.argv[1]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(src)))
+    try:
+        import pdf_fast_viewer as V
+        from PyQt5.QtWidgets import QApplication
+    except Exception as e:  # noqa: BLE001 -- said, not swallowed
+        print(json.dumps({"error": f"{type(e).__name__}: {e}"}))
+        return
+    app = QApplication.instance() or QApplication([])
+    req = json.load(sys.stdin)
+    meas = {int(k): v for k, v in req["job"].items()}
+    d = V.ReportCenterDialog(meas, lambda pg: "X1.0", {"project_name": "Job"})
+    keys = [k for k, _l, _t in d.REPORTS]
+    combo = lambda c: [c.itemData(i) for i in range(1, c.count())]
+    out = {"floors": combo(d._floor_combo), "trades": combo(d._trade_combo), "html": {}}
+    for case in req["cases"]:
+        d._applying = True
+        fl, tr = case["floor"], case["trade"]
+        i = d._floor_combo.findData(fl) if fl is not None else 0
+        j = d._trade_combo.findData(tr) if tr is not None else 0
+        if i < 0 or j < 0:
+            out["html"][case["id"]] = None
+            continue
+        d._floor_combo.setCurrentIndex(i)
+        d._trade_combo.setCurrentIndex(j)
+        d._groupby_combo.setCurrentIndex(case["groupBy"])
+        d._cb_mats.setChecked(case["materials"])
+        d._cb_costs.setChecked(case["costs"])
+        d._cb_subs.setChecked(case["subtotals"])
+        d._cb_notes.setChecked(False)
+        d._cb_sheets.setChecked(False)
+        d._cb_totals.setChecked(False)
+        d._list.setCurrentRow(keys.index(case["key"]))
+        d._applying = False
+        out["html"][case["id"]] = d._build_html()
+    sys.stdout.write(json.dumps(out))
+    sys.stdout.flush()
+    del app
+
+
+if __name__ == "__main__":
+    main()
+    # (a Qt dialog torn down at interpreter exit can crash after the answer
+    # is written; the answer is what counts)
+    sys.stdout.flush()
+    os._exit(0)

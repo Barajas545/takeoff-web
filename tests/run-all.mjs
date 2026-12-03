@@ -66,6 +66,7 @@ const PORTABLE = [
   'box-price-browser',  // by real taps: a counted nail line shows and takes the price of one box; an untouched OK keeps it; the job charges whole boxes (skips without Chrome)
   'hanger-parts-browser', // by real taps: one hanger line for two purposes listed, removed and typed over as the desktop does; saved exactly (skips without Chrome)
   'framing-lines',      // a framed item's lines: keys, roles, extras, applied, room pins, nail boxes == the desktop's framing.py + viewer (skips without its source)
+  'report-center',      // every report's money, filtered or not, == the desktop's REAL Report Center; the workbook's GRAND TOTAL == the Estimate's (skips without its source)
 ];
 
 // NEEDS THE LIBRARY: these read the estimator's real projects, which is the

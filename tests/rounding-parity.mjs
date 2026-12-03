@@ -231,7 +231,7 @@ const WB_LIFTED = ['round4', 'gNumber', 'takeoffQtyCell', 'exportWorkbook'];
 // several is reported in -- tests/takeoff-lists-outputs.mjs holds them; here
 // the real reportTakeoff, and the name and the empty words stand in)
 const WB_SCOPE = ['collectItems', 'collectRows', 'D', 'cell', 'writeWorkbook', 'download', 'baseName',
-  'pyRound', 'pyG', 'CSV_COLUMNS', 'reportTakeoff', 'nothingWords', 'fileName'];
+  'pyRound', 'pyG', 'CSV_COLUMNS', 'reportTakeoff', 'nothingWords', 'fileName', 'H'];
 const WB_TEXT = WB_LIFTED.map(n => fnText(REPORTS, n)).join('\n');
 {
   const builtins = new Set(['Number', 'String', 'Boolean', 'Object', 'Array', 'Math', 'Blob', 'if', 'for',
@@ -248,7 +248,7 @@ async function workbookOf(project) {
   const exportWorkbook = new Function(...WB_SCOPE, `${WB_TEXT}\nreturn exportWorkbook;`)(
     Reports.collectItems, Reports.collectRows, { alertDialog: async () => {} }, xlsxCell,
     s => { sheets = s; return null; }, () => {}, () => 'job', P.pyRound, P.pyG, CSV_COLUMNS,
-    Reports.reportTakeoff, () => 'No measurements found.', () => 'job.xlsx');
+    Reports.reportTakeoff, () => 'No measurements found.', () => 'job.xlsx', H);
   await exportWorkbook(project, i => `X${i + 1}.0`);
   return sheets;
 }
@@ -807,12 +807,16 @@ async function checkWorkbook(truth, label) {
   const tkRows = tk ? tk.rows.slice(4, 4 + lines.length) : [];
   one('Takeoff: each line\'s Unit Cost and Total hold the report\'s rate and cost, as they are',
     JSON.stringify(tkRows.map(row => [held(row[7]), held(row[8])])), JSON.stringify(lines));
+  // (every Total cell between the header and GRAND TOTAL: the lines, and the
+  // row charging the rest of the counted nails' whole boxes when there is one)
   let sum = 0;
-  for (const row of tkRows) if (isNum(row[8])) sum += row[8].v;
+  for (const row of tk ? tk.rows.slice(4, -1) : []) if (isNum(row[8])) sum += row[8].v;
   const grandRow = tk ? tk.rows[tk.rows.length - 1] : [];
   one('Takeoff: GRAND TOTAL is the sum of the Total cells above it (=SUM of the column equals it)', held(grandRow[8]), sum);
-  one('...and so is the report\'s total, to the cent', H.money(held(grandRow[8])),
-    H.money(lines.reduce((s, [, c]) => s + c, 0)));
+  const rest = H.wholeBoxRest(items);
+  one('...and so is the report\'s total (with the rest of the whole boxes), to the cent',
+    H.money(held(grandRow[8])),
+    H.money(lines.reduce((s, [, c]) => s + c, 0) + (rest && Math.abs(rest.money) > 0.004 ? rest.money : 0)));
   let tie = 0;
   for (const row of tkRows) {
     if (isNum(row[8]) && excelShows(row[8].v, STYLES[row[8].s].numFmt) !== H.money(row[8].v)) tie += 1;
@@ -826,7 +830,7 @@ async function checkWorkbook(truth, label) {
   one('Materials: each line\'s Unit Cost and Total hold the report\'s, as they are',
     JSON.stringify(msRows.map(row => [held(row[7]), held(row[8])])), JSON.stringify(mats));
   let msum = 0;
-  for (const row of msRows) if (isNum(row[8])) msum += row[8].v;
+  for (const row of ms ? ms.rows.slice(1, -1) : []) if (isNum(row[8])) msum += row[8].v;
   one('Materials: TOTAL is the sum of the Total cells above it', ms ? held(ms.rows[ms.rows.length - 1][8]) : null, msum);
 
   // the All Items sheet: the desktop's own export numbers, cell for cell (its

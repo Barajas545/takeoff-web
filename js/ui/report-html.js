@@ -171,6 +171,50 @@ export function boxesMoney(lines) {
 }
 
 /**
+ * A counted nail or screw line's Notes words on the workbook's Takeoff and
+ * Materials sheets, as the All Items sheet and the CSV say them: its Unit
+ * Cost cell is the price of ONE nail, so the box price is said here ('' on
+ * any other line).
+ */
+export function countedPriceNote(e) {
+  if (!e.boxOf || !e.boxPrice) return e.notes || '';
+  return `${e.notes ? `${e.notes}; ` : ''}priced ${boxPriceWords(e.boxPrice, e.boxOf)}: `
+    + 'the unit cost is per piece and the total is this '
+    + "item's share of a box (the job buys whole boxes)";
+}
+
+/**
+ * The workbook's own whole boxes (its Takeoff and Materials sheets): the
+ * counted nail and screw lines of `items` boxed as the Estimate Summary's
+ * GRAND TOTAL boxes them (each section's lines pooled on their own, charged
+ * whole at the box price), less what the lines themselves carry -- the money
+ * a sheet's total is short of the Estimate's by -- and the Estimate's
+ * sentence saying why. null when no line is charged by the box.
+ */
+export function wholeBoxRest(items) {
+  const sections = ['labor', 'material'].filter(c => items.some(r => r.costType === c));
+  const home = { labor: [], material: [] };
+  const olderBoxes = {};
+  for (const r of items) {
+    for (const a of countedIn([r], true)) {
+      const own = a.costType || 'material';
+      home[sections.includes(own) ? own : r.costType].push(a);
+    }
+    for (const e of r.standaloneMat ? [r] : [r, ...(r.materials || [])]) {
+      if (String(e.unit || '').trim().toUpperCase() === 'BOX' && !e.boxOf) {
+        const k = boxProductKey(e.name);
+        olderBoxes[k] = (olderBoxes[k] || 0) + (Number(e.qty) || 0);
+      }
+    }
+  }
+  const recs = [...boxesMoney(home.labor), ...boxesMoney(home.material)];
+  const whole = recs.reduce((n, x) => n + x.money, 0);
+  if (!(whole > 0)) return null;
+  const share = countedIn(items, true).reduce((n, a) => n + (a.cost || 0), 0);
+  return { money: whole - share, said: jobBoxSaid(recs, 0, '', olderBoxes) };
+}
+
+/**
  * The total string for a set of entries: the per-unit list, and the money if
  * costs are on. Associated-material cost counts only when materials are shown,
  * because that is the number the reader can see being added up. `box` (a
@@ -268,7 +312,9 @@ export function groupedHtml(items, options) {
   // ...and the box lines of items that buy their own whole boxes (framed
   // before the count), by product, to say beside the counted boxes
   const olderBoxes = {};
-  for (const r of sorted) {
+  // (in the rows' own order, as the desktop fills box_home before it sorts:
+  // a sentence listing the box prices of one nail names them in that order)
+  for (const r of items) {
     for (const a of countedIn([r], incMats)) {
       const own = a.costType || 'material';
       boxHome[sections.includes(own) ? own : r.costType].push(a);
@@ -408,10 +454,14 @@ function itemRow(e, options, cols, numCol, isMaterial = false) {
 
 /** Same-named quantities merged into one line each. */
 export function rollupHtml(items, options) {
+  // Every item's lines are merged whatever the Materials tick says (desktop
+  // _rollup_html walks r['mats'] always): a summary of the job's quantities
+  // without the lines left out their labor and material money, and the
+  // counted nails' boxes.
   const rows = [];
   for (const it of items) {
     rows.push(it);
-    if (options.materials) for (const m of it.materials) rows.push(m);
+    for (const m of it.materials) rows.push(m);
   }
   const buckets = new Map();
   for (const r of rows) {

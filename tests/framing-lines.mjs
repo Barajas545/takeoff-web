@@ -393,8 +393,18 @@ ok('the web boxes MATERIAL TOTAL and GRAND TOTAL, never a subtotal',
   && /totalString\(sectAcc, opts, true, boxOf\(ctv\)\)/.test(rep) && /totalString\(sorted, opts, true, grandBox\)/.test(rep)
   && /totalString\(acc2, opts\)/.test(rep) && /totalString\(acc1, opts\)/.test(rep));
 ok('every material row carries its box (collectItems)', /boxOf: countedBoxOf\(line\)/.test(reps));
-ok('the CSV and the workbook never box: no boxOf in their writers',
-  !/boxOf/.test(reps.slice(reps.indexOf('// ── CSV'))));
+ok('the CSV never boxes: no boxOf in its writer',
+  !/boxOf/.test(reps.slice(reps.indexOf('// ── CSV'), reps.indexOf('// ── Excel'))));
+// The workbook keeps every line's own count too; it reads a line's box only
+// to show its price per nail to its places, and its whole boxes' money is the
+// Estimate's (wholeBoxRest, one row of its own -- tests/report-center.mjs)
+{
+  const wb = reps.slice(reps.indexOf('// ── Excel'), reps.indexOf('// ── the Report Center'));
+  ok('the workbook keeps each line\'s count: boxOf only picks the price format, the boxes come from wholeBoxRest',
+    (wb.match(/boxOf/g) || []).length === 2
+    && (wb.match(/mat\.boxOf && mat\.boxPrice \? 'money6' : 'money'/g) || []).length === 2
+    && /H\.wholeBoxRest\(items\)/.test(wb) && /cell\(gNumber\(mat\.qty\), 'general'\)/.test(wb));
+}
 const pv = await readFile(new URL('../js/core/project.js', import.meta.url), 'utf-8');
 const promote = desk.match(/_PROMOTE_KEYS = \(([\s\S]*?)\)/);
 const web = pv.match(/const PROMOTE_KEYS = \[([\s\S]*?)\]/);
