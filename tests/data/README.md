@@ -374,3 +374,19 @@ was made with a copy of `desktop-round-trip.py`'s make-parts run against that
 older desktop source (without the round-9 checks), then the Floor E decision.
 If it is ever lost, remake it the same way and check that the remade file
 holds what the list above says, Floor T's removed line included.
+
+## box-price.takeoff
+
+Floors made by the desktop 3.09 with what its round 10 writes (synthetic:
+sheets X1.0-X2.0, project "Round ten", no client): Floor O with three
+openings placed and the count of openings typed to 2 (one drawn red, NOT
+BOUGHT; one marked 'Buy it', `buy_at`), Floor B started blank with 2x6
+strongbacks, Floor G with a girder taken over on its form (`taken`), Floor H
+of two rooms with the crawl hatch and a first room too small for it. Every
+floor counts its nails and screws; Floor O's 16d line is priced $45.00 a box
+of 2,500 (stored per nail, 0.018). `tests/box-price-browser.mjs` opens it by
+real taps. Remake it with
+
+```
+PTT_DESKTOP_SRC=<desktop>/pdf_fast_viewer.py python -B tests/desktop-round-trip.py make-r10 tests/data/box-price.takeoff
+```

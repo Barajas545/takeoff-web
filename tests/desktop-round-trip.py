@@ -986,6 +986,103 @@ def make_parts(out):
     return {"made": True, "roles": roles}
 
 
+def make_r10(out):
+    """Floors with what the desktop's round 10 and 3.09 write (desktop
+    3.09, published 2026-12-01), made by its own engine and saved:
+
+      'Floor O'  three openings he placed, the count of openings typed to 2,
+                 one marked 'Buy it' (buy_at): one drawn red, NOT BOUGHT
+      'Floor B'  started blank (the outline only), a joist run, 2x6
+                 strongbacks: bought only across the joists that are bought
+      'Floor G'  a girder the program placed that he took over on its form
+                 (the beam record's 'taken')
+      'Floor H'  two rooms with the crawl hatch, the first too small for it
+                 (the hatch is bought with the room it fits in)
+
+    Every one counts its nails and screws (a new framed item); Floor O's
+    16d line is given a box price on the desktop's own Edit form path."""
+    import framing as F
+    _framing_window_calculates()
+    W2, H2 = 900, 700
+    labs = ("X1.0", "X2.0")
+    win.images = [Image.new("RGB", (W2, H2), (255, 255, 255)) for _ in labs]
+    gl._images = list(win.images)
+    gl._page_sizes = {i: (W2, H2) for i in range(len(labs))}
+    win.metadata = {"page_labels": list(labs), "page_labels_custom": {},
+                    "page_names": {}, "dpi": 150, "pixels_per_foot": FLOOR_PPF,
+                    "project_name": "Round ten", "project_id": 5353}
+    win._revisions = []
+    win._vision_callouts = {}
+    win._page_moves_waiting = []
+    win._sheet_made = {}
+    win._file_pages = None
+    win._file_stamp = None
+    gl._pixels_per_foot = FLOOR_PPF
+    gl._zoom = 1.0
+    gl._page_origin = lambda: (0.0, 0.0)
+    gl.set_measurements({})
+    gl.set_annotations({})
+    gl.clear_undo_history()
+    gl.clear_page_preview(update=False)
+    gl._current_page = 0
+    gl._append_target = None
+    win.thumb_panel.populate(win.images, list(labs), {}, {})
+    st = win.settings
+    st.set("framing_defaults", {})
+    st.set("framing_answers_v", 280)
+    win._unsaved = False
+    dlg = ["Floor", "", (1, 0, 0), "Level 1", "Framing", "", "material", 0.0]
+    gl._show_item_dialog = lambda *a, **k: tuple(dlg)
+
+    def rect(x0, y0, w, d):
+        p_ = FLOOR_PPF
+        return [(x0, y0), (x0 + w * p_, y0), (x0 + w * p_, y0 + d * p_), (x0, y0 + d * p_)]
+
+    def framed(name, page, pts, params, more_rooms=()):
+        dlg[0] = name
+        gl._current_page = page
+        gl._pending_framing = "floor"
+        gl._finalize_area(pts)
+        m = gl._measurements[page][-1]
+        assert m.get("framing"), name
+        for pg, pts2 in more_rooms:
+            gl._current_page = pg
+            gl._append_target = m
+            gl._finalize_area(pts2)
+            gl._append_target = None
+        P = dict(m["framing"]["params"])
+        P.update(params)
+        m["framing"] = dict(m["framing"], params=P)
+        gl.recompute_framing(m)
+        return m
+
+    fo = framed("Floor O", 0, rect(20, 20, 24, 16), {
+        "opening_count": 2, "opening_w_across_ft": 4, "opening_l_along_ft": 6,
+        F.FLOOR_EDITS_KEY: [
+            {"id": "o1", "op": "add", "kind": "opening", "at_ft": [6.0, 7.0], "answered": True},
+            {"id": "o2", "op": "add", "kind": "opening", "at_ft": [16.0, 7.0], "answered": True},
+            {"id": "o3", "op": "add", "kind": "opening", "at_ft": [11.0, 3.0], "answered": True,
+             F.FLOOR_OPEN_BUY_KEY: 1}]})
+    framed("Floor B", 1, rect(20, 20, 32, 24), {
+        F.FLOOR_BLANK_KEY: "r4", "strongbacks": "2x6",
+        F.FLOOR_EDITS_KEY: [{"id": "r", "op": "add", "kind": "joist_run",
+                             "at_ft": [0.0, 9.0], "to_ft": [32.0, 9.0]}]})
+    framed("Floor G", 0, rect(300, 20, 24, 20), {
+        F.FLOOR_EDITS_KEY: [{"id": "g1", "op": "add", "kind": "beam", "at_ft": [0.0, 10.0],
+                             "to_ft": [24.0, 10.0], F.FLOOR_GIRDER_TAKEN: True, "tag": "G1"}]})
+    framed("Floor H", 0, rect(20, 300, 3, 2),
+           {"access_hatch": "22x30 framed"},
+           more_rooms=[(1, rect(400, 20, 20, 14))])
+    # a box price on Floor O's counted 16d line, as the Edit form keeps it
+    # (the price of one box / the box size)
+    nail = next(ai for ai in fo.get("associated_items") or [] if F.is_counted_line(ai))
+    nail["unit_cost"] = 45.0 / float(nail["box_of"])
+    gl._current_page = 0
+    settle()
+    save(out)
+    return {"made": True}
+
+
 def check_parts():
     """check-floor, and what the job's report and the open's re-listing say."""
     out = check_floor()
@@ -1125,6 +1222,8 @@ def main():
         listen_for_heals()
         load(path)
         out = check_parts()
+    elif cmd == "make-r10":
+        out = make_r10(path)
     elif cmd == "check-keep-scale":
         ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
         listen_for_heals()

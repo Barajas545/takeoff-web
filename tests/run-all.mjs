@@ -63,6 +63,7 @@ const PORTABLE = [
   'takeoff-lists-outputs', // every report, table and export is Main's and names it; Main-only reports and writes as v31
   'takeoff-lists-browser', // by real taps: said on open, in the title and the list; Deck's pixels take nothing (skips without Chrome)
   'keep-scale-browser', // by real taps: a new sheet scale changes no item; new work at it; an old shape dragged at its own; undo (skips without Chrome)
+  'box-price-browser',  // by real taps: a counted nail line shows and takes the price of one box; an untouched OK keeps it; the job charges whole boxes (skips without Chrome)
   'hanger-parts-browser', // by real taps: one hanger line for two purposes listed, removed and typed over as the desktop does; saved exactly (skips without Chrome)
   'framing-lines',      // a framed item's lines: keys, roles, extras, applied, room pins, nail boxes == the desktop's framing.py + viewer (skips without its source)
 ];

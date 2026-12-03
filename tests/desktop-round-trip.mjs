@@ -100,7 +100,7 @@ import {
 import { takeoffListOf, inTakeoffList, takeoffNamingOf, WEB_TAKEOFF } from '../js/core/takeoff-lists.js';
 import { DESKTOP_SRC, haveDesktopSource, skip } from './config.mjs';
 import * as FLL from '../js/core/framing-lines.js';
-import { mergeEdit, noteRemoved, materialsResult, framingNotes } from '../js/ui/assemblies.js';
+import { mergeEdit, noteRemoved, materialsResult, framingNotes, priceShown, priceOut } from '../js/ui/assemblies.js';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -263,8 +263,9 @@ function sameOpen(c2, c3, shapeChanged) {
   const said = c => (c.heard || []).map(([w, t]) => [w, /^Opened with this version's framing rules/.test(t) ? 'RELISTED' : t]);
   const named = c => {
     const t = (c.heard || []).map(([, x]) => x).find(x => /^Opened with this version's framing rules/.test(x)) || '';
-    const m = t.match(/material list of (.*?) (?:was|were) worked out again/);
-    return m ? m[1].split(', ').sort() : [];
+    // (3.09 names two items "the material lists of A and B", three "A, B and C")
+    const m = t.match(/material lists? of (.*?) (?:was|were) worked out again/);
+    return m ? m[1].split(/, | and /).sort() : [];
   };
   const mine = named(c3);
   const want = [...new Set([...mine, ...named(c2).filter(n => shapeChanged.includes(n))])].sort();
@@ -1143,8 +1144,12 @@ try {
     eq('...and its report rows are the desktop\'s', webSummary(pa).estimate, c0.estimate);
     eq('...what the desktop left out is said in its words: both purposes of Floor E\'s one line',
       framingNotes(webItem(pa, 'Floor E')).filter(t => /Do not include/.test(t)),
+      // (saved here with no round-10 mark, as this fixture's maker writes it:
+      // said as a list from before 3.09)
       [`Left out in the desktop's framing window (Do not include): ${FLL.roleWords(hatchRole)}, `
-        + `${FLL.roleWords(tailRole)}. They are in no report.`]);
+        + `${FLL.roleWords(tailRole)}. Saved by a desktop build before 3.09: where one of those lines also `
+        + 'bought something else, the desktop works out on opening whether all of it was left out. '
+        + 'They are in no report.']);
     const webIds = p => Object.fromEntries(Object.keys(c0.ids).map(n => [n, (webItem(p, n).associated_items || [])
       .filter(l => l.framing_gen).map(l => [FLL.lineKey(l), FLL.lineRole(l)])]));
     eq('...every engine line\'s key and role, the combined one too, are framing.py\'s', webIds(pa), c0.ids);
@@ -1344,6 +1349,160 @@ try {
         console.log(`  KNOWN (desktop framing.py, not this app): the round-9 desktop buys ${tails[0][1]} tail-joist `
           + 'hangers on Floor E that he had left out before round 9');
       }
+    }
+  }
+  // ═══ 11. desktop 3.09: round 10's keys and the price of one box ═══
+  // The DESKTOP makes floors with what its round 10 and 3.09 write: openings
+  // he placed beyond the count of openings (one drawn red, NOT BOUGHT; one
+  // marked 'Buy it'), a floor started blank with strongbacks bought only
+  // across bought joists, a girder he took over on its form, a crawl hatch
+  // on a floor whose first room is too small for it, and a box price on a
+  // counted nail line. This app has no framing engine: it must keep every
+  // one of those keys exactly, and what it CAN change (a box price typed in
+  // its Materials form, a quantity typed over a line) it writes as the
+  // desktop's own Materials manager writes it. Then a job saved by a desktop
+  // build before round 9 (the desktop's own tests/pre_r9_exclusion.takeoff,
+  // its 'Do not include' lists with no round-10 mark): opened, saved and
+  // reopened on the desktop, its lists come back byte for byte.
+  console.log('\n-- 11. desktop 3.09: round 10\'s keys and the price of one box --');
+  {
+    const made = path.join(dir, 'r10.takeoff');
+    await desktop('make-r10', made);
+    const c0 = await desktop('check-parts', made);
+    const quiet = c => c.unsaved === false && (c.heard || []).every(([, t]) => t === '') && !(c.asked || []).length
+      && !(c.relisted || []).length;
+    ok('the desktop made it, and reopens its own save in silence', quiet(c0), JSON.stringify([c0.heard, c0.relisted]));
+    const deskItem = (c, name) => (c.rows.find(([, m]) => m.name === name && !m.group_child) || [])[1] || {};
+    const edits0 = n => ((deskItem(c0, n).framing || {}).params || {})._floor_edits || [];
+    ok('...with the keys round 10 writes: openings he placed beyond the count, one marked Buy it; a blank floor '
+      + 'with strongbacks; a girder taken over; a box price on a counted nail line',
+    edits0('Floor O').filter(e => e.kind === 'opening' && e.answered).length === 3
+      && edits0('Floor O').some(e => e.buy_at === 1)
+      && deskItem(c0, 'Floor O').framing.params.opening_count === 2
+      && deskItem(c0, 'Floor B').framing.params._floor_blank && deskItem(c0, 'Floor B').framing.params.strongbacks === '2x6'
+      && edits0('Floor G').some(e => e.kind === 'beam' && e.taken === true)
+      && (deskItem(c0, 'Floor O').associated_items || []).some(l => FLL.countedBoxPrice(l) === 45),
+    JSON.stringify(['Floor O', 'Floor B', 'Floor G'].map(n => deskItem(c0, n).framing)));
+    const seen = rows => rows.map(([l, m]) => [l, Object.fromEntries(Object.entries(m)
+      .filter(([k, v]) => !(k === 'visible' && v === true)))]);
+    const webItem = (p, name) => [...p.allItems()].map(([, m]) => m).find(m => m.name === name && !m.group_child);
+
+    // (a) opened here and saved, nothing changed
+    const bytes0 = await readFile(made);
+    const [pa, sa] = loadT(await openProject(new Blob([bytes0])));
+    const nailO = (webItem(pa, 'Floor O').associated_items || []).find(l => FLL.countedBoxPrice(l) > 0);
+    eq('this app shows the counted 16d line\'s price as the price of one box', priceShown(nailO), '45.00');
+    eq('...and its report rows are the desktop\'s', webSummary(pa).estimate, c0.estimate);
+    const b1 = await saveOf(pa, sa);
+    const b1b = await saveOf(pa, sa);
+    ok('this app saves it twice: the same bytes', b1.length === b1b.length && b1.every((x, i) => x === b1b[i]));
+    const p1 = path.join(dir, 'r10-web.takeoff');
+    await writeFile(p1, b1);
+    const c1 = await desktop('check-parts', p1);
+    ok('the desktop reopens this app\'s save in silence, nothing worked out otherwise', quiet(c1),
+      JSON.stringify([c1.heard, c1.relisted]));
+    eq('...every item whole: the openings, Buy it, the blank floor, the taken girder, the box price, key for key',
+      seen(c1.rows), seen(c0.rows));
+    eq('...the same totals, and its readers read the same', [c1.estimate, c1.reads], [c0.estimate, c0.reads]);
+
+    // (b) edited here: a box price typed in the Materials form on Floor O's
+    // counted 16d line, a quantity typed over Floor G's girder line, and an
+    // untouched OK on Floor B's counted line; the desktop does the same with
+    // its own Materials manager (the form answering what this app's closed
+    // with). Both saves reopen on the desktop as the same job.
+    const [pe, se] = loadT(await openProject(new Blob([bytes0])));
+    const formOf = (ex, changes) => ({
+      name: String(ex.name || '').trim(), purpose: String(ex.purpose || '').trim(),
+      qty: Number(ex.qty ?? ex.qty_per ?? 1) || 0,
+      qty_mode: ex.qty_mode ?? (('qty_per' in ex && !('qty_mode' in ex)) ? 'per_unit' : 'total'),
+      unit: String(ex.unit || 'each').trim() || 'each',
+      unit_cost: priceOut(ex, priceShown(ex), String(ex.unit || 'each')),
+      cost_type: ex.cost_type || 'material', floor_level: String(ex.floor_level || '').trim(),
+      category: String(ex.category || '').trim(), sub_category: String(ex.sub_category || '').trim(),
+      notes: ex.notes || '', ...changes });
+    const edits = [];
+    const manage = (item, plan) => {
+      const lines = (item.associated_items || []).map(l => ({ ...l }));
+      const desk = [];
+      for (const [pick, change] of plan) {
+        const i = lines.findIndex(pick);
+        if (i < 0) { ok('a line to edit is there', false, String(pick)); continue; }
+        const form = formOf(lines[i], change(lines[i]));
+        desk.push({ do: 'edit', key: FLL.lineKey(lines[i]), mark: null, form });
+        lines[i] = mergeEdit(lines[i], form);
+      }
+      pe.setMaterials(item._uid, materialsResult(item, lines,
+        Array.isArray(item.framing_suppressed) ? [...item.framing_suppressed] : []));
+      edits.push({ op: 'materials', item: item.name, lines: desk });
+    };
+    const is16d = l => FLL.countedBoxOf(l) > 0 && /^16d gun nail/.test(String(l.name));
+    manage(webItem(pe, 'Floor O'), [[is16d, l => ({ unit_cost: priceOut(l, '50', l.unit) })]]);
+    manage(webItem(pe, 'Floor G'), [[l => l.framing_gen && /^girder$/i.test(String(l.purpose || '')),
+      l => ({ qty: Number(l.qty) + 2 })]]);
+    manage(webItem(pe, 'Floor B'), [[l => FLL.countedBoxOf(l) > 0, () => ({})]]);
+    const o16 = (webItem(pe, 'Floor O').associated_items || []).find(is16d);
+    ok('this app: $50 typed in the box price is stored per nail, the box price / the box size',
+      o16 && o16.unit_cost === 50 / o16.box_of && FLL.countedBoxPrice(o16) === 50, JSON.stringify(o16));
+    const bB = (webItem(pe, 'Floor B').associated_items || []).find(l => FLL.countedBoxOf(l) > 0);
+    const bB0 = (deskItem(c0, 'Floor B').associated_items || []).find(l => FLL.countedBoxOf(l) > 0);
+    ok('...an untouched OK keeps the stored price exactly', bB && bB0 && bB.unit_cost === bB0.unit_cost,
+      JSON.stringify([bB && bB.unit_cost, bB0 && bB0.unit_cost]));
+    const b2 = await saveOf(pe, se);
+    const b2b = await saveOf(pe, se);
+    ok('this app saves the edited job twice: the same bytes', b2.length === b2b.length && b2.every((x, i) => x === b2b[i]));
+    const p2 = path.join(dir, 'r10-web-edited.takeoff');
+    await writeFile(p2, b2);
+    const editsPath = path.join(dir, 'r10-edits.json');
+    await writeFile(editsPath, JSON.stringify(edits));
+    const p3 = path.join(dir, 'r10-desk-edited.takeoff');
+    await desktop('edit-floor', made, editsPath, p3);
+    const c2 = await desktop('check-parts', p2);
+    const c3 = await desktop('check-parts', p3);
+    const o11 = sameOpen(c2, c3, []);
+    ok('the desktop reopens this app\'s edited save as it reopens its own edits (no heal, nothing more said)',
+      o11.ok && JSON.stringify(c2.relisted) === JSON.stringify(c3.relisted), o11.detail);
+    eq('...every item as the desktop\'s own edits leave it: round 10\'s keys untouched, the box price per nail',
+      seen(c2.rows), seen(c3.rows));
+    eq('...the same totals, and its readers read the same', [c2.estimate, c2.reads], [c3.estimate, c3.reads]);
+    const keys10 = c => ['Floor O', 'Floor B', 'Floor G', 'Floor H'].map(n => deskItem(c, n).framing);
+    eq('...and the floors\' answers and pieces are byte for byte the desktop\'s first save',
+      JSON.stringify(keys10(c2)), JSON.stringify(keys10(c0)));
+
+    // (c) a job saved before round 9: its 'Do not include' lists have no mark
+    const pre = path.join(path.dirname(DESKTOP_SRC), 'tests', 'pre_r9_exclusion.takeoff');
+    let preBytes = null;
+    try { preBytes = await readFile(pre); } catch { preBytes = null; }
+    if (!preBytes) {
+      console.log('  (no tests/pre_r9_exclusion.takeoff beside the desktop source: part (c) not run)');
+    } else {
+      const copy = path.join(dir, 'pre-r9.takeoff');
+      await writeFile(copy, preBytes);
+      const d0 = await desktop('check-parts', copy);
+      const [pp, sp] = loadT(await openProject(new Blob([preBytes])));
+      const noFile = c => (c.heard || []).map(([w, t]) => [w, String(t).split('   ·   ')
+        .filter(x => !/outside your project library/.test(x)).join('   ·   ')]);
+      const lists = rows => rows.filter(([, m]) => !m.group_child && m.framing_excluded)
+        .map(([, m]) => [m.name, JSON.stringify(m.framing_excluded)]);
+      const webLists = [...pp.allItems()].map(([, m]) => m).filter(m => !m.group_child && m.framing_excluded)
+        .map(m => [m.name, JSON.stringify(m.framing_excluded)]);
+      ok('the old job has \'Do not include\' lists with no round-10 mark',
+        lists(d0.rows).length > 0 && lists(d0.rows).every(([, l]) => !l.includes(FLL.EXCLUDED_MARK)), JSON.stringify(lists(d0.rows)));
+      eq('...this app reads them as the file holds them', webLists, lists(d0.rows));
+      const said = [...pp.allItems()].map(([, m]) => m).filter(m => !m.group_child && m.framing_excluded)
+        .map(m => framingNotes(m).find(t => /Do not include/.test(t)) || '');
+      ok('...and says each was saved before 3.09, the desktop deciding on opening', said.every(t => /before 3\.09/.test(t)),
+        JSON.stringify(said));
+      const b3 = await saveOf(pp, sp);
+      const b3b = await saveOf(pp, sp);
+      ok('this app saves it twice: the same bytes', b3.length === b3b.length && b3.every((x, i) => x === b3b[i]));
+      const p4 = path.join(dir, 'pre-r9-web.takeoff');
+      await writeFile(p4, b3);
+      const d1 = await desktop('check-parts', p4);
+      eq('the desktop reopens this app\'s save as it opens the old file itself: every list byte for byte',
+        lists(d1.rows), lists(d0.rows));
+      eq('...every item whole', seen(d1.rows), seen(d0.rows));
+      eq('...the same totals, lists worked out again, words, questions',
+        [d1.estimate, d1.relisted, noFile(d1), d1.asked, d1.unsaved], [d0.estimate, d0.relisted, noFile(d0), d0.asked, d0.unsaved]);
     }
   }
 } finally {
