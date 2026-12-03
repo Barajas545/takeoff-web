@@ -48,6 +48,15 @@ open said, every item whole, and what the desktop's own readers make of each
 framed item; `edit-floor <file> <edits.json> <out>` does the web's edits
 with the desktop's own doors (its Materials manager, Delete on the canvas).
 
+`make-parts` builds two-room floors with a crawl hatch and a typed opening,
+whose one hanger line serves both (desktop round 9: framing_parts), with
+nothing decided, the tails left out alone, an extra on the tails alone, and
+the combined row left out; `check-parts` is check-floor plus the job's
+estimate rows and the items whose framed list the open worked out again.
+`decide-parts <file> <plan.json>` opens such a file and makes framing-window
+decisions on its floors through the desktop's own path, and reports their
+hanger lines before, in the window, and after.
+
 `check-keep-scale` opens a floor job the WEB gave a new sheet scale (his
 rule of 2026-11-30: every item keeps the scale it was drawn at) and reports
 what `check-floor` does, the scale each scaled shape is read at by the
@@ -891,6 +900,147 @@ def edit_floor(path, edits_path, out):
     return {"edited": True}
 
 
+def make_parts(out):
+    """Floors whose ONE hanger line serves the crawl hatch and the tail
+    joists at the typed opening (desktop round 9: the line carries
+    framing_parts, the hangers of each purpose). Each is drawn as TWO rooms
+    (X1.0 and X2.0) with the hatch and one typed opening:
+
+      'Floor H', 'Floor Q'  nothing decided: one line for both
+      'Floor T'             the tails left out alone ('Do not include' of
+                            the tails' own row): the hatch's line alone
+      'Floor X'             an extra on the tails alone: two lines
+      'Floor E'             the combined row left out: both purposes stored
+    """
+    import framing as F
+    _framing_window_calculates()
+    W2, H2 = 900, 700
+    labs = ("X1.0", "X2.0")
+    win.images = [Image.new("RGB", (W2, H2), (255, 255, 255)) for _ in labs]
+    gl._images = list(win.images)
+    gl._page_sizes = {i: (W2, H2) for i in range(len(labs))}
+    win.metadata = {"page_labels": list(labs), "page_labels_custom": {},
+                    "page_names": {}, "dpi": 150, "pixels_per_foot": FLOOR_PPF,
+                    "project_name": "Parts", "project_id": 5252}
+    win._revisions = []
+    win._vision_callouts = {}
+    win._page_moves_waiting = []
+    win._sheet_made = {}
+    win._file_pages = None
+    win._file_stamp = None
+    gl._pixels_per_foot = FLOOR_PPF
+    gl._zoom = 1.0
+    gl._page_origin = lambda: (0.0, 0.0)
+    gl.set_measurements({})
+    gl.set_annotations({})
+    gl.clear_undo_history()
+    gl.clear_page_preview(update=False)
+    gl._current_page = 0
+    gl._append_target = None
+    win.thumb_panel.populate(win.images, list(labs), {}, {})
+    st = win.settings
+    st.set("framing_defaults", {})
+    st.set("framing_answers_v", 280)
+    win._unsaved = False
+    dlg = ["Floor", "", (1, 0, 0), "Level 1", "Framing", "", "material", 0.0]
+    gl._show_item_dialog = lambda *a, **k: tuple(dlg)
+
+    def rect(x0, y0, w, d):
+        p = FLOOR_PPF
+        return [(x0, y0), (x0 + w * p, y0), (x0 + w * p, y0 + d * p), (x0, y0 + d * p)]
+
+    roles = {}
+    made = {}
+    for n, (name, x0) in enumerate((("Floor H", 20), ("Floor Q", 240), ("Floor T", 460),
+                                     ("Floor X", 20), ("Floor E", 240))):
+        y0 = 20 if n < 3 else 400
+        dlg[0] = name
+        gl._current_page = 0
+        gl._pending_framing = "floor"
+        gl._finalize_area(rect(x0, y0, 20, 14))
+        m = gl._measurements[0][-1]
+        assert m.get("framing"), name
+        gl._current_page = 1
+        gl._append_target = m
+        gl._finalize_area(rect(x0, y0, 20, 14))
+        gl._append_target = None
+        P = dict(m["framing"]["params"])
+        P.update({"opening_count": 1, "opening_w_across_ft": 4, "opening_l_along_ft": 6,
+                  "access_hatch": "22x30 framed"})
+        m["framing"] = dict(m["framing"], params=P)
+        gl.recompute_framing(m)
+        both = [ai for ai in m.get("associated_items") or [] if ai.get("framing_parts")]
+        assert len(both) == 1, (name, [ai.get("purpose") for ai in m["associated_items"]])
+        roles = F.line_part_roles(both[0])
+        assert len(roles) == 2, roles
+        made[name] = m
+    tails = next(r for r in roles if "tail" in r)
+    made["Floor T"]["framing_excluded"] = [tails]
+    made["Floor X"]["framing_line_adds"] = {tails: {"n": 2, "mode": "units"}}
+    made["Floor E"]["framing_excluded"] = list(roles)
+    for name in ("Floor T", "Floor X", "Floor E"):
+        gl.recompute_framing(made[name])
+    gl._current_page = 0
+    settle()
+    save(out)
+    return {"made": True, "roles": roles}
+
+
+def check_parts():
+    """check-floor, and what the job's report and the open's re-listing say."""
+    out = check_floor()
+    out["estimate"] = summary()["estimate"]
+    out["relisted"] = list(getattr(win, "_resync_relisted", None) or [])
+    # each engine line's identity as framing.py reads it
+    import framing as F
+    out["ids"] = {m["name"]: [[F.line_key(ai), F.line_role(ai)] for ai in m.get("associated_items") or []
+                              if ai.get("framing_gen")]
+                  for _l, m in floor_rows() if m.get("framing") and not m.get("group_child")}
+    return out
+
+
+def decide_parts(plan_path):
+    """His framing-window decisions on an open job, one per floor, through
+    the desktop's own path (framing_preview_for for the window's rows, then
+    _framing_line_choice + _take_framing_line_choice + recompute_framing, as
+    Calculate takes them). plan: [{item, set: {excluded|suppressed|adds}}].
+    Reports each floor's hanger lines as opened, the window's hanger rows
+    and the hanger lines after."""
+    import framing as F
+    with open(plan_path, "r", encoding="utf-8") as fh:
+        plan = json.load(fh)
+
+    def master(name):
+        return next(x for pg in gl._measurements for x in gl._measurements[pg] or []
+                    if x.get("name") == name and not x.get("group_child"))
+
+    def hang(m):
+        return [[ai.get("purpose"), ai.get("qty"), ai.get("qty_override"),
+                 ai.get("framing_parts"), F.line_key(ai)]
+                for ai in m.get("associated_items") or [] if "LUS210 hanger" in str(ai.get("name"))]
+
+    out = {"open": {}, "window": {}, "after": {}, "excluded": {}}
+    for step in plan:
+        m = master(step["item"])
+        out["open"][step["item"]] = hang(m)
+        dec = {"excluded": F.roles_of(m.get("framing_excluded")),
+               "suppressed": list(m.get("framing_suppressed") or []),
+               "adds": F.line_adds_of(m)}
+        dec.update(step["set"])
+        fr = m["framing"]
+        _lines, _err, info = gl.framing_preview_for(m, fr["assembly"], fr["params"], decisions=dec)
+        out["window"][step["item"]] = [[r.get("purpose"), r.get("qty"), r.get("_out"), r.get("qty_override")]
+                                       for r in info["rows"] if "LUS210 hanger" in str(r.get("name"))]
+        gl._push_undo()
+        gl._framing_line_choice = (id(m), dec)
+        gl._take_framing_line_choice(m)
+        gl.recompute_framing(m)
+        settle()
+        out["after"][step["item"]] = hang(m)
+        out["excluded"][step["item"]] = list(m.get("framing_excluded") or [])
+    return out
+
+
 def shape_ppfs():
     """[sheet, name, the scale the desktop reads the shape at] for every
     scaled shape: its own stamp, else what _restamp_scaled_shapes recovered
@@ -968,6 +1118,13 @@ def main():
         listen_for_heals()
         load(path)
         out = check_floor()
+    elif cmd == "make-parts":
+        out = make_parts(path)
+    elif cmd == "check-parts":
+        ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
+        listen_for_heals()
+        load(path)
+        out = check_parts()
     elif cmd == "check-keep-scale":
         ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
         listen_for_heals()
@@ -977,6 +1134,11 @@ def main():
         out["remeasure"] = remeasure_all()
     elif cmd == "edit-floor":
         out = edit_floor(path, sys.argv[3], sys.argv[4])
+    elif cmd == "decide-parts":
+        ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
+        listen_for_heals()
+        load(path)
+        out = decide_parts(sys.argv[3])
     elif cmd == "delete-rev":
         load(path)
         rev = rev_by_name(sys.argv[3])

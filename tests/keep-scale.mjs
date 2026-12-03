@@ -188,6 +188,64 @@ console.log('-- 6. saved and reopened: a shape no geometry can invert keeps its 
     [['Odd', 18.75, false], ['Bare', 18.75, false], ['Px', 28, true]]);
 }
 
+console.log('-- 7. scale words that say zero are no answer: the sheet, as the desktop --');
+{
+  // '0.0 px/ft' is words the desktop itself writes for a zero figure
+  // (scale_label_for). They invert to 0, and _framing_ppf's `if v:` treats
+  // that as no answer and takes the sheet. Taken as an answer here, a 0 ppf
+  // was stamped as recovered (off the scale-not-known list) and itemPpf then
+  // drew and re-measured the shape at DEFAULT_PPF 37.5, not the sheet's scale.
+  const bow = [[0, 0], [375, 375], [375, 0], [0, 375]];
+  const r = new Project();
+  r.loadFrom({ metadata: { dpi: 150, pixels_per_foot: 18.75, page_scales: { 0: 18.75 } },
+    measurements: { 0: [
+      { type: 'area', name: 'Zero', points: bow, value: 0, scale: '0.0 px/ft', visible: true },
+      { type: 'area', name: 'ZeroInt', points: bow, value: 0, scale: '0 px/ft', visible: true },
+      { type: 'area', name: 'Dot', points: bow, value: 0, scale: '. px/ft', visible: true },
+      { type: 'area', name: 'Huge', points: bow, value: 0, scale: `${'9'.repeat(400)} px/ft`, visible: true },
+    ] }, annotations: {}, pageCount: 1 });
+  eq('zero, unreadable and endless px/ft words take the sheet and are not marked recovered',
+    r.measurements[0].map(x => [x.name, x.ppf, x.ppf_recovered]),
+    [['Zero', 18.75, false], ['ZeroInt', 18.75, false], ['Dot', 18.75, false], ['Huge', 18.75, false]]);
+  ok('...so all four are listed as an assumed scale',
+    r.itemsWithAssumedScale().length === 4, JSON.stringify(r.itemsWithAssumedScale().map(([, it]) => it.name)));
+  const z = r.measurements[0][0];
+  z.points = [[0, 0], [375, 0], [375, 375], [0, 375]];
+  recompute(z);
+  eq('untangled into a square: 400 sq ft at the sheet\'s 18.75, not 100 at 37.5', z.value, 400);
+}
+
+console.log('-- 8. an endless ppf stamp is no stamp: the words, then the sheet, and not written back --');
+{
+  // 1e999 in the JSON text parses to Infinity, and "Infinity" as a string
+  // reads as Infinity too. Number(Infinity) > 0 let it through as the file's
+  // stamp: off the assumed list, re-measured at DEFAULT_PPF 37.5, and saved
+  // back as null or "Infinity".
+  const bow = [[0, 0], [375, 375], [375, 0], [0, 375]];
+  const raw = `{"metadata":{"dpi":150,"pixels_per_foot":18.75,"page_scales":{"0":18.75}},"measurements":{"0":[
+    {"type":"area","name":"Big","points":${JSON.stringify(bow)},"value":0,"ppf":1e999,"scale":"1/8\\"","visible":true},
+    {"type":"area","name":"Str","points":${JSON.stringify(bow)},"value":0,"ppf":"Infinity","scale":"1/8\\"","visible":true},
+    {"type":"area","name":"NoWords","points":${JSON.stringify(bow)},"value":0,"ppf":-1e999,"visible":true}]},
+    "annotations":{},"pageCount":1}`;
+  const d = JSON.parse(raw);
+  const r = new Project();
+  r.loadFrom(d);
+  eq('the words 1/8" give 18.75 for both endless stamps; no words take the sheet, not recovered',
+    r.measurements[0].map(x => [x.name, x.ppf, x.ppf_recovered]),
+    [['Big', 18.75, true], ['Str', 18.75, true], ['NoWords', 18.75, false]]);
+  eq('...and only the one with nothing to read is on the assumed list',
+    r.itemsWithAssumedScale().map(([, it]) => it.name), ['NoWords']);
+  for (const it of r.measurements[0]) { it.points = [[0, 0], [375, 0], [375, 375], [0, 375]]; recompute(it); }
+  eq('untangled: 400 sq ft at 18.75 each, not 100 at 37.5',
+    r.measurements[0].map(x => x.value), [400, 400, 400]);
+  const saved = JSON.parse(JSON.stringify(r.buildSaveMetadata()));
+  eq('...and no endless stamp is written back (no ppf key at all)',
+    saved.measurements[0].map(x => 'ppf' in x), [false, false, false]);
+  const a = r.addItem(0, { type: 'area', name: 'New', points: [[0, 0], [375, 0], [375, 375], [0, 375]],
+    value: 0, ppf: Infinity });
+  eq('addItem with an endless ppf takes the sheet\'s', a.ppf, 18.75);
+}
+
 console.log(fails ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- a new sheet scale changes no item; Undo and Redo tell the scale box; `
     + 'an old shape is re-measured at its own scale');

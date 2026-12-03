@@ -102,6 +102,9 @@ WIN_METHODS = [
     # of the others, and what Delete Page owes about them.
     "takeoff_lists", "takeoff_list_label", "has_takeoff_lists",
     "_takeoff_naming_now", "_other_takeoffs_here", "_hidden_takeoffs_words",
+    # desktop round 9: _resync_group_totals notes a framed list before and
+    # after re-adding it (None with _framing absent, as here)
+    "_framing_list_sig",
 ]
 # The stand-in window's DATA and the side effects that move no number.
 WIN_STUBS = {
@@ -136,6 +139,9 @@ WIN_STUBS = {
     # moved an APPLIED item ('Floor is applied -- its materials were not
     # changed'). It is "" whenever _framing is absent, as it is here.
     "_applied_moved_words",
+    # desktop round 9: the framed items whose list _resync_group_totals
+    # worked out again and changed, for the open to say (a record, no number)
+    "_resync_relisted",
 }
 
 # GLPageWidget: the item's drawing, and the multi-shape arithmetic.
