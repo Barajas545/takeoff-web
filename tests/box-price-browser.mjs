@@ -1,7 +1,8 @@
 // THE PRICE OF ONE BOX, IN A REAL BROWSER, by real taps (desktop 3.09: a
 // counted nail or screw line is priced by the box). The desktop's own job
-// (tests/data/box-price.takeoff, made by `desktop-round-trip.py make-r10`:
-// synthetic, sheets X1.0-X2.0) of floors with round 10's keys, whose Floor O
+// (tests/data/box-price.takeoff, made by `desktop-round-trip.py make-r10`
+// before that gave Floor B's counted line a price of its own -- here it has
+// none: synthetic, sheets X1.0-X2.0) of floors with round 10's keys, whose Floor O
 // counts its nails and has $45.00 a box of 2,500 on its 16d line (stored per
 // nail: 0.018). Opened by a real tap on "Open a .takeoff project", Edit Mode
 // by a real tap, at a desktop's width (mouse) and a phone's held upright

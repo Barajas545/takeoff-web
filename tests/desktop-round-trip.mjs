@@ -1407,9 +1407,12 @@ try {
 
     // (b) edited here: a box price typed in the Materials form on Floor O's
     // counted 16d line, a quantity typed over Floor G's girder line, and an
-    // untouched OK on Floor B's counted line; the desktop does the same with
-    // its own Materials manager (the form answering what this app's closed
-    // with). Both saves reopen on the desktop as the same job.
+    // untouched OK on Floor B's counted line ($55 a box: a price per nail of
+    // more places than the box shows); the desktop does the same with its
+    // own Materials manager AND its own line form, only the typed figure set
+    // on it (`typed`): the price per nail each stores is its own program's
+    // answer, never this app's handed over. Both saves reopen on the desktop
+    // as the same job.
     const [pe, se] = loadT(await openProject(new Blob([bytes0])));
     const formOf = (ex, changes) => ({
       name: String(ex.name || '').trim(), purpose: String(ex.purpose || '').trim(),
@@ -1424,11 +1427,11 @@ try {
     const manage = (item, plan) => {
       const lines = (item.associated_items || []).map(l => ({ ...l }));
       const desk = [];
-      for (const [pick, change] of plan) {
+      for (const [pick, change, typed] of plan) {
         const i = lines.findIndex(pick);
         if (i < 0) { ok('a line to edit is there', false, String(pick)); continue; }
         const form = formOf(lines[i], change(lines[i]));
-        desk.push({ do: 'edit', key: FLL.lineKey(lines[i]), mark: null, form });
+        desk.push({ do: 'edit', key: FLL.lineKey(lines[i]), mark: null, typed: typed(lines[i]) });
         lines[i] = mergeEdit(lines[i], form);
       }
       pe.setMaterials(item._uid, materialsResult(item, lines,
@@ -1436,16 +1439,19 @@ try {
       edits.push({ op: 'materials', item: item.name, lines: desk });
     };
     const is16d = l => FLL.countedBoxOf(l) > 0 && /^16d gun nail/.test(String(l.name));
-    manage(webItem(pe, 'Floor O'), [[is16d, l => ({ unit_cost: priceOut(l, '50', l.unit) })]]);
+    manage(webItem(pe, 'Floor O'), [[is16d, l => ({ unit_cost: priceOut(l, '50', l.unit) }),
+      () => ({ box_price: 50 })]]);
     manage(webItem(pe, 'Floor G'), [[l => l.framing_gen && /^girder$/i.test(String(l.purpose || '')),
-      l => ({ qty: Number(l.qty) + 2 })]]);
-    manage(webItem(pe, 'Floor B'), [[l => FLL.countedBoxOf(l) > 0, () => ({})]]);
+      l => ({ qty: Number(l.qty) + 2 }), l => ({ qty: Number(l.qty) + 2 })]]);
+    manage(webItem(pe, 'Floor B'), [[l => FLL.countedBoxOf(l) > 0, () => ({}), () => ({})]]);
     const o16 = (webItem(pe, 'Floor O').associated_items || []).find(is16d);
     ok('this app: $50 typed in the box price is stored per nail, the box price / the box size',
       o16 && o16.unit_cost === 50 / o16.box_of && FLL.countedBoxPrice(o16) === 50, JSON.stringify(o16));
     const bB = (webItem(pe, 'Floor B').associated_items || []).find(l => FLL.countedBoxOf(l) > 0);
     const bB0 = (deskItem(c0, 'Floor B').associated_items || []).find(l => FLL.countedBoxOf(l) > 0);
-    ok('...an untouched OK keeps the stored price exactly', bB && bB0 && bB.unit_cost === bB0.unit_cost,
+    ok('...an untouched OK keeps the stored price exactly (a price per nail of more places than the box shows)',
+      bB && bB0 && bB.unit_cost === bB0.unit_cost && bB0.unit_cost === 55 / bB0.box_of
+      && Number(bB0.unit_cost.toFixed(2)) !== bB0.unit_cost,
       JSON.stringify([bB && bB.unit_cost, bB0 && bB0.unit_cost]));
     const b2 = await saveOf(pe, se);
     const b2b = await saveOf(pe, se);

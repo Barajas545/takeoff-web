@@ -852,8 +852,14 @@ def check_floor():
 
 def edit_floor(path, edits_path, out):
     """The web's edits, done by the DESKTOP's own doors on the same file:
-    the Materials manager (its real dialog, the line form answering what
-    the web's form closed with), then Delete on the canvas."""
+    the Materials manager (its real dialog), then Delete on the canvas.
+
+    A line edit carries either `form` -- the line form stands in, answering
+    what the web's form closed with -- or `typed` -- the desktop's REAL line
+    form (AssociatedItemDialog), filled from the line as it opens, with only
+    what he typed set on it ({box_price} in the cost box, {qty}) and its own
+    get_result() read, so the price it stores is the desktop's own
+    _unit_cost_out, not an answer this app worked out."""
     with open(edits_path, "r", encoding="utf-8") as fh:
         edits = json.load(fh)
     ANSWER["default"] = V.QMessageBox.No
@@ -871,7 +877,17 @@ def edit_floor(path, edits_path, out):
 
         def get_result(self):
             return dict(FORM["r"])
-    V.AssociatedItemDialog = _Form
+
+    _Real = V.AssociatedItemDialog
+
+    class _Typed(_Real):
+        def exec_(self):
+            t = FORM["typed"]
+            if "box_price" in t:
+                self._cost_spin.setValue(float(t["box_price"]))
+            if "qty" in t:
+                self._qty.setValue(float(t["qty"]))
+            return V.QDialog.Accepted
 
     def master(name):
         return next(x for pg in gl._measurements for x in gl._measurements[pg]
@@ -884,7 +900,12 @@ def edit_floor(path, edits_path, out):
                 idx = next(i for i, ai in enumerate(d._items) if F.line_key(ai) == e["key"]
                            or (e.get("mark") is not None and ai.get(F.APPLIED_KEY) == e["mark"]))
                 if e["do"] == "edit":
-                    FORM["r"] = e["form"]
+                    if "typed" in e:
+                        V.AssociatedItemDialog = _Typed
+                        FORM["typed"] = e["typed"]
+                    else:
+                        V.AssociatedItemDialog = _Form
+                        FORM["r"] = e["form"]
                     d._edit_item(idx)
                 else:
                     d._delete_item(idx)
@@ -1000,7 +1021,9 @@ def make_r10(out):
                  (the hatch is bought with the room it fits in)
 
     Every one counts its nails and screws (a new framed item); Floor O's
-    16d line is given a box price on the desktop's own Edit form path."""
+    16d line is given a box price on the desktop's own Edit form path, and
+    Floor B's counted line one whose price per nail has more places than
+    the form shows ($55 a box), so an untouched OK has a price to keep."""
     import framing as F
     _framing_window_calculates()
     W2, H2 = 900, 700
@@ -1077,6 +1100,9 @@ def make_r10(out):
     # (the price of one box / the box size)
     nail = next(ai for ai in fo.get("associated_items") or [] if F.is_counted_line(ai))
     nail["unit_cost"] = 45.0 / float(nail["box_of"])
+    fb = next(x for x in gl._measurements[1] if x.get("name") == "Floor B")
+    nb = next(ai for ai in fb.get("associated_items") or [] if F.is_counted_line(ai))
+    nb["unit_cost"] = 55.0 / float(nb["box_of"])
     gl._current_page = 0
     settle()
     save(out)

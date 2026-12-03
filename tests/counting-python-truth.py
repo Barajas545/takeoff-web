@@ -103,7 +103,8 @@ WIN_METHODS = [
     "takeoff_lists", "takeoff_list_label", "has_takeoff_lists",
     "_takeoff_naming_now", "_other_takeoffs_here", "_hidden_takeoffs_words",
     # desktop round 9: _resync_group_totals notes a framed list before and
-    # after re-adding it (None with _framing absent, as here)
+    # after re-adding it (the real one: a list for any framed item, applied
+    # ones aside -- it does NOT give None with _framing absent)
     "_framing_list_sig",
 ]
 # The stand-in window's DATA and the side effects that move no number.
@@ -143,9 +144,14 @@ WIN_STUBS = {
     # worked out again and changed, for the open to say (a record, no number)
     "_resync_relisted",
     # desktop 3.09: ...and, per such item, the lines that moved, for the
-    # open's sentence (_list_moves of two list signatures). Both are only
-    # reached when _framing_list_sig gives a list, and it gives None with
-    # _framing absent, as here: a record, no number.
+    # open's sentence (_list_moves of two list signatures): a record, no
+    # number. _list_moves is reached only when a framed item's list differs
+    # after _sync_group, and here it never can: _sync_group's last step,
+    # recompute_framing, is the canvas's no-op stand-in (GL_STUBS), so no
+    # line of a framed item moves -- whatever framed items a job holds (a
+    # library job can hold some). If that ever changes, the stand-in below
+    # stops the run instead of failing quietly inside the desktop's own
+    # `except Exception: pass`.
     "_resync_relisted_moves", "_list_moves",
 }
 
@@ -1038,9 +1044,20 @@ class Win(NS["WinBase"]):
     def _note_money_line(self, text):
         pass
 
+    def _list_moves(self, before, after):
+        # never reached (see WIN_STUBS): a BaseException, which the
+        # desktop's `except Exception: pass` around it cannot swallow
+        raise NotStoodIn("_resync_group_totals found a framed item's list "
+                         "changed by _sync_group, so _list_moves -- stood in "
+                         "for, not lifted -- would answer: lift it")
+
     def __getattr__(self, name):
         raise AttributeError("PDFCacheViewer stand-in has no %r -- declare "
                              "it or lift it" % name)
+
+
+class NotStoodIn(BaseException):
+    """A stand-in reached that the harness says cannot be."""
 
 
 # ── one scenario, every answer ────────────────────────────────────────────
