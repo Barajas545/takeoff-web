@@ -118,42 +118,83 @@ def self_reads(node):
             and x.value.id == "self"}
 
 
-MODULE_FUNCS = ["_counted_box_of", "_job_boxes", "_count_words"]
-RC = ["_unit_totals", "_fmt_qty", "_rollup_html", "_matlist_html", "_matlist_band", "_esc"]
+# Module-level names the lifted members reach are lifted too, found by a
+# walk (functions AND assignments: _CAT_BOX_SIZE_RES, PIN_TYPES...), so a
+# helper the desktop adds is carried by the next run instead of failing it.
+for _n in TREE.body:
+    if isinstance(_n, ast.Assign):
+        for _t in _n.targets:
+            if isinstance(_t, ast.Name):
+                TOP.setdefault(_t.id, _n)
+MODULE_SEED = ["_counted_box_of", "_job_boxes", "_count_words",
+               # desktop 3.09: a counted line is priced by the BOX
+               "_counted_box_price", "_box_price_words", "_job_box_money",
+               "_job_box_said", "_catalog_box_size"]
+RC = ["_unit_totals", "_fmt_qty", "_rollup_html", "_matlist_html", "_matlist_band", "_esc",
+      # 3.09: the Rate cell, the counted lines a total holds, and the
+      # Estimate / Material Takeoff engine that charges the whole boxes
+      "_rate_text", "_counted_in", "_grouped_html"]
 RC_STUBS = {"_cb_costs", "_cb_mats", "_metadata", "_takeoff_name", "_matlist_header",
             "C_MUTED", "C_LABOR", "C_MATL", "C_DARK", "C_ROW", "ML_BLACK", "ML_FLOOR",
-            "ML_ROOM", "ML_RULE", "ML_QTY"}
+            "ML_ROOM", "ML_RULE", "ML_QTY",
+            # the report's own ticks and boxes, answered by a scenario
+            "_floor_combo", "_trade_combo", "_groupby_combo", "_cb_notes", "_cb_sheets",
+            "_cb_subs", "_cb_totals", "C_ACCENT"}
+# the CSV / workbook rows (3.09: a counted line's price per nail to 6
+# places, and the words saying so)
+TRD = ["_collect_items"]
+TRD_STUBS = {"_iter_measurements", "_sheet_disp"}
 MGR = ["_edit_item", "_delete_item", "accept", "_suppressed"]
 MGR_STUBS = {"_m", "_items", "_mtype", "_suppressed_keys", "_push_local_undo", "_rebuild"}
 GL = ["_pin_floor_room_edits"]
 GL_STUBS = set()
+# the line's form: what its price box keeps on OK (3.09: a counted line's box
+# takes the price of one box, and an untouched OK keeps the stored price)
+AID = ["_by_box", "_unit_cost_out"]
+AID_STUBS = {"_box_of", "_unit", "_cost_spin", "_cost_shown", "_uc_in"}
+CLASSES = (("ReportCenterDialog", RC, RC_STUBS),
+           ("AssociatedItemDialog", AID, AID_STUBS),
+           ("TakeoffReportDialog", TRD, TRD_STUBS),
+           ("AssociatedItemsManagerDialog", MGR, MGR_STUBS),
+           ("GLPageWidget", GL, GL_STUBS))
+GIVEN |= {"re", "json"}
+SELF_CLASSES = {"ReportCenterDialog", "TakeoffReportDialog", "self"}
 
 problems = []
-nodes = [TOP[n] if n in TOP else None for n in MODULE_FUNCS]
-for name, n in zip(MODULE_FUNCS, nodes):
-    if n is None:
-        raise SystemExit(f"the desktop source has moved: {name} is gone")
-lifted_names = set(MODULE_FUNCS) | {"ReportCenterDialog"}
-for n in nodes:
-    for nm in loads(n):
-        if not (nm in lifted_names or nm in GIVEN or hasattr(builtins, nm)):
-            problems.append(f"{n.name} reads {nm!r}, which is neither lifted nor given")
-for cls, names, stubs in (("ReportCenterDialog", RC, RC_STUBS),
-                          ("AssociatedItemsManagerDialog", MGR, MGR_STUBS),
-                          ("GLPageWidget", GL, GL_STUBS)):
+want = list(MODULE_SEED)
+for cls, names, stubs in CLASSES:
     for nm in names:
         n = method(cls, nm)
-        for x in loads(n):
-            if not (x in lifted_names or x in GIVEN or hasattr(builtins, x)
-                    or x in ("ReportCenterDialog", "self")):
-                problems.append(f"{cls}.{nm} reads {x!r}, which is neither lifted nor given")
+        want += sorted(loads(n))
         for a in self_reads(n):
             if a not in names and a not in stubs:
                 problems.append(f"{cls}.{nm} reads self.{a}, which is neither lifted nor a declared stub")
+MODULE_FUNCS, _seen, _queue = [], set(), list(want)
+while _queue:
+    nm = _queue.pop(0)
+    if nm in _seen:
+        continue
+    _seen.add(nm)
+    if nm in GIVEN or nm in SELF_CLASSES or hasattr(builtins, nm):
+        continue
+    node = TOP.get(nm)
+    if node is None:
+        problems.append(f"a lifted body reads {nm!r}, which is neither lifted nor given")
+        continue
+    if isinstance(node, ast.ClassDef):
+        problems.append(f"a lifted body reaches class {nm}, which is not lifted")
+        continue
+    MODULE_FUNCS.append(nm)
+    _queue += sorted(loads(node))
+for name in MODULE_SEED:
+    if name not in MODULE_FUNCS:
+        problems.append(f"the desktop source has moved: {name} is gone")
 if problems:
     print(json.dumps({"error": "The lifted set is not a closure -- the desktop source has moved:\n  "
                       + "\n  ".join(sorted(set(problems)))}))
     sys.exit(0)
+# in source order, so an assignment that reads another runs after it
+nodes = sorted({id(TOP[n]): TOP[n] for n in MODULE_FUNCS}.values(), key=lambda n: n.lineno)
 
 
 class _QDialog:
@@ -178,7 +219,8 @@ class _AssociatedItemDialog:
         return dict(FORM["result"])
 
 
-NS = {"math": math, "_framing": F, "QDialog": _QDialog,
+import re  # noqa: E402
+NS = {"math": math, "re": re, "json": json, "_framing": F, "QDialog": _QDialog,
       "AssociatedItemDialog": _AssociatedItemDialog, "__name__": "lifted"}
 for n in nodes:
     exec(compile(text_of(n), "<lifted>", "exec"), NS)
@@ -519,14 +561,39 @@ class _Tick:
         return self.v
 
 
-def report_of(rows, costs):
+class _Combo:
+    """A filter box: its data (None = all) and its text."""
+    def __init__(self, data=None, text=""):
+        self.d, self.t = data, text
+
+    def currentData(self):
+        return self.d
+
+    def currentText(self):
+        return self.t
+
+    def currentIndex(self):
+        return 0
+
+
+def dialog_of(costs, floor=None):
     d = RCD.__new__(RCD)
     d._cb_costs, d._cb_mats = _Tick(costs), _Tick(True)
+    d._cb_notes, d._cb_sheets, d._cb_subs, d._cb_totals = (_Tick(False), _Tick(False),
+                                                           _Tick(True), _Tick(False))
+    d._groupby_combo = _Combo()
+    d._floor_combo = _Combo(floor, floor or "All Floors")
+    d._trade_combo = _Combo(None, "All Trades")
     d._metadata, d._takeoff_name = {"project_name": "Job"}, ""
     d._matlist_header = lambda: ""
     for c in ("C_MUTED", "C_LABOR", "C_MATL", "C_DARK", "C_ROW", "ML_BLACK", "ML_FLOOR",
-              "ML_ROOM", "ML_RULE", "ML_QTY"):
+              "ML_ROOM", "ML_RULE", "ML_QTY", "C_ACCENT"):
         setattr(d, c, "#000000")
+    return d
+
+
+def report_of(rows, costs):
+    d = dialog_of(costs)
     return {"rollup": d._rollup_html(copy.deepcopy(rows)), "matlist": d._matlist_html(copy.deepcopy(rows))}
 
 
@@ -537,8 +604,18 @@ def mat(ai, fl="", cat=""):
             "sub": ai.get("sub_category") or "", "ctype": ai.get("cost_type", "material"),
             "name": (ai.get("name") or "").strip() or "(material)", "qty": q,
             "unit": ai.get("unit", "each"), "rate": r, "cost": q * r,
-            "purpose": (ai.get("purpose") or "").strip(), "notes": "",
-            "box_of": NS["_counted_box_of"](ai)}
+            "purpose": (ai.get("purpose") or "").strip(), "notes": "", "sheet": "X1.0",
+            "box_of": NS["_counted_box_of"](ai), "box_price": NS["_counted_box_price"](ai)}
+
+
+def price_nails(item, box_price):
+    for ai in item["associated_items"]:
+        if F.is_counted_line(ai):
+            if box_price is None:
+                ai.pop("unit_cost", None)
+            else:
+                ai["unit_cost"] = box_price / float(ai["box_of"])
+    return item
 
 
 JOBS = []
@@ -551,13 +628,168 @@ for ai in f1["associated_items"] + f2["associated_items"]:
 JOBS.append([("Floor 1", "Level 1", f1), ("Floor 2", "Level 2", f2), ("Old floor", "Level 1", old)])
 JOBS.append([("Old floor", "Level 1", old)])
 JOBS.append([("Floor 1", "Level 1", f1)])
+# desktop 3.09: box prices -- two floors at two prices (charged at their
+# average by count), a floor with none (its nails take the others' price),
+# an older item buying its own boxes; one floor alone (the rest of the last
+# box); a LABOR item carrying counted nails beside a material one (the
+# boxes charged in MATERIAL, said in both)
+p45 = price_nails(framed_floor(), 45.0)
+p50 = price_nails(framed_floor(), 50.0)
+p0 = price_nails(framed_floor(), None)
+JOBS.append([("Floor 1", "Level 1", p45), ("Floor 2", "Level 2", p50),
+             ("Floor 3", "Level 1", p0), ("Old floor", "Level 1", old)])
+JOBS.append([("Floor 1", "Level 1", p45)])
+JOBS.append([("Labor floor", "Level 1", p45, "labor"), ("Floor 2", "Level 2", p50)])
+JOBS.append([("Labor floor", "Level 1", p45, "labor")])
+
+
+def rows_of(job, floor=None):
+    out = []
+    for ent in job:
+        nm, fl, it = ent[:3]
+        ct = ent[3] if len(ent) > 3 else "material"
+        if floor is not None and fl != floor:
+            continue
+        # a trade per floor (see tests/framing-lines.mjs)
+        out.append({"floor": fl, "cat": "Framing " + fl, "sub": "", "ctype": ct, "name": nm,
+                    "qty": 768.0, "unit": "sq ft", "rate": 0.0, "cost": 0.0, "purpose": "",
+                    "notes": "", "sheet": "X1.0",
+                    "mats": [mat(ai, fl, "Framing " + fl) for ai in it["associated_items"]]})
+    return out
+
+
+def mto_rows(rows, want_ct):
+    out = []
+    for r in rows:
+        if r["ctype"] == want_ct:
+            rr = dict(r)
+            rr["mats"] = []
+            out.append(rr)
+        for a in r["mats"]:
+            if a["ctype"] == want_ct:
+                out.append({**a, "mats": [], "standalone_mat": True})
+    return out
+
+
+TRDD = build_class("TakeoffReportDialog", TRD)
+
+
+def csv_of(job):
+    d = TRDD.__new__(TRDD)
+    items = []
+    for k, ent in enumerate(job):
+        nm, fl, it = ent[:3]
+        m = copy.deepcopy(it)
+        m.update({"type": "area", "name": nm, "label": nm, "floor_level": fl,
+                  "category": "Framing " + fl, "cost_type": ent[3] if len(ent) > 3 else "material",
+                  "value": 768})
+        items.append(m)
+    d._iter_measurements = lambda: [(0, items)]
+    d._sheet_disp = lambda pg, m: "X1.0"
+    return d._collect_items()
+
+
 report_truth = []
 for job in JOBS:
-    rows = [{"floor": fl, "cat": "Framing", "sub": "", "ctype": "material", "name": nm,
-             "qty": 768.0, "unit": "SF", "rate": 0.0, "cost": 0.0, "purpose": "", "notes": "",
-             "mats": [mat(ai, fl, "Framing") for ai in it["associated_items"]]}
-            for nm, fl, it in job]
-    report_truth.append({c: report_of(rows, c) for c in ("yes", "")})
+    rows = rows_of(job)
+    t = {}
+    for c in ("yes", ""):
+        t[c] = report_of(rows, c)
+        d = dialog_of(c)
+        t[c]["estimate"] = d._grouped_html(copy.deepcopy(rows), "Estimate Summary")
+        t[c]["mto"] = d._grouped_html(mto_rows(copy.deepcopy(rows), "material"),
+                                      "Material Takeoff", want=("material",))
+        t[c]["labor"] = d._grouped_html(mto_rows(copy.deepcopy(rows), "labor"),
+                                        "Labor Estimate", want=("labor",))
+        fd = dialog_of(c, "Level 1")
+        t[c]["matlistL1"] = fd._matlist_html(rows_of(job, "Level 1"))
+    t["csv"] = csv_of(job)
+    report_truth.append(t)
+
+# ══════════════════════════════════════════════════════════════════════
+# 3c. the price of one box: the desktop's own helpers
+# ══════════════════════════════════════════════════════════════════════
+UCS = [0, 0.018, 0.02, "0.02", None, -1, 45 / 2500, "abc", 1e-7, 2.675 / 3000, True]
+box_price_cases = []
+for m in [x for x in lines if F.is_counted_line(x)][:8] + [
+        {"unit": "EA", "box_of": 2500}, {"unit": "BOX", "box_of": 2500}, {"unit": "ea", "box_of": "50"},
+        {"unit": "EA", "box_of": 0}, {"unit": "EA"}]:
+    for uc in UCS:
+        ai = dict(m, unit_cost=uc)
+        box_price_cases.append({"ai": ai, "bp": NS["_counted_box_price"](ai)})
+WORDS = [[45, 2500], [0, 50], [1234.567, 5000], [45.005, 1], [2.675, 2500.5], [None, 100],
+         [0.125, 1125], [1e6, 7200]]
+words_truth = [NS["_box_price_words"](a, b) for a, b in WORDS]
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data",
+                       "materials_catalog.json"), encoding="utf-8") as fh:
+    CAT = json.load(fh)["items"]
+CAT_EDGE = [{"name": "16d gun nail 2500ct", "code": "X"}, {"name": "Screws box/250"},
+            {"name": "Screws box / 1,000"}, {"name": "Nails (1,000)"}, {"name": "Clip 50-pack"},
+            {"name": "Nails box of 5,000"}, {"name": "plain"}, {"name": None, "code": "GN8D"},
+            {"name": "0ct"}, {"code": " GN16D "}, {"name": "CT 12"}, 5, None, {"name": "12CT"}]
+cat_truth = [NS["_catalog_box_size"](r) for r in CAT + CAT_EDGE]
+MONEY_CASES = [
+    [("16d gun nail", 2500, 1841, 45.0, 1841 * 0.018), ("16d gun nail", 2500, 900, 50.0, 18.0),
+     ("16d gun nail", 2500, 300, 0, 0), ("8d ring", 5000, 120, 60.0, 1.44)],
+    [("16d gun nail", 2500, 855, 45.0, 15.39)],
+    [(" 16D  gun nail", 2500, 2500, 45.0, 45.0), ("16d gun nail", 2500.0, 1, 45.004, 0.018)],
+    [("x", 0, 5, 10, 1), ("y", 100, 0, 10, 0), ("z", 50, 49, 0, 0)],
+    [("a", 100, 150, 9.99, 14.985), ("a", 100, 50, 12.5, 6.25), ("a", 100, 25, 7.0, 1.75)],
+    [],
+]
+money_truth = [NS["_job_box_money"](c) for c in MONEY_CASES]
+said_truth = []
+for c in MONEY_CASES:
+    for kw in ({}, {"away": 3.5, "away_name": "LABOR"}, {"away": 0.001, "away_name": "MATERIAL"},
+               {"older": {"16d gun nail": 2, "a": 1}}, {"older": {"8d ring": 1.5}}):
+        said_truth.append({"case": MONEY_CASES.index(c), "kw": kw,
+                           "said": NS["_job_box_said"](NS["_job_box_money"](c), **kw)})
+# the shelf itself
+shelf_truth = dict(F.BOX)
+
+# the line's form: shown, typed, OK (AssociatedItemDialog._unit_cost_out)
+AIDD = build_class("AssociatedItemDialog", AID)
+
+
+class _Spin:
+    """QDoubleSpinBox(decimals 2, 0..999999): it holds what it is given to
+    the cent."""
+    def __init__(self, v):
+        self.v = min(max(round(float(v), 2), 0.0), 999999.0)
+
+    def value(self):
+        return self.v
+
+
+class _Text:
+    def __init__(self, t):
+        self.t = t
+
+    def currentText(self):
+        return self.t
+
+
+form_cases = []
+COUNTED = next(m for m in lines if F.is_counted_line(m))
+for uc in [45 / 2500, 55 / 3000, 0.0, None, 1 / 3, 2.675 / 2500, 0.01]:
+    ex = dict(COUNTED, unit_cost=uc)
+    per = NS["_counted_box_of"](ex)
+    shown = _Spin(NS["_counted_box_price"](ex)).value()
+    for typed in [None, "45", "45.555", "0", "-3", "10000000", "50.10", "0.004"]:
+        form_cases.append({"ex": ex, "typed": typed, "unit": "EA"})
+for typed in ["2.5", "0", "12.75"]:
+    form_cases.append({"ex": {"name": "Strap", "unit": "EA", "unit_cost": 1.25}, "typed": typed, "unit": "EA"})
+    form_cases.append({"ex": {"name": "Strap", "unit": "each"}, "typed": typed, "unit": "each"})
+for c in form_cases:
+    ex = c["ex"]
+    d = AIDD.__new__(AIDD)
+    d._box_of = NS["_counted_box_of"](ex)
+    d._uc_in = float(ex.get("unit_cost", 0.0) or 0.0)
+    d._cost_shown = _Spin(NS["_counted_box_price"](ex) if d._box_of else d._uc_in).value()
+    d._cost_spin = _Spin(d._cost_shown if c["typed"] is None else c["typed"])
+    d._unit = _Text(c["unit"])
+    c["shown"] = d._cost_shown
+    c["out"] = d._unit_cost_out()
 
 print(json.dumps({
     "jobs": JOBS, "reportTruth": report_truth,
@@ -571,4 +803,8 @@ print(json.dumps({
     "scen": SCEN, "scenTruth": scen_truth,
     "pins": PINS, "pinTruth": pin_truth,
     "jrole": jrole,
+    "boxPriceCases": box_price_cases, "words": WORDS, "wordsTruth": words_truth,
+    "catEdge": CAT_EDGE, "catTruth": cat_truth, "moneyCases": MONEY_CASES,
+    "moneyTruth": money_truth, "saidTruth": said_truth, "shelf": shelf_truth,
+    "formCases": form_cases,
 }, default=str))

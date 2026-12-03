@@ -13,7 +13,9 @@
 
 import { notesWithPurpose } from '../core/measure.js';
 import { pyMoney, pyQty } from '../core/pyformat.js';
-import { poolBoxes, countWords } from '../core/framing-lines.js';
+import {
+  poolBoxes, countWords, boxPriceWords, jobBoxMoney, jobBoxSaid, boxProductKey,
+} from '../core/framing-lines.js';
 
 const CT_ORDER = { labor: 0, material: 1 };
 
@@ -46,6 +48,7 @@ export const PRINT_CSS = `
  .rpt tr.mat td { color:#555; }
  .rpt tr.mat td:first-child { padding-left:26px; }
  .rpt .note { color:#666; font-size:11px; }
+ .rpt tr.boxsaid td { text-align:right; font-size:10.5px; font-style:italic; color:#6a7480; }
  .rpt .dim { color:#8a8a8a; font-size:10.5px; }
  .rpt .warn { color:#a33; font-weight:600; }
  @media print { .rpt tr { page-break-inside: avoid; } .rpt thead { display: table-header-group; } }
@@ -83,6 +86,21 @@ export function fmtQty(q) {
 }
 
 /**
+ * The counted nail and screw lines a total over `entries` holds (desktop
+ * ReportCenterDialog._counted_in): a counted line standing on its own row,
+ * and -- when the report lists each item's materials under it (`mats`) --
+ * the counted lines inside the items.
+ */
+export function countedIn(entries, mats = false) {
+  const out = [];
+  for (const e of entries) {
+    if (e.boxOf) { out.push(e); continue; }
+    if (mats && !e.standaloneMat) for (const a of e.materials || []) if (a.boxOf) out.push(a);
+  }
+  return out;
+}
+
+/**
  * "1,240 LF   ·   86 EA" — one entry per unit, biggest first.
  *
  * This is the ONLY way a group of mixed items is totalled. Summing square feet
@@ -90,26 +108,43 @@ export function fmtQty(q) {
  *
  * Nails and screws COUNTED on their items (`boxOf`, desktop round 4) are
  * never added into the EA (desktop ReportCenterDialog._unit_totals): a
- * subtotal says how many were counted, and a job's total (`boxed`) buys them
- * as the job's boxes -- the same boxes the Quantity Summary prints.
+ * subtotal says how many were counted, and a section's total (`boxed`) buys
+ * them as the job's boxes -- the same boxes the Quantity Summary prints.
+ * `mats`: the report lists each item's materials under it (the Estimate
+ * Summary), so the counted lines inside the items count too. `boxLines`: on
+ * a section's total, the counted lines whose boxes are charged in THAT
+ * section; lines here charged in another (`awayTo`) are said, not boxed
+ * twice. `boxGroups` (the web's GRAND TOTAL): the sections' sets of boxes,
+ * each pooled on its own, as each section total pooled it.
  */
-export function unitTotals(entries, boxed = false) {
+export function unitTotals(entries, boxed = false, mats = false, boxLines = null, awayTo = '',
+  boxGroups = null) {
   const tot = {};
-  const counted = [];
+  const here = countedIn(entries, mats);
+  const asCounted = a => [a.name, a.boxOf, Number(a.qty) || 0];
+  let counted = here.map(asCounted);
+  let away = [];
+  if (boxed && boxLines) {
+    away = here.filter(a => !boxLines.includes(a));
+    counted = boxLines.map(asCounted);
+  }
   for (const e of entries) {
-    if (e.boxOf) {
-      counted.push([e.name, e.boxOf, Number(e.qty) || 0]);
-      continue;
-    }
+    if (e.boxOf) continue;
     const u = e.unit || '';
     if (!u) continue;
     tot[u] = (tot[u] || 0) + (Number(e.qty) || 0);
   }
   let tail = '';
   if (counted.length && boxed) {
-    for (const r of poolBoxes(counted)) tot.BOX = (tot.BOX || 0) + r.boxes;
+    for (const grp of boxGroups ? boxGroups.map(g => g.map(asCounted)) : [counted]) {
+      for (const r of poolBoxes(grp)) tot.BOX = (tot.BOX || 0) + r.boxes;
+    }
   } else if (counted.length) {
     tail = `${countWords(counted.reduce((n, c) => n + c[2], 0))} nails & screws counted`;
+  }
+  if (away.length) {
+    tail = `${countWords(away.reduce((n, a) => n + (Number(a.qty) || 0), 0))} nails & `
+      + `screws counted, boxed in the ${awayTo} total`;
   }
   let s = Object.entries(tot)
     .sort((a, b) => b[1] - a[1])
@@ -120,19 +155,44 @@ export function unitTotals(entries, boxed = false) {
 }
 
 /**
+ * The Rate cell (desktop _rate_text): '$12.50', or on a counted nail or
+ * screw line the price of ONE BOX, '$45.00 per box of 2,500' -- its Total
+ * is its count's share of a box.
+ */
+export function rateText(e) {
+  if (e.boxOf && e.boxPrice) return boxPriceWords(e.boxPrice, e.boxOf);
+  return money(Number(e.rate) || 0);
+}
+
+/** desktop _job_box_money of counted report entries. */
+export function boxesMoney(lines) {
+  return lines.length
+    ? jobBoxMoney(lines.map(a => [a.name, a.boxOf, Number(a.qty) || 0, a.boxPrice || 0, a.cost || 0]))
+    : [];
+}
+
+/**
  * The total string for a set of entries: the per-unit list, and the money if
  * costs are on. Associated-material cost counts only when materials are shown,
- * because that is the number the reader can see being added up.
+ * because that is the number the reader can see being added up. `box` (a
+ * section's total, desktop 3.09): { lines, money, awayTo, groups } -- the
+ * counted lines whose boxes are charged here, and their whole boxes' money,
+ * charged IN PLACE of the items' shares of them; a subtotal keeps the shares.
  */
-export function totalString(entries, { costs, materials }, boxed = false) {
-  let s = unitTotals(entries, boxed);
+export function totalString(entries, { costs, materials }, boxed = false, box = null) {
+  let s = unitTotals(entries, boxed, !!materials, box ? box.lines : null, box ? box.awayTo : '',
+    box ? box.groups || null : null);
   if (costs) {
     let mv = 0;
     for (const e of entries) {
       mv += e.cost || 0;
       if (materials) for (const m of e.materials || []) mv += m.cost || 0;
     }
-    if (mv > 0) s += `${s ? '   ·   ' : ''}${money(mv)}`;
+    if (boxed && box) {
+      for (const a of countedIn(entries, !!materials)) mv -= a.cost || 0;
+      mv += box.money;
+    }
+    if (mv > 0.004) s += `${s ? '   ·   ' : ''}${money(mv)}`;
   }
   return s || '—';
 }
@@ -197,6 +257,34 @@ export function groupedHtml(items, options) {
   let ct = null, k1 = null, k2 = null;
   let sectAcc = [], acc1 = [], acc2 = [];
   const opts = { costs: options.costs, materials: options.materials };
+  const incMats = !!options.materials;
+
+  // The counted nail and screw lines on this report share ONE set of boxes,
+  // charged once (desktop _grouped_html, 3.09): in the section of the line's
+  // own cost type (a nail is MATERIAL), or where it sits when the report has
+  // no such section -- pooled per section, a labor item's nails were boxed
+  // in the LABOR total AND the MATERIAL total.
+  const sections = ['labor', 'material'].filter(c => sorted.some(r => r.costType === c));
+  const boxHome = { labor: [], material: [] };
+  // ...and the box lines of items that buy their own whole boxes (framed
+  // before the count), by product, to say beside the counted boxes
+  const olderBoxes = {};
+  for (const r of sorted) {
+    for (const a of countedIn([r], incMats)) {
+      const own = a.costType || 'material';
+      boxHome[sections.includes(own) ? own : r.costType].push(a);
+    }
+    for (const e of (r.standaloneMat || !incMats) ? [r] : [r, ...(r.materials || [])]) {
+      if (String(e.unit || '').trim().toUpperCase() === 'BOX' && !e.boxOf) {
+        const k = boxProductKey(e.name);
+        olderBoxes[k] = (olderBoxes[k] || 0) + (Number(e.qty) || 0);
+      }
+    }
+  }
+  const SECT = { labor: 'LABOR', material: 'MATERIAL' };
+  const otherOf = c => (c === 'labor' ? 'material' : 'labor');
+  const boxOf = c => ({ lines: boxHome[c], money: boxesMoney(boxHome[c]).reduce((n, r) => n + r.money, 0),
+    awayTo: SECT[otherOf(c)] });
 
   const flush2 = () => {
     if (options.subtotals && acc2.length && k2) {
@@ -211,15 +299,35 @@ export function groupedHtml(items, options) {
     }
     acc1 = [];
   };
+  // desktop _grouped_html's sentence under a section's total
+  const boxSentence = (ctv, sect) => {
+    const home = boxHome[ctv];
+    const sits = countedIn(sect, incMats);
+    const away = home.filter(a => !sits.includes(a)).reduce((n, a) => n + (a.cost || 0), 0);
+    const other = otherOf(ctv);
+    let said = jobBoxSaid(boxesMoney(home), away, SECT[other], olderBoxes);
+    const gone = sits.filter(a => !home.includes(a)).reduce((n, a) => n + (a.cost || 0), 0);
+    if (gone > 0.004) {
+      said = `${said ? `${said} ` : ''}The ${money(gone)} that the counted nails and screws of these `
+        + `items carry is charged in the ${SECT[other]} total, with `
+        + 'the boxes, so this total is that much less than its items add up to.';
+    }
+    return said;
+  };
   const flushSection = () => {
     flush1();
     if (sectAcc.length && ct) {
       // The section total is always printed, subtotals switch or not: it is
       // the number the reader came for.
-      out.push(`<tr class="sect ${costClass(ct)}"><td colspan="${nCols}">` +
-        `${ct === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: &nbsp;` +
-        // a job's total: counted nails and screws as the job's boxes
-        `${esc(totalString(sectAcc, opts, true))}</td></tr>`);
+      const ctv = costClass(ct);
+      out.push(`<tr class="sect ${ctv}"><td colspan="${nCols}">` +
+        `${ctv === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: &nbsp;` +
+        // a section's total: counted nails and screws as the report's
+        // boxes, charged whole at the box price in place of the shares
+        `${esc(totalString(sectAcc, opts, true, boxOf(ctv)))}</td></tr>`);
+      const said = options.costs ? boxSentence(ctv, sectAcc) : '';
+      // why the total is more than the items' subtotals add up to
+      if (said) out.push(`<tr class="boxsaid"><td colspan="${nCols}">${esc(said)}</td></tr>`);
     }
     sectAcc = [];
   };
@@ -258,8 +366,15 @@ export function groupedHtml(items, options) {
 
   // The grand total is the whole selection, per unit, and the money -- and,
   // a job's total too, counted nails and screws as the job's boxes.
+  // Each section's boxes, charged once: the sections' sets added up.
+  const grandBox = {
+    lines: [...boxHome.labor, ...boxHome.material],
+    groups: [boxHome.labor, boxHome.material].filter(g => g.length),
+    money: boxOf('labor').money + boxOf('material').money,
+    awayTo: '',
+  };
   out.push(`<tr class="grand"><td colspan="${nCols}">GRAND TOTAL: &nbsp;` +
-    `${esc(totalString(sorted, opts, true))}</td></tr>`);
+    `${esc(totalString(sorted, opts, true, grandBox))}</td></tr>`);
   out.push('</tbody></table></div>');
   return out.join('');
 }
@@ -278,7 +393,8 @@ function itemRow(e, options, cols, numCol, isMaterial = false) {
   cells.push(esc(e.unit || ''));
   if (options.sheets) cells.push(esc(e.sheet || ''));
   if (options.costs) {
-    cells.push(e.rate ? money(e.rate) : '');
+    // a counted nail or screw line: the price of ONE BOX (desktop _rate_text)
+    cells.push(e.rate ? esc(rateText(e)) : '');
     cells.push(e.cost ? money(e.cost) : '');
   }
   if (options.notes) cells.push(`<span class="note">${esc(e.notes || '')}</span>`);
@@ -306,9 +422,15 @@ export function rollupHtml(items, options) {
     const b = buckets.get(key) || {
       costType: r.costType, name: r.name, unit, qty: 0, cost: 0, n: 0,
     };
-    if (r.boxOf) (b.counted || (b.counted = [])).push([r.name, r.boxOf, Number(r.qty) || 0]);
-    else b.qty += Number(r.qty) || 0;
-    b.cost += r.cost || 0;
+    // a counted line's own money is its share of a box: the bucket charges
+    // the job's WHOLE boxes at the box price instead (desktop 3.09)
+    if (r.boxOf) {
+      (b.counted || (b.counted = [])).push([r.name, r.boxOf, Number(r.qty) || 0,
+        r.boxPrice || 0, r.cost || 0]);
+    } else {
+      b.qty += Number(r.qty) || 0;
+      b.cost += r.cost || 0;
+    }
     b.n += 1;
     buckets.set(key, b);
   }
@@ -316,10 +438,20 @@ export function rollupHtml(items, options) {
   for (const b of list) {
     if (!b.counted) continue;
     const listed = b.qty;
-    const pooled = poolBoxes(b.counted);
+    const pooled = jobBoxMoney(b.counted);
     b.qty = listed + pooled.reduce((n, p) => n + p.boxes, 0);
-    let said = pooled.map(p => `${countWords(p.count)} counted, boxes of ${countWords(p.per_box)}`)
-      .join('; ');
+    // the job's WHOLE boxes at the box price, beside what older items' own
+    // box lines cost (desktop _rollup_html)
+    b.cost += pooled.reduce((n, p) => n + p.money, 0);
+    let said = pooled.map(p => {
+      let w = `${countWords(p.count)} counted, boxes of ${countWords(p.per_box)}`;
+      if (p.money > 0) {
+        w += ` at ${money(p.price)} a box`
+          + (p.prices.length > 1 ? ' (the average of their box prices)' : '')
+          + `; the items' own lines carry ${money(p.share)} of it`;
+      }
+      return w;
+    }).join('; ');
     if (listed) said = `${fmtQty(listed)} BOX bought by older items + ${said}`;
     b.said = said;
     delete b.counted;
@@ -382,7 +514,7 @@ export function scheduleHtml(items, kind) {
  * job of several takeoffs): the takeoff it lists, after the project's name in
  * its title -- the desktop's band "Project - Deck"; null with Main alone.
  */
-export function matListHtml(md, items, options, takeoffName = null) {
+export function matListHtml(md, items, options, takeoffName = null, filtered = []) {
   // The caller has already promoted every material to a row of its own, so
   // these ARE the lines — flattening again here would drop the parents that
   // carry no materials.
@@ -435,7 +567,12 @@ export function matListHtml(md, items, options, takeoffName = null) {
   if (counted.length) {
     const pooled = poolBoxes(counted.map(l => [l.name, l.boxOf, Number(l.qty) || 0]));
     out.push('<table style="margin-bottom:16px"><thead>' +
-      '<tr><th colspan="5" style="background:#005580">Nails and screws - whole job</th></tr>' +
+      // A list filtered to one floor (or trade) boxes only the nails on
+      // it: headed "whole job", one floor's nails read as the job's nail
+      // order at the yard (desktop _matlist_html, 3.09)
+      `<tr><th colspan="5" style="background:#005580">${esc(filtered.length
+        ? `Nails and screws - ${filtered.join(', ')} only, not the whole job`
+        : 'Nails and screws - whole job')}</th></tr>` +
       '<tr><th>Item</th><th>Purpose</th><th class="n">Qty</th><th>Unit</th><th>Notes</th></tr>' +
       '</thead><tbody>');
     for (const p of pooled) {

@@ -155,6 +155,9 @@ export const STYLES = {
   // A rate the export rounded to 4 places (the desktop's round(rate, 4)),
   // shown to its own digits as money: $0.125, $1.2346, $2.00.
   money4: { numFmt: '"$"#,##0.00##' },
+  // ...and a counted nail line's price per nail, to its 6 places (desktop
+  // 3.09: $55 a box of 3,000 is $0.018333 a nail)
+  money6: { numFmt: '"$"#,##0.00####' },
 };
 
 const STYLE_ORDER = Object.keys(STYLES);

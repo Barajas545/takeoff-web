@@ -30,7 +30,7 @@ import { CountingModel, valueLine } from '../core/counting.js';
 import * as H from './report-html.js';
 import { pyG, pyIntStr, pyRound, pyStrFloat } from '../core/pyformat.js';
 import { itemCost, finiteOrZero } from '../core/measure.js';
-import { countedBoxOf } from '../core/framing-lines.js';
+import { countedBoxOf, countedBoxPrice, boxPriceWords } from '../core/framing-lines.js';
 import {
   WEB_TAKEOFF, inTakeoffList, hasOtherTakeoffs, takeoffListLabel, otherTakeoffs, otherTakeoffsWords,
 } from '../core/takeoff-lists.js';
@@ -311,9 +311,20 @@ export function collectRows(project, pageLabel, filters = {}) {
       // Associated materials are emitted for EVERY measurement, outside the
       // type dispatch — a material hung off a text note still has to be bought.
       for (const ai of m.associated_items || []) {
+        let desc = notesWithPurpose(ai);
+        const bp = countedBoxPrice(ai);
+        if (bp) {
+          // a counted nail or screw line (desktop 3.09 _collect_items):
+          // ItemUnitCost is per nail (the box price / the box size), so
+          // ItemCount x ItemUnitCost = ItemTotalCost, this item's share of a
+          // box; said in words, since no column is added
+          desc = `${desc ? `${desc}; ` : ''}priced ${boxPriceWords(bp, countedBoxOf(ai))}: `
+            + 'the unit cost is per piece and the total is this '
+            + "item's share of a box (the job buys whole boxes)";
+        }
         const row = {
           ItemName: ai.name || '',
-          ItemDescription: notesWithPurpose(ai),
+          ItemDescription: desc,
           ItemFloorLevel: floor,
           ItemLocation: sheet,
           ItemCategory: ai.category || cat || '',
@@ -324,6 +335,9 @@ export function collectRows(project, pageLabel, filters = {}) {
           ItemCount: round4(assemblyTotal(ai, parentVal)),
           ParentItemName: name,
           _rate: finiteOrZero(ai.unit_cost),
+          // a price per nail needs more than 4 places ($55 a box of 3,000 is
+          // $0.018333 a nail)
+          _ratePlaces: bp ? 6 : 4,
         };
         PY_FLOATS.set(row, new Set(materialCountIsFloat(ai, Number.isFinite(Number(m.value)) ? m.value : 0)
           ? ['ItemCount'] : []));
@@ -338,8 +352,11 @@ export function collectRows(project, pageLabel, filters = {}) {
   for (const r of rows) {
     const qty = r.ItemArea || r.ItemDistance || r.ItemCount || 0;
     const rate = r._rate || 0;
+    const places = r._ratePlaces || 4;
     delete r._rate;
-    r.ItemUnitCost = rate ? round4(rate) : null;
+    delete r._ratePlaces;
+    r.ItemUnitCost = rate ? pyRound(Number.isFinite(rate) ? rate : 0, places) : null;
+    if (places === 6) PLACES6.add(r);
     // desktop: round(qty * rate, 2) -- Python's round, a cent tie to even
     r.ItemTotalCost = (rate && qty) ? pyRound(qty * rate, 2) : null;
   }
@@ -384,6 +401,9 @@ function takeoffQtyCell(it) {
 // always are (round(rate, 4), round(qty * rate, 2)), and buildCsv asks
 // PY_FLOATS for the rest.
 const PY_FLOATS = new WeakMap();
+// The rows whose ItemUnitCost is a price per nail, to 6 places (the
+// workbook shows its own digits).
+const PLACES6 = new WeakSet();
 
 /**
  * A JSON number as the desktop reads it: an int when it is whole -- which
@@ -506,6 +526,9 @@ export function collectItems(project, pageLabel, filters = {}) {
           // a COUNT of nails or screws (desktop round 4): the job's totals
           // buy it as boxes; its own row and every export keep the count
           boxOf: countedBoxOf(line),
+          // ...and its price is the price of ONE BOX (desktop 3.09); `rate`
+          // stays per nail, so qty x rate is the item's share of a box
+          boxPrice: countedBoxPrice(line),
         });
       }
       out.push(entry);
@@ -659,7 +682,7 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
       const v = r[k];
       if (v === null || v === undefined) return '';
       if (k === 'ItemTotalCost') return cell(v, 'money');
-      if (k === 'ItemUnitCost') return cell(v, 'money4');
+      if (k === 'ItemUnitCost') return cell(v, PLACES6.has(r) ? 'money6' : 'money4');
       if (typeof v === 'number') return cell(v, 'general');
       return v;
     }));
@@ -959,7 +982,12 @@ function buildReportBody(project, pageLabel, key, filters, options) {
   const all = collectItems(project, pageLabel, { ...filters, costType: 'all' });
 
   if (key === 'matlist') {
-    return H.matListHtml(md, flattenFor(all, 'material'), options, takeoffName);
+    // the filters' own words, as the desktop's combos read them: a list of
+    // one floor or trade boxes only ITS nails (desktop 3.09)
+    const filtered = [];
+    if (filters && filters.floor != null) filtered.push(filters.floor || '(No Floor Level)');
+    if (filters && filters.category != null) filtered.push(filters.category || '(Uncategorized)');
+    return H.matListHtml(md, flattenFor(all, 'material'), options, takeoffName, filtered);
   }
 
   const head = H.docHeader(md, title, SUBTITLES[key], takeoffName);

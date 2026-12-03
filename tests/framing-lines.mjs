@@ -32,8 +32,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { DESKTOP_SRC, haveDesktopSource, skip } from './config.mjs';
 import * as FL from '../js/core/framing-lines.js';
-import { unitTotals } from '../js/ui/report-html.js';
-import { mergeEdit, noteRemoved, materialsResult, engineWords, framingNotes } from '../js/ui/assemblies.js';
+import { unitTotals, rateText } from '../js/ui/report-html.js';
+import {
+  mergeEdit, noteRemoved, materialsResult, engineWords, framingNotes, priceShown, priceOut,
+} from '../js/ui/assemblies.js';
+import { readFileSync } from 'node:fs';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -50,6 +53,7 @@ function ok(label, cond, detail = '') {
   shown.add(label);
   console.log(`    FAIL ${label}${detail ? `\n         ${String(detail).slice(0, 600)}` : ''}`);
 }
+const countedBoxOf0 = ai => FL.countedBoxOf(ai);
 const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map(kk => [kk, x[kk]])) : x));
 
@@ -128,6 +132,41 @@ T.totSets.forEach((s, i) => {
 ok('an old job\'s totals read as before: no "counted", no BOX added',
   unitTotals([{ unit: 'EA', qty: 3 }, { unit: 'LF', qty: 10 }], true) === '10 LF   ·   3 EA');
 
+console.log('-- 3c. the price of one box (desktop 3.09): the desktop\'s own helpers --');
+for (const c of T.boxPriceCases) {
+  ok('_counted_box_price == countedBoxPrice', FL.countedBoxPrice(c.ai) === c.bp,
+    `${canon(c.ai)}: web ${FL.countedBoxPrice(c.ai)}, desktop ${c.bp}`);
+}
+T.words.forEach(([a, b], i) => ok('_box_price_words == boxPriceWords', FL.boxPriceWords(a, b) === T.wordsTruth[i],
+  `${a}, ${b}: ${FL.boxPriceWords(a, b)} vs ${T.wordsTruth[i]}`));
+{
+  const cat = JSON.parse(readFileSync(new URL('../data/materials_catalog.json', import.meta.url), 'utf-8')).items;
+  [...cat, ...T.catEdge].forEach((r, i) => ok('_catalog_box_size == catalogBoxSize (every catalog row + edges)',
+    FL.catalogBoxSize(r) === T.catTruth[i], `${canon(r)}: ${FL.catalogBoxSize(r)} vs ${T.catTruth[i]}`));
+  ok('the shelf of box sizes == framing.BOX', canon(FL.SHELF_BOX) === canon(T.shelf),
+    `${canon(FL.SHELF_BOX)} vs ${canon(T.shelf)}`);
+}
+T.moneyCases.forEach((c, i) => ok('_job_box_money == jobBoxMoney (pooled by name and box size; mixed '
+  + 'prices averaged by count; unpriced lines at the others\' price)',
+canon(FL.jobBoxMoney(c)) === canon(T.moneyTruth[i]), `${canon(FL.jobBoxMoney(c))}\n         vs ${canon(T.moneyTruth[i])}`));
+for (const t of T.saidTruth) {
+  const kw = t.kw;
+  const got = FL.jobBoxSaid(FL.jobBoxMoney(T.moneyCases[t.case]), kw.away ?? 0, kw.away_name ?? '', kw.older ?? null);
+  ok('_job_box_said == jobBoxSaid', got === t.said, `${got}\n         vs ${t.said}`);
+}
+
+for (const c of T.formCases) {
+  // the box as it opens, then what OK keeps (untouched: the box as shown)
+  const shown = priceShown(c.ex);
+  if (countedBoxOf0(c.ex)) {
+    ok("a counted line's price box shows the price of one box, as the desktop's", Number(shown) === c.shown,
+      `${canon(c.ex)}: ${shown} vs ${c.shown}`);
+  }
+  const out = priceOut(c.ex, c.typed === null ? shown : c.typed, c.unit);
+  ok("...and OK keeps what the desktop's _unit_cost_out keeps (box / box size; untouched: the stored price exactly)",
+    out === c.out, `${canon(c)}: web ${out}`);
+}
+
 console.log('-- 3b. the Quantity Summary and the Material List of a job with counted nails --');
 const strip = s => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
   .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
@@ -167,9 +206,9 @@ function webBand(html) {
 const R = await import('../js/ui/reports.js');
 const { Project } = await import('../js/core/project.js');
 T.jobs.forEach((job, i) => {
-  const items = job.map(([name, floor, it], k) => ({
-    ...structuredClone(it), type: 'area', name, label: name, floor_level: floor, category: 'Framing',
-    cost_type: 'material', value: 768, ppf: 10, visible: true, sort_order: k + 1,
+  const items = job.map(([name, floor, it, ct], k) => ({
+    ...structuredClone(it), type: 'area', name, label: name, floor_level: floor, category: `Framing ${floor}`,
+    cost_type: ct || 'material', value: 768, ppf: 10, visible: true, sort_order: k + 1,
     points: [[0, 0], [320, 0], [320, 240], [0, 240]],
   }));
   const p = new Project();
@@ -183,13 +222,70 @@ T.jobs.forEach((job, i) => {
     const dr = deskRollup(t.rollup);
     ok(`job ${i}${costs ? ' (costs)' : ''}: the Quantity Summary's material lines == the desktop's `
       + '(counted nails as the job\'s boxes, beside an old item\'s, the count said)',
-    canon(wr) === canon(dr), `${canon(wr.filter(r => r[2] === 'BOX'))}\n         vs ${canon(dr.filter(r => r[2] === 'BOX'))}`);
+    canon(wr) === canon(dr), `${canon(wr.filter(r => !dr.some(x => canon(x) === canon(r))))}\n         vs ${canon(dr.filter(r => !wr.some(x => canon(x) === canon(r))))}`);
     const wb = webBand(R.buildReportHtml(p, () => 'X1.0', 'matlist', {}, opts));
     const db = deskBand(t.matlist);
     ok(`job ${i}: the Material List's last band "Nails and screws - whole job" == the desktop's`,
       canon(wb.band) === canon(db.band), `${canon(wb.band)}\n         vs ${canon(db.band)}`);
     ok(`job ${i}: ...and the rooms above it list the same number of lines (counted ones not among them)`,
       wb.rows === db.rows, `${wb.rows} vs ${db.rows}`);
+    // desktop 3.09: the Estimate / Material Takeoff / Labor Estimate's
+    // section totals charge the WHOLE boxes at the box price, the subtotals
+    // keep the items' shares, the Rate cell says the box price, and one
+    // sentence under the total says why
+    for (const key of ['estimate', 'mto', 'labor']) {
+      const w = R.buildReportHtml(p, () => 'X1.0', key, {}, opts);
+      const d = t[key];
+      const wt = [...w.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/td>/g)].map(m => [m[1], strip(m[2])]);
+      const dt = [...d.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => [m[1], strip(m[2])]);
+      ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: each section's TOTAL == the desktop's _grouped_html`
+        + ' (whole boxes at the box price)', canon(wt) === canon(dt), `${canon(wt)}\n         vs ${canon(dt)}`);
+      const ws = [...w.matchAll(/<tr class="boxsaid"><td colspan="\d+">(.*?)<\/td>/g)].map(m => strip(m[1]));
+      const ds = [...d.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)].map(m => strip(m[1]));
+      ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: the sentence under each total == the desktop's`,
+        canon(ws) === canon(ds), `${canon(ws)}\n         vs ${canon(ds)}`);
+      const sub = (html, re) => [...html.matchAll(re)].map(m => strip(m[1])).sort();
+      const wsub = sub(w, /<i>Subtotal [^<]*?: &nbsp;(.*?)<\/i>/g)
+        .concat(sub(w, /<tr class="sub1"><td colspan="\d+">Total [^<]*?: &nbsp;(.*?)<\/td>/g)).sort();
+      const dsub = sub(d, /<i>Subtotal [^<]*?: &nbsp;(.*?)<\/i>/g)
+        .concat(sub(d, /<b><font color="[^"]*">Total [^<]*?: &nbsp;(.*?)<\/font>/g)).sort();
+      // (not the Labor Estimate: its labor lines keep one trade on every
+      // floor, and the desktop's trade subtotal then runs on across floors)
+      if (key !== 'labor') ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: the subtotals == the desktop's (the items' shares, the count said)`,
+        canon(wsub) === canon(dsub), `${canon(wsub)}\n         vs ${canon(dsub)}`);
+      // the web's own GRAND TOTAL (the desktop prints none): the sections'
+      // boxes and money added up, each box charged once
+      const gt = strip((w.match(/GRAND TOTAL: &nbsp;(.*?)<\/td>/) || ['', ''])[1]);
+      const part = (txt, re) => { const m = txt.match(re); return m ? Number(m[1].replace(/,/g, '')) : 0; };
+      const sumOf = re => wt.reduce((n, x) => n + part(x[1], re), 0);
+      ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: the GRAND TOTAL's boxes and money == its sections' added up`,
+        Math.abs(part(gt, /([\d,]+) BOX/) - sumOf(/([\d,]+) BOX/)) < 1e-9
+        && Math.abs(part(gt, /\$([\d,.]+)/) - sumOf(/\$([\d,.]+)/)) < 0.0051, `${gt} vs ${canon(wt)}`);
+      const rates = html => (html.match(/\$[\d,.]+ per box of [\d,.]+/g) || []).sort();
+      ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: a counted line's Rate cell is the price of one box, as the desktop's`,
+        canon(rates(w)) === canon(rates(d)), `${canon(rates(w))}\n         vs ${canon(rates(d))}`);
+    }
+    // a list of one floor boxes only that floor's nails, and says so
+    const wl = R.buildReportHtml(p, () => 'X1.0', 'matlist', { floor: 'Level 1' }, opts);
+    const dl = t.matlistL1;
+    const head = html => (html.match(/Nails and screws - [^<]*/) || [null])[0];
+    ok(`job ${i}: the Material List of one floor names its nail band as the desktop's (not the whole job)`,
+      head(wl) === head(dl), `${head(wl)} vs ${head(dl)}`);
+    const wlb = webBand(wl.replace(/Nails and screws - [^<]*/, 'Nails and screws - whole job'));
+    const dlb = deskBand(dl.replace(/Nails and screws - [^<]*/, 'Nails and screws - whole job'));
+    ok(`job ${i}: ...and its boxes are that floor's`, canon(wlb.band) === canon(dlb.band),
+      `${canon(wlb.band)}\n         vs ${canon(dlb.band)}`);
+  }
+  {
+    // the CSV / All Items rows: a counted line's price per nail to 6 places,
+    // its total its share, and the words (desktop _collect_items)
+    const wrows = R.collectRows(p, () => 'X1.0', {});
+    const pick = r => [r.ItemName, r.ItemType, r.ItemDescription, r.ItemCount, r.ItemUnitCost, r.ItemTotalCost];
+    const wm = wrows.map(pick);
+    const dm = T.reportTruth[i].csv.map(pick);
+    ok(`job ${i}: the CSV rows (name, type, description, count, unit cost, total) == the desktop's _collect_items`,
+      canon(wm) === canon(dm), `${canon(wm.filter((r, k) => canon(r) !== canon(dm[k])).slice(0, 3))}`
+      + `\n         vs ${canon(dm.filter((r, k) => canon(r) !== canon(wm[k])).slice(0, 3))}`);
   }
   const est = R.buildReportHtml(p, () => 'X1.0', 'mto', {}, { groupBy: 'ft', notes: false, sheets: false,
     materials: true, subtotals: true, costs: false, totalsOnly: false });
@@ -277,10 +373,11 @@ console.log('-- 6. the wiring, by text --');
 const desk = await readFile(DESKTOP_SRC, 'utf-8');
 const rep = await readFile(new URL('../js/ui/report-html.js', import.meta.url), 'utf-8');
 const reps = await readFile(new URL('../js/ui/reports.js', import.meta.url), 'utf-8');
-ok('the desktop boxes the report section total, and only it', /tot_str\(sect, boxed=True\)/.test(desk));
+ok('the desktop boxes the report section total, and only it', /tot_str\(sect, boxed=True, ctv=ctv\)/.test(desk)
+  && (desk.match(/tot_str\([^)]*boxed=True/g) || []).length === 1);
 ok('the web boxes MATERIAL TOTAL and GRAND TOTAL, never a subtotal',
-  (rep.match(/totalString\([^)]*, true\)/g) || []).length === 2
-  && /totalString\(sectAcc, opts, true\)/.test(rep) && /totalString\(sorted, opts, true\)/.test(rep)
+  (rep.match(/totalString\([^)]*, true[,)]/g) || []).length === 2
+  && /totalString\(sectAcc, opts, true, boxOf\(ctv\)\)/.test(rep) && /totalString\(sorted, opts, true, grandBox\)/.test(rep)
   && /totalString\(acc2, opts\)/.test(rep) && /totalString\(acc1, opts\)/.test(rep));
 ok('every material row carries its box (collectItems)', /boxOf: countedBoxOf\(line\)/.test(reps));
 ok('the CSV and the workbook never box: no boxOf in their writers',
