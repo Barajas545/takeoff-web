@@ -66,6 +66,7 @@ const PORTABLE = [
   'box-price-browser',  // by real taps: a counted nail line shows and takes the price of one box; an untouched OK keeps it; the job charges whole boxes (skips without Chrome)
   'hanger-parts-browser', // by real taps: one hanger line for two purposes listed, removed and typed over as the desktop does; saved exactly (skips without Chrome)
   'framing-lines',      // a framed item's lines: keys, roles, extras, applied, room pins, nail boxes == the desktop's framing.py + viewer (skips without its source)
+  'nail-pool',          // the job's nail boxes == the desktop 3.10's pool_boxes and words over its own 9,000 random jobs; never up against 3.09 (skips without its source)
   'report-center',      // every report's money, filtered or not, == the desktop's REAL Report Center; the workbook's GRAND TOTAL == the Estimate's (skips without its source)
 ];
 
