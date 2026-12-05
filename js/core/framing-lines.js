@@ -380,7 +380,7 @@ function pyFloatOr(v) {
 }
 
 /** float(x or 0.0), or undefined where float() would raise. */
-const pyFloat0 = v => pyFloatOr(pyTruthy(v) ? v : 0);
+export const pyFloat0 = v => pyFloatOr(pyTruthy(v) ? v : 0);
 
 /** " ".join(str(s or "").split()).lower() */
 const lowName = s => pySplit(orBlank(s)).join(' ').toLowerCase();
@@ -394,6 +394,13 @@ export function nailIdentity(ai) {
   if (code && code.toLowerCase() !== 'none') return `code:${code.toUpperCase()}`;
   return `name:${pySplit(parts[0]).join(' ').toLowerCase()}`;
 }
+
+/** framing.QTY_FROM_COUNT_KEY: on a box line whose typed boxes came back
+ *  from the count he typed over its counted line when he unticked 'Count
+ *  nails and screws' (desktop 3.10): {"count", "boxes"[, "per_unit",
+ *  "value"]}. The iPad never makes it; it keeps it as saved, and drops it
+ *  when he types over the line (assemblies.mergeEdit). */
+export const QTY_FROM_COUNT_KEY = 'box_qty_from_count';
 
 /** framing.box_price_cents: 4500 for $45.00, or null (no price, or not a
  *  whole number of cents). */

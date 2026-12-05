@@ -498,8 +498,38 @@ hatch = lambda ai: ai.get("framing_gen") and str(ai.get("purpose", "")).startswi
 scen("the tails left out alone, the hatch's line removed", parts_floor(excluded=[TAILS]),
      [["delete", "hatch"]])
 
+
+
+def from_count_floor(per_unit=False):
+    """desktop 3.10: he typed a count over the counted nail line (6,000, or
+    30 a square foot) and unticked 'Count nails and screws': the box line
+    comes back with that count in whole boxes, typed, and remembers it
+    (box_qty_from_count)."""
+    item = framed_floor()
+    i = find(item, nails)
+    ai = item["associated_items"][i]
+    if per_unit:
+        ai.update({"qty_override": 30.0, "qty": 30.0, "qty_mode": "per_unit"})
+    else:
+        ai.update({"qty_override": 6000.0, "qty": 6000.0})
+    item["framing"]["params"].pop(F.NAIL_COUNT_KEY, None)
+    F.refresh_materials(item, F.compute("floor", item["framing"]["params"], dict(GEOMS["area"])))
+    assert any(F.box_qty_from_count_rec(x) is not None for x in item["associated_items"]), "no record made"
+    return item
+
+
+boxq = lambda ai: F.box_qty_from_count_rec(ai) is not None
+fc = from_count_floor()
+fcp = from_count_floor(per_unit=True)
+scen("his count's boxes: a box quantity typed drops the record", fc, [["edit", "boxq", {"qty": 5.0}]])
+scen("his count's boxes: Per chosen drops the record", fc, [["edit", "boxq", {"qty_mode": "per_unit"}]])
+scen("his count's boxes: a price typed keeps the record", fc, [["edit", "boxq", {"unit_cost": 40.0}]])
+scen("his count's boxes: a name typed keeps the record", fcp, [["edit", "boxq", {"name": "16D YARD SKU 4471"}]])
+scen("his count's boxes: OK untouched keeps the record", fcp, [["edit", "boxq", {}]])
+scen("his count's boxes: the same quantity typed again keeps the record", fc, [["edit", "boxq", {"qty": 3.0}]])
+
 PRED = {"joist": joist, "nails": nails, "rim": rim, "mine": mine, "frozen": frozen,
-        "both": both, "tails": tails, "hatch": hatch}
+        "both": both, "tails": tails, "hatch": hatch, "boxq": boxq}
 scen_truth = []
 for sc in SCEN:
     m = copy.deepcopy(sc["item"])
@@ -521,7 +551,8 @@ for sc in SCEN:
     scen_truth.append({"ops": resolved,
                        "after": {k: m.get(k) for k in ("associated_items", "framing_suppressed")},
                        "adds": sorted(F.line_adds_of(m)), "hasAdds": "framing_line_adds" in m,
-                       "changes": list(F.applied_changes(m)) if F.is_applied(m) else None})
+                       "changes": list(F.applied_changes(m)) if F.is_applied(m) else None,
+                       "fromCount": [F.box_qty_from_count_rec(ai) for ai in m.get("associated_items") or []]})
 
 # ══════════════════════════════════════════════════════════════════════
 # 4. a floor drawn as several rooms: the main shape's pieces pinned

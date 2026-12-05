@@ -369,6 +369,25 @@ T.scen.forEach((sc, i) => {
   ok(`${sc.name}: the extras left == the desktop's`, canon([...FL.lineAddRoles(item)].sort()) === canon(t.adds));
   ok(`${sc.name}: framing_line_adds kept or taken off as there`, ('framing_line_adds' in item) === t.hasAdds);
 });
+{
+  // desktop 3.10: his count's boxes keep their record until he types over the line
+  const want = {
+    'a box quantity typed drops the record': false, 'Per chosen drops the record': false,
+    'a price typed keeps the record': true, 'a name typed keeps the record': true,
+    'OK untouched keeps the record': true, 'the same quantity typed again keeps the record': true,
+  };
+  let seen = 0;
+  T.scen.forEach((sc, i) => {
+    const m = /^his count's boxes: (.*)$/.exec(sc.name);
+    if (!m) return;
+    seen += 1;
+    const had = T.scenTruth[i].fromCount.some(r => r !== null);
+    ok(`${sc.name}: the desktop ${want[m[1]] ? 'keeps' : 'drops'} it (the scenario tests what it says)`, had === want[m[1]]);
+    ok(`${sc.name}: the web ${want[m[1]] ? 'keeps' : 'drops'} it`,
+      webItems[i].associated_items.some(ai => 'box_qty_from_count' in ai) === want[m[1]]);
+  });
+  ok('every count-record scenario was run', seen === Object.keys(want).length, `${seen}`);
+}
 const judged = await python([DESKTOP_SRC, '--judge'], JSON.stringify(webItems));
 judged.forEach((j, i) => {
   const t = T.scenTruth[i];
