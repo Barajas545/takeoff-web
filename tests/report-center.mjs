@@ -1,4 +1,4 @@
-// The Report Center's money on one job == the desktop 3.09's REAL
+// The Report Center's money on one job == the desktop 3.10's REAL
 // ReportCenterDialog, run offscreen (tests/report-center-python-truth.py sets
 // its own combos and ticks and asks _build_html; nothing lifted or copied).
 //
@@ -22,6 +22,15 @@
 //      boxes row's Notes == the Estimate's sentence word for word. GRAND
 //      TOTAL again on the job with a counted line costed LABOR, whose boxes
 //      the desktop buys apart from the MATERIAL section's.
+//
+// And a second job for desktop 3.10, whose boxes are shared across NAMES
+// only for one nail at one box price, decided once over the whole job: the
+// 16d under his yard's name at the same price (one set of boxes) and priced
+// two ways on the job (alone everywhere, said so on one floor), an 8d named
+// twice at one price but one line Labor (apart), screws at a box price that
+// is not a whole number of cents (apart, said so), and an older item's own
+// box line of the 16d under the yard's name -- every report x floor x trade
+// again, and the workbook's GRAND TOTAL.
 //
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5: SKIPS without the
 // source.
@@ -80,6 +89,30 @@ const JOB = { 0: [
   ]),
 ] };
 
+// desktop 3.10: one nail under several names (the engine's key names the nail)
+const K16 = '16d gun nail 3-1/2x.131 2500ct|GN16D|EA|nails';
+const K8 = '8d gun nail 2-3/8x.113 5000ct|GN8D|EA|nails';
+const KSDS = 'SDS screw 1/4x2-1/2|SDS25212|EA|screws';
+const NAIL_310_JOB = { 0: [
+  item('Floor A', 'Level 1', 'Framing', [
+    nails('16d Common nails', 1841, 2500, 45.0, 'material', { framing_key: K16 }),
+    nails('16D YARD SKU 4471', 700, 2500, 45.0, 'material', { framing_key: K16 }),
+    nails('8d nails', 600, 5000, 49.99, 'material', { framing_key: K8 }),
+    nails('8D YARD', 615, 5000, 49.99, 'labor', { framing_key: K8 }),
+    nails('SDS A', 130, 100, 14.9625, 'material', { framing_key: KSDS, category: 'Hardware' }),
+  ]),
+  item('Floor B', 'Level 2', 'Framing', [
+    nails('16d Common nails', 400, 2500, 45.0, 'material', { framing_key: K16 }),
+    nails('Gun nail 16d', 1200, 2500, 45.0, 'material', { framing_key: K16 }),
+    nails('16D YARD SKU 4471', 900, 2500, 60.0, 'material', { framing_key: K16, floor_level: 'Level 2' }),
+    nails('SDS B', 50, 100, 14.9625, 'material', { framing_key: KSDS, category: 'Hardware' }),
+  ]),
+  item('Old floor', 'Level 1', 'Framing', [
+    line('16D YARD SKU 4471', 1, 'BOX', 40.0, 'material', { framing_key: '16d gun nail 3-1/2x.131 2500ct|GN16D|BOX|nails' }),
+    line('Plywood', 24, 'EA', 30.0),
+  ]),
+] };
+
 const CASES = [];
 for (const key of ['estimate', 'mto', 'labor', 'rollup', 'matlist']) {
   for (const [floor, trade] of [[null, null], ['Level 1', null], ['Level 2', null],
@@ -116,6 +149,7 @@ async function deskRun(job, cases) {
 }
 const desk = await deskRun(JOB, CASES);
 const deskLaborNails = await deskRun(LABOR_NAILS_JOB, [CASES[0]]);
+const desk310 = await deskRun(NAIL_310_JOB, CASES);
 
 const R = await import('../js/ui/reports.js');
 const { Project } = await import('../js/core/project.js');
@@ -131,7 +165,7 @@ const strip = s => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&a
   .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
   .replace(/\s+/g, ' ').trim();
 const dollars = s => (s.match(/\$[\d,]+\.\d\d(?!\d)/g) || []);
-const webHtml = (c, materials = c.materials) => R.buildReportHtml(P, label, c.key,
+const webHtml = (c, materials = c.materials, pj = P) => R.buildReportHtml(pj, label, c.key,
   { floor: c.floor, category: c.trade },
   { groupBy: c.groupBy ? 'tf' : 'ft', notes: false, sheets: false, materials,
     subtotals: c.subtotals, costs: c.costs, totalsOnly: false });
@@ -151,14 +185,14 @@ function webBand(html) {
 }
 const head = html => ((html.match(/Nails and screws - [^<]*/) || [''])[0]).trim();
 
-console.log('-- 1-3. every report x floor x trade x Materials x grouping == the desktop\'s --');
+function compareJob(deskOut, pj, jobTag) {
 let compared = 0;
 for (const c of CASES) {
-  const d = desk.html[c.id];
+  const d = deskOut.html[c.id];
   if (d === null) continue;
   compared += 1;
-  const w = webHtml(c);
-  const tag = `${c.key} floor=${c.floor} trade=${c.trade} materials=${c.materials} group=${c.groupBy}`;
+  const w = webHtml(c, c.materials, pj);
+  const tag = `${jobTag}${c.key} floor=${c.floor} trade=${c.trade} materials=${c.materials} group=${c.groupBy}`;
   if (c.key === 'matlist') {
     ok(`${tag}: the nail band's heading`, head(w) === head(d), `${head(w)} vs ${head(d)}`);
     ok(`${tag}: the nail band's boxes`, J(webBand(w)) === J(deskBand(d)), `${J(webBand(w))}\n         vs ${J(deskBand(d))}`);
@@ -181,8 +215,27 @@ for (const c of CASES) {
     ok(`${tag}: the sentence under each total, word for word`, J(ws) === J(ds), `${J(ws)}\n         vs ${J(ds)}`);
   }
 }
+return compared;
+}
+
+console.log('-- 1-3. every report x floor x trade x Materials x grouping == the desktop\'s --');
+const compared = compareJob(desk, P, '');
 ok('every case the desktop can make was compared (the Hardware trade among them)',
   compared === CASES.length, `${compared} of ${CASES.length}`);
+console.log('-- 1-3 (3.10). one nail under several names: the same, every report and filter --');
+const P310 = project(NAIL_310_JOB);
+const compared310 = compareJob(desk310, P310, '3.10 job: ');
+ok('3.10 job: the cases its floors and trades allow were compared', compared310 >= CASES.length - 20,
+  `${compared310} of ${CASES.length}`);
+{
+  // the comparisons can see the 3.10 rules only if the reports say them
+  const said = Object.values(desk310.html).filter(Boolean).join(' ');
+  for (const re of [/one nail under \d names at one box price, boxed together/, /priced differently|more than one box price/,
+    /is labor and|is material and/, /not a whole number of cents/, /more than one box price on the job/,
+    /BOX bought by older items/]) {
+    ok(`3.10 job: the desktop's reports say ${re} (and the web's equal them)`, re.test(strip(said)));
+  }
+}
 
 // the Quantity Summary does not depend on the Materials tick (the desktop's
 // _rollup_html walks every item's lines whatever it says)
@@ -296,6 +349,9 @@ ok('Materials: a counted line\'s Unit Cost to its places, its box price in its N
   msCounted.length === 4 && msCounted.every(r => r[7].fmt === '"$"#,##0.00####'
     && /per box of 2,500/.test((r[9] || {}).v || '')), J(msCounted.map(r => [r[7], r[9]])));
 
+// desktop 3.10: the workbook's GRAND TOTAL on the job of one nail under several names
+await grandChecks(NAIL_310_JOB, desk310.html.c0, '3.10 job: ');
+
 // A counted line costed LABOR: its boxes are the LABOR section's, bought apart
 // from the MATERIAL section's (pooled, the two would share a last box).
 await grandChecks(LABOR_NAILS_JOB, deskLaborNails.html.c0, 'a counted line costed labor: ');
@@ -304,5 +360,5 @@ const deskLaborBoxes = [...deskLaborNails.html.c0.matchAll(/(LABOR|MATERIAL) TOT
 ok('...the desktop boxes that job in both sections (the case the test is for)',
   J(deskLaborBoxes) === J(['LABOR 1', 'MATERIAL 5']), J(deskLaborBoxes));
 
-console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop 3.09 Report Center's`);
+console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop 3.10 Report Center's`);
 process.exit(fails ? 1 : 0);
