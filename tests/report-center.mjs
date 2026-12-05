@@ -271,6 +271,14 @@ function rollupTotals(html, desk = false) {
     : [...html.matchAll(/<tr class="sect (?:labor|material)"><td[^>]*>([^<]*)<\/td>/g)].map(m => strip(m[1]));
 }
 
+// The Quantity Summary's rows' names, in print order (the desktop sorts
+// them by name.lower() as Python does: '#8 screw', 'Zinc strap', 'écrou').
+function rollupNames(html, desk = false) {
+  return desk
+    ? [...html.matchAll(/<tr(?: bgcolor="[^"]*")?><td>([^<]*)(?:<font[^>]*>[^<]*<\/font>)?<\/td><td align="right">/g)].map(m => strip(m[1]))
+    : [...html.matchAll(/<tr><td>([^<]*)(?:<span class="dim">[^<]*<\/span>)?<\/td><td class="n">/g)].map(m => strip(m[1]));
+}
+
 // The Estimate / Material Takeoff / Labor Estimate's groups, in print order:
 // each floor (or trade) heading, each trade (or floor) heading, each
 // Subtotal and Total row with its words, each section's TOTAL. The web
@@ -279,29 +287,34 @@ function rollupTotals(html, desk = false) {
 // words since its first build, not in the decision); those two prefixes are
 // taken off the web's. A blank floor or trade is printed as the desktop
 // prints it, word for word: "(No Floor Level)", "Total (No Floor Level): ...",
-// "Subtotal (Uncategorized): ..." (the decision of 2026-12-05).
+// "Subtotal (Uncategorized): ..." (the decision of 2026-12-05). And each
+// Sub-group band (['sub', name]) and each item row (['row', its name]), so
+// a Sub-group band the web leaves out, or rows in another order than the
+// desktop's (by name in small letters, as Python sorts), are seen too.
 function deskGroups(html) {
-  const re = /<tr><td colspan="\d+" style="font-size:10pt; color:[^;"]*;"><b>([^<]*)<\/b><\/td><\/tr>|<tr><td colspan="\d+" style="font-size:9pt; color:[^;"]*;">&nbsp;&nbsp;<b>([^<]*)<\/b><\/td><\/tr>|<i>Subtotal ([^<]*?): &nbsp;([^<]*)<\/i><\/td><\/tr>|<b><font color="[^"]*">Total ([^<]*?): &nbsp;([^<]*)<\/font><\/b><\/td><\/tr>|<b><font color="white">(LABOR|MATERIAL) TOTAL: &nbsp;([^<]*)<\/font>/g;
-  return [...html.matchAll(re)].map(m => (m[1] !== undefined ? ['g1', strip(m[1])]
-    : m[2] !== undefined ? ['g2', strip(m[2])]
-      : m[3] !== undefined ? ['subtotal', strip(m[3]), strip(m[4])]
-        : m[5] !== undefined ? ['total', strip(m[5]), strip(m[6])]
-          : ['section', m[7], strip(m[8])]));
+  const re = /<tr><td colspan="\d+" style="font-size:8\.5pt; color:[^;"]*;">&nbsp;&nbsp;&nbsp;&nbsp;<b>([^<]*)<\/b><\/td><\/tr>|<tr(?: bgcolor="[^"]*")?><td>(?:&nbsp;){6}(?!&nbsp;)([^<]*)|<tr><td colspan="\d+" style="font-size:10pt; color:[^;"]*;"><b>([^<]*)<\/b><\/td><\/tr>|<tr><td colspan="\d+" style="font-size:9pt; color:[^;"]*;">&nbsp;&nbsp;<b>([^<]*)<\/b><\/td><\/tr>|<i>Subtotal ([^<]*?): &nbsp;([^<]*)<\/i><\/td><\/tr>|<b><font color="[^"]*">Total ([^<]*?): &nbsp;([^<]*)<\/font><\/b><\/td><\/tr>|<b><font color="white">(LABOR|MATERIAL) TOTAL: &nbsp;([^<]*)<\/font>/g;
+  return [...html.matchAll(re)].map(m => groupRow(m.slice(1), s => s));
 }
+// one parsed row of either report, from its regex's groups: [sub, row, g1,
+// g2, subtotal x2, total x2, section x2]
+const groupRow = (g, named) => (g[0] !== undefined ? ['sub', strip(g[0])]
+  : g[1] !== undefined ? ['row', strip(g[1])]
+    : g[2] !== undefined ? ['g1', named(strip(g[2]))]
+      : g[3] !== undefined ? ['g2', named(strip(g[3]))]
+        : g[4] !== undefined ? ['subtotal', strip(g[4]), strip(g[5])]
+          : g[6] !== undefined ? ['total', named(strip(g[6])), strip(g[7])]
+            : ['section', g[8], strip(g[9])]);
 function webGroups(html) {
-  const re = /<tr class="band floor"><td[^>]*>&nbsp;&nbsp;([^<]*)<\/td><\/tr>|<tr class="band cat"><td[^>]*>&nbsp;&nbsp;&nbsp;&nbsp;([^<]*)<\/td><\/tr>|<tr class="sub2"><td[^>]*><i>Subtotal ([^<]*?): &nbsp;([^<]*)<\/i><\/td><\/tr>|<tr class="sub1"><td[^>]*>Total ([^<]*?): &nbsp;([^<]*)<\/td><\/tr>|<tr class="sect (?:labor|material)"><td[^>]*>(LABOR|MATERIAL) TOTAL: &nbsp;([^<]*)<\/td><\/tr>/g;
+  const re = /<tr class="band sub"><td[^>]*>(?:&nbsp;){6}([^<]*)<\/td><\/tr>|<tr class=""><td>([^<]*)|<tr class="band floor"><td[^>]*>&nbsp;&nbsp;([^<]*)<\/td><\/tr>|<tr class="band cat"><td[^>]*>&nbsp;&nbsp;&nbsp;&nbsp;([^<]*)<\/td><\/tr>|<tr class="sub2"><td[^>]*><i>Subtotal ([^<]*?): &nbsp;([^<]*)<\/i><\/td><\/tr>|<tr class="sub1"><td[^>]*>Total ([^<]*?): &nbsp;([^<]*)<\/td><\/tr>|<tr class="sect (?:labor|material)"><td[^>]*>(LABOR|MATERIAL) TOTAL: &nbsp;([^<]*)<\/td><\/tr>/g;
   const named = s => s.replace(/^(?:Floor|Trade):? /, '');
-  return [...html.matchAll(re)].map(m => (m[1] !== undefined ? ['g1', named(strip(m[1]))]
-    : m[2] !== undefined ? ['g2', named(strip(m[2]))]
-      : m[3] !== undefined ? ['subtotal', strip(m[3]), strip(m[4])]
-        : m[5] !== undefined ? ['total', named(strip(m[5])), strip(m[6])]
-          : ['section', m[7], strip(m[8])]));
+  return [...html.matchAll(re)].map(m => groupRow(m.slice(1), named));
 }
 
 // The Material List's lines (not the nail band), each with the floor band
-// and the room band it is printed under: [floor, room, qty, unit, name],
-// sorted (the web prints each floor-and-room as one heading, the desktop a
-// floor band and a room band under it).
+// and the room band it is printed under: [floor, room, qty, unit, name], in
+// print order (the web prints each floor-and-room as one heading, the
+// desktop a floor band and a room band under it): a floor's rooms together
+// under it, each floor and each room where it was first seen.
 function deskListLines(html) {
   const out = [];
   let floor = null, room = null;
@@ -313,7 +326,7 @@ function deskListLines(html) {
       if (m[1] === '#595959') { floor = t; room = null; } else room = t;
     } else out.push([floor, room, strip(m[3]), strip(m[4]), strip(m[5])]);
   }
-  return out.sort();
+  return out;
 }
 function webListLines(html) {
   const out = [];
@@ -328,7 +341,29 @@ function webListLines(html) {
       out.push([fl, rm === undefined ? null : rm, strip(m[3]), strip(m[4]), strip(m[2])]);
     }
   }
-  return out.sort();
+  return out;
+}
+// ...and its bands, in print order: [floor, room] for each room band (the
+// desktop's floor band printed once over its rooms; the web's one heading
+// per floor-and-room, never a floor-and-room twice)
+function deskListHeads(html) {
+  const out = [];
+  let floor = null;
+  for (const m of html.matchAll(/<td bgcolor="(#595959|#d9d9d9)" align="center"><span[^>]*>([^<]*)<\/span>/g)) {
+    const t = strip(m[2]);
+    if (/^Nails and screws - /.test(t)) break;
+    if (m[1] === '#595959') floor = t; else out.push([floor, t]);
+  }
+  return out;
+}
+function webListHeads(html) {
+  const out = [];
+  for (const m of html.matchAll(/<tr><th colspan="5" style="background:#005580">([^<]*)<\/th><\/tr>/g)) {
+    const t = strip(m[1]);
+    if (/^Nails and screws - /.test(t)) break;
+    out.push(t.split(' — '));
+  }
+  return out;
 }
 
 /** The groups of every grouped report and the Material List's bands ==
@@ -342,11 +377,13 @@ function compareBands(deskOut, pj, jobTag, cases) {
     const tag = `${jobTag}${c.key} floor=${J(c.floor)} trade=${J(c.trade)} materials=${c.materials} group=${c.groupBy} subtotals=${c.subtotals}`;
     if (c.key === 'matlist') {
       n += 1;
-      ok(`${tag}: each line under its floor band and its room band`, J(webListLines(w)) === J(deskListLines(d)),
+      ok(`${tag}: each line under its floor band and its room band, in print order`, J(webListLines(w)) === J(deskListLines(d)),
         `${J(webListLines(w))}\n         vs ${J(deskListLines(d))}`);
+      ok(`${tag}: each floor's rooms together, in the order first seen`, J(webListHeads(w)) === J(deskListHeads(d)),
+        `${J(webListHeads(w))}\n         vs ${J(deskListHeads(d))}`);
     } else if (['estimate', 'mto', 'labor'].includes(c.key)) {
       n += 1;
-      ok(`${tag}: each group heading, Subtotal and Total row, and each section's TOTAL`,
+      ok(`${tag}: each group heading, Sub-group band, item row, Subtotal and Total row, and each section's TOTAL`,
         J(webGroups(w)) === J(deskGroups(d)), `${J(webGroups(w))}\n         vs ${J(deskGroups(d))}`);
     }
   }
@@ -370,6 +407,8 @@ for (const c of cases) {
     // desktop prints it (the decision of 2026-12-05)
     ok(`${tag}: each section's total row, word for word`, J(rollupTotals(w)) === J(rollupTotals(d, true)),
       `${J(rollupTotals(w))}\n         vs ${J(rollupTotals(d, true))}`);
+    ok(`${tag}: every row's name, in the desktop's order`, J(rollupNames(w)) === J(rollupNames(d, true)),
+      `${J(rollupNames(w))}\n         vs ${J(rollupNames(d, true))}`);
     const ws = [...w.matchAll(/<tr><td>([^<]*)<span class="dim">\((.*?)\)<\/span><\/td><td class="n">(.*?)<\/td><td>BOX<\/td><td class="n">\d+<\/td>(?:<td class="n">(.*?)<\/td>)?/g)]
       .map(m => [strip(m[1]), strip(m[2]), m[3], m[4] || '']);
     const ds = [...d.matchAll(/<td>([^<]*) <font[^>]*>\((.*?)\)<\/font><\/td><td align="right">(.*?)<\/td><td>BOX<\/td>(?:<td align="right"><b>(.*?)<\/b><\/td>)?/g)]
@@ -716,23 +755,34 @@ console.log('-- 10. a blank floor and a blank trade: "(No Floor Level)" and "(Un
 // carry their own floor or trade, one of them blank; counted nails on a
 // floorless item; a LABOR item on neither -- every report, both groupings,
 // Materials and Subtotals on and off, filtered to the blank floor and the
-// blank trade too
+// blank trade too. Sub-groups on items and lines, one on an item with no
+// trade ('Kitchen': its Material List room is still "(Uncategorized)", and
+// the grouped reports band it under the trade), one on a line of its own
+// ('Blocks'); items of one group whose names are out of order ('Zeta',
+// 'alpha', 'Floor A': the desktop prints them by name in small letters);
+// and Level 1 met again after the floorless 'Loose floor' with another trade
+// (the Material List prints a floor's rooms together, under it).
+const subOf = (m, sub) => ({ ...m, sub_category: sub });
 const BLANK_JOB = { 0: [
-  item('Floor A', 'Level 1', 'Framing', [
+  item('Zeta', 'Level 1', 'Framing', [line('Alpha line', 3, 'EA', 1.0)], 'material', 1.0),
+  subOf(item('Floor A', 'Level 1', 'Framing', [
     line('2x10 joist', 100, 'LF', 2.0),
     nails('16d Common nails', 1841, 2500, 45.0),
     line('Framing labor', 768, 'sq ft', 1.25, 'labor'),
-  ], 'material', 0.5),
+  ], 'material', 0.5), 'Joists'),
   item('Loose floor', '', 'Framing', [
     line('2x10 joist', 40, 'LF', 2.0),
     nails('16d Common nails', 900, 2500, 45.0),
   ]),
-  item('Spaces floor', '   ', '', [
+  subOf(item('Spaces floor', '   ', '', [
     line('Plywood', 12, 'EA', 30.0),
-    line('Blocking', 20, 'LF', 1.5, 'material', { floor_level: 'Level 1' }),
-  ]),
+    line('Blocking', 20, 'LF', 1.5, 'material', { floor_level: 'Level 1', sub_category: 'Blocks' }),
+  ]), 'Kitchen'),
+  item('alpha', 'Level 1', 'Framing', [], 'material', 1.0),
+  subOf(item('Kitchen floor', 'Level 1', '', [line('Underlayment', 12, 'EA', 20.0)]), 'Kitchen'),
+  item('Rim', 'Level 1', 'Decking', [line('Rim board', 30, 'LF', 2.5)]),
   item('No trade', 'Level 2', '', [line('Hanger', 10, 'EA', 3.0, 'material', { category: 'Hardware' })]),
-  item('Crew blank', '', '', [line('Crew labor', 40, 'hr', 55.0, 'labor')], 'labor', 2.0),
+  subOf(item('Crew blank', '', '', [line('Crew labor', 40, 'hr', 55.0, 'labor')], 'labor', 2.0), 'Crew'),
   item('Deck', 'Level 2', 'Decking', [line('Deck boards', 50, 'LF', 4.0, 'material', { floor_level: '' })]),
 ] };
 const BAND_CASES = [];
@@ -851,6 +901,50 @@ const deskOddAsIs = await deskRun(ODD_JOB, [CASES[0]]);
     console.log('    KNOWN: the desktop source here (3.10) leaves \'Labor\', \'sub\' and blank cost types out of both '
       + 'sections; compared with the rule instead. Cross-check with the desktop 3.11 build at the end of v36.');
   }
+}
+
+console.log('-- 13. rows in the desktop\'s order: by name in small letters, as Python sorts text --');
+// Python orders text by each letter's number: '#8 screw', 'a-b', 'ab',
+// 'Floor', 'Zinc strap', 'écrou' -- a browser's language order puts 'écrou'
+// after 'ab', and the file's order is none of them. Names with letters
+// outside plain English, so the job must reach the desktop as it is
+// (UTF-8 on its way in).
+const ORDER_JOB = { 0: [
+  item('Zinc strap', 'Level 1', 'Framing', [], 'material', 1),
+  item('écrou', 'Level 1', 'Framing', [], 'material', 1),
+  item('ab', 'Level 1', 'Framing', [line('Ünder line', 2, 'EA', 1.0)], 'material', 1),
+  item('a-b', 'Level 1', 'Framing', [line('under line', 3, 'EA', 1.0)], 'material', 1),
+  item('Floor', 'Level 1', 'Framing', [], 'material', 1),
+  item('#8 screw', 'Level 1', 'Framing', [], 'material', 1),
+  item('2×4 plate — 16″', 'Level 1', 'Framing', [], 'material', 1),
+  // a letter past U+FFFF and one just under it: Python puts '𝔸' after 'ｚ',
+  // the browser's own < (by UTF-16 unit) before it
+  item('𝔸 bolt', 'Level 1', 'Framing', [], 'material', 1),
+  item('ｚ tie', 'Level 1', 'Framing', [], 'material', 1),
+] };
+const ORDER_CASES = [];
+for (const key of ['estimate', 'mto', 'rollup', 'matlist']) {
+  for (const materials of [true, false]) {
+    ORDER_CASES.push({ id: `o${ORDER_CASES.length}`, key, floor: null, trade: null, materials, groupBy: 0, costs: true, subtotals: true });
+  }
+}
+const deskOrder = await deskRun(ORDER_JOB, ORDER_CASES);
+{
+  const PO = project(ORDER_JOB);
+  const n = compareJob(deskOrder, PO, 'names: ', ORDER_CASES, { boxRows: false });
+  const nb = compareBands(deskOrder, PO, 'names: ', ORDER_CASES);
+  ok('names: every case compared', n === ORDER_CASES.length && nb === 6, `${n} / ${nb}`);
+  // the job is the case: the desktop got the names as they are, and prints
+  // them in Python's order (which a language order and the file's are not)
+  const all = Object.values(deskOrder.html).join(' ');
+  ok('names: the desktop received every name unchanged (UTF-8 on its way in)',
+    /écrou/.test(all) && /2×4 plate — 16″/.test(all) && /Ünder line/.test(all) && !/Ã/.test(all));
+  const est = deskGroups(deskOrder.html.o0).filter(r => r[0] === 'row').map(r => r[1]);
+  ok('names: the desktop\'s Estimate prints them in Python\'s order',
+    J(est) === J(['#8 screw', '2×4 plate — 16″', 'a-b', 'ab', 'Floor', 'Zinc strap', 'écrou', 'ｚ tie', '𝔸 bolt']), J(est));
+  const roll = rollupNames(deskOrder.html.o4, true);
+  ok('names: and so does its Quantity Summary (the lines\' names among them)',
+    J(roll) === J(['#8 screw', '2×4 plate — 16″', 'a-b', 'ab', 'Floor', 'under line', 'Zinc strap', 'écrou', 'Ünder line', 'ｚ tie', '𝔸 bolt']), J(roll));
 }
 
 console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop 3.10 Report Center's`);

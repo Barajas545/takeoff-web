@@ -8,6 +8,7 @@ materials, groupBy, costs, subtotals}]}. Prints JSON {"floors": [...],
 no such choice}} -- what ReportCenterDialog._build_html makes with its own
 combos and ticks set, nothing lifted or copied.
 """
+import io
 import json
 import os
 import sys
@@ -26,7 +27,10 @@ def main():
         print(json.dumps({"error": f"{type(e).__name__}: {e}"}))
         return
     app = QApplication.instance() or QApplication([])
-    req = json.load(sys.stdin)
+    # node writes the job as UTF-8; read in the Windows code page, 'écrou'
+    # reached the desktop as 'Ã©crou' and was compared under a name it never
+    # had (the answer goes back as ASCII: json.dumps escapes the rest)
+    req = json.load(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"))
     meas = {int(k): v for k, v in req["job"].items()}
     d = V.ReportCenterDialog(meas, lambda pg: "X1.0", {"project_name": "Job"})
     keys = [k for k, _l, _t in d.REPORTS]

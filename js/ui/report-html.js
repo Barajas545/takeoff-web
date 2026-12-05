@@ -20,6 +20,30 @@ import {
 
 const CT_ORDER = { labor: 0, material: 1 };
 
+/**
+ * Two texts compared as Python compares them (sorted(), <): by each letter's
+ * code point, nothing else -- never by the browser's language rules, which
+ * put 'écrou' beside 'ecrou' where the desktop puts it after 'Zinc strap'.
+ */
+export function pyStrCmp(a, b) {
+  const x = String(a);
+  const y = String(b);
+  if (x === y) return 0;
+  const n = Math.min(x.length, y.length);
+  for (let i = 0; i < n; i++) {
+    const cx = x.codePointAt(i);
+    const cy = y.codePointAt(i);
+    if (cx !== cy) return cx < cy ? -1 : 1;
+    if (cx > 0xffff) i += 1;
+  }
+  return x.length < y.length ? -1 : 1;
+}
+
+/** A row's name as the desktop sorts it (_collect's name, lower-cased). */
+function rowSortName(e) {
+  return (String(e.name || '').trim() || (e.standaloneMat ? '(material)' : '(unnamed)')).toLowerCase();
+}
+
 export const PRINT_CSS = `
 <style>
  .rpt { font: 12px/1.5 'Segoe UI', system-ui, sans-serif; color:#111; }
@@ -341,10 +365,16 @@ export function groupedHtml(items, options) {
   // a blank level's own words (desktop g1_lbl / g2_lbl)
   const BLANK = { Floor: '(No Floor Level)', Trade: '(Uncategorized)' };
 
+  // desktop _grouped_html's order: cost type, the two groups, the Sub-group,
+  // then the row's name in small letters -- compared as Python compares
+  // text, letter by letter by its number ('Zinc strap' before 'écrou')
   const sorted = items.slice().sort((a, b) => {
-    const ka = [CT_ORDER[a.costType] ?? 1, g1(a), g2(a), a.sub || ''];
-    const kb = [CT_ORDER[b.costType] ?? 1, g1(b), g2(b), b.sub || ''];
-    for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
+    const ka = [CT_ORDER[a.costType] ?? 1, g1(a), g2(a), a.sub || '', rowSortName(a)];
+    const kb = [CT_ORDER[b.costType] ?? 1, g1(b), g2(b), b.sub || '', rowSortName(b)];
+    for (let i = 0; i < ka.length; i++) {
+      const c = typeof ka[i] === 'string' ? pyStrCmp(ka[i], kb[i]) : ka[i] - kb[i];
+      if (c) return c;
+    }
     return 0;
   });
 
@@ -360,7 +390,8 @@ export function groupedHtml(items, options) {
 
   const span = (cls, html) => out.push(`<tr class="${cls}"><td colspan="${nCols}">${html}</td></tr>`);
 
-  let ct = null, k1 = null, k2 = null;
+  // ksub: the Sub-group band printed last under the current trade (or floor)
+  let ct = null, k1 = null, k2 = null, ksub = null;
   let sectAcc = [], acc1 = [], acc2 = [];
   const opts = { costs: options.costs, materials: options.materials };
   const incMats = !!options.materials;
@@ -466,8 +497,14 @@ export function groupedHtml(items, options) {
     }
     if (g2(it) !== k2) {
       flush2();
-      k2 = g2(it);
+      k2 = g2(it); ksub = null;
       span('band cat', `&nbsp;&nbsp;&nbsp;&nbsp;${k2 ? `${esc(g2Label)}: ${esc(k2)}` : esc(BLANK[g2Label])}`);
+    }
+    // a Sub-group band under the trade (or floor) band, as the desktop prints
+    // it: each time the Sub-group changes, none for a row without one
+    if ((it.sub || '') !== ksub) {
+      ksub = it.sub || '';
+      if (ksub) span('band sub', `&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${esc(ksub)}`);
     }
 
     sectAcc.push(it); acc1.push(it); acc2.push(it);
@@ -685,8 +722,10 @@ export function rollupHtml(items, options, plan = null) {
     `<th class="n">Lines</th>${showCost ? '<th class="n">Total</th>' : ''}</tr></thead><tbody>`];
 
   for (const ct of ['labor', 'material']) {
+    // by name in small letters, as Python's sorted() orders them (desktop
+    // _rollup_html): letter by letter by its number, not by language rules
     const sec = list.filter(b => b.costType === ct)
-      .sort((a, b) => String(a.name).toLowerCase().localeCompare(String(b.name).toLowerCase()));
+      .sort((a, b) => pyStrCmp(String(a.name).toLowerCase(), String(b.name).toLowerCase()));
     if (!sec.length) continue;
     out.push(`<tr class="band ${ct}"><td colspan="${nCols}">${ct === 'labor' ? 'LABOR' : 'MATERIAL'}</td></tr>`);
     for (const b of sec) {
@@ -753,15 +792,23 @@ export function matListHtml(md, items, options, takeoffName = null, filtered = [
   // their own at the end (desktop _matlist_html).
   const counted = items.filter(l => l.boxOf);
   const lines = counted.length ? items.filter(l => !l.boxOf) : items;
-  const groups = [];
-  const index = new Map();
+  // floor -> room -> lines, each in the order first seen (desktop
+  // _matlist_html's tree): a floor's rooms are printed together, under it,
+  // whichever floor the lines between them are on. The room is the line's
+  // TRADE alone -- a Sub-group does not make a room of its own, and a line
+  // with no trade is "(Uncategorized)" whatever Sub-group it carries.
+  const floors = new Map();
   for (const l of lines) {
-    const key = `${l.floor || ''}\x00${l.sub || l.category || ''}`;
-    if (!index.has(key)) {
-      index.set(key, groups.length);
-      groups.push({ floor: l.floor || '', room: l.sub || l.category || '', lines: [] });
-    }
-    groups[index.get(key)].lines.push(l);
+    const fl = String(l.floor || '').trim();
+    const rm = String(l.category || '').trim();
+    if (!floors.has(fl)) floors.set(fl, new Map());
+    const rooms = floors.get(fl);
+    if (!rooms.has(rm)) rooms.set(rm, []);
+    rooms.get(rm).push(l);
+  }
+  const groups = [];
+  for (const [floor, rooms] of floors) {
+    for (const [room, ls] of rooms) groups.push({ floor, room, lines: ls });
   }
 
   const co = [md.company_name, md.company_address, md.company_phone]

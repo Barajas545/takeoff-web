@@ -454,17 +454,51 @@ if (v31) {
   const noRollupTotals = html => html
     .replace(/<tr class="sect (?:labor|material)"><td colspan="4">(?:LABOR|MATERIAL) TOTAL: [^<]*<\/td><\/tr>/g, '')
     .replace(/<tr class="sect (?:labor|material)"><td colspan="5">(?:LABOR|MATERIAL) TOTAL: [^<]*<\/td><\/tr>/g, '');
+  // ...and its first fix round (v36, also matching the desktop): the grouped
+  // reports print a Sub-group band and list each group's rows by name (as
+  // the desktop sorts them), and the Material List prints a floor's rooms
+  // together, under it, its room the trade alone. The order is
+  // tests/report-center.mjs's to check against the desktop's; here the
+  // Sub-group bands come out of today's report and both reports' rows (each
+  // with its lines under it) and the Material List's tables are compared
+  // in one fixed order -- what they say, word for word, is still v31's.
+  const ROWS = /<tr class="">[\s\S]*?<\/tr>(?:<tr class="mat">[\s\S]*?<\/tr>)*/g;
+  const fixed = (key, html) => {
+    if (key === 'matlist') {
+      const at = html.indexOf('<table');
+      const end = html.lastIndexOf('</table>') + '</table>'.length;
+      if (at < 0) return html;
+      const tables = html.slice(at, end).match(/<table[\s\S]*?<\/table>/g);
+      const nails = tables.filter(t => /Nails and screws - /.test(t));
+      const rooms = tables.filter(t => !/Nails and screws - /.test(t)).sort();
+      if (rooms.join('') !== tables.filter(t => !/Nails and screws - /.test(t)).join('')) decided.reordered += 1;
+      return html.slice(0, at) + rooms.concat(nails).join('') + html.slice(end);
+    }
+    if (!['estimate', 'mto', 'labor'].includes(key)) return html;
+    // a run of item rows between two bands or totals, in one fixed order
+    return html.replace(/(?:<tr class="">[\s\S]*?<\/tr>(?:<tr class="mat">[\s\S]*?<\/tr>)*)+/g, run => {
+      const rows = run.match(ROWS);
+      const sorted = rows.slice().sort();
+      if (sorted.join('') !== rows.join('')) decided.reordered += 1;
+      return sorted.join('');
+    });
+  };
+  const noSubBands = html => html.replace(/<tr class="band sub"><td colspan="\d+">(?:&nbsp;)+[^<]*<\/td><\/tr>/g,
+    () => { decided.subBands += 1; return ''; });
+  decided.reordered = 0;
+  decided.subBands = 0;
   let same = 0;
   for (const filters of FILTERS) {
     for (const key of KEYS7) {
-      let now = undecide(M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS));
-      let then = v31.buildReportHtml(pOld, labelOf(pOld), key, filters, OPTIONS);
+      let now = fixed(key, noSubBands(undecide(M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS))));
+      let then = fixed(key, v31.buildReportHtml(pOld, labelOf(pOld), key, filters, OPTIONS));
       if (key === 'rollup') { now = noRollupTotals(now); then = noRollupTotals(then); }
       if (eq(`Main-only ${key}${filters.includeDims ? ', dimensions included' : ''}: v31's report, character for character `
         + '(apart from the decision of 2026-12-05)', now, then)) same += 1;
     }
   }
-  log(`   (${same} of ${KEYS7.length * FILTERS.length} reports equal v31's, apart from the decision of 2026-12-05)`);
+  log(`   (${same} of ${KEYS7.length * FILTERS.length} reports equal v31's, apart from the decision of 2026-12-05;`
+    + ` ${decided.reordered} runs of rows or tables put in one order, ${decided.subBands} Sub-group bands taken out)`);
   // the job is the case: it has items on no floor and no trade, so the
   // decision's bands, rows and headings were there to take out
   ok('...this job prints the decision\'s blank bands, Subtotal and Total rows and Material List headings',
