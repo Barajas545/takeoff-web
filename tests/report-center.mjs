@@ -66,6 +66,11 @@
 //      With a desktop source that follows the rule (3.11) it is also
 //      compared as it is; the cross-check with the 3.11 build runs at the
 //      end of v36.
+//  13. rows by name in small letters, as Python sorts text;
+//  14. a row with no name named as the desktop's _collect names it --
+//      '(unnamed)' for an item, '(material)' for a line, under its item, on
+//      a row of its own and on the Material List -- names trimmed, and every
+//      report sorting and adding the rows up by that name.
 //
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5: SKIPS without the
 // source.
@@ -945,6 +950,70 @@ const deskOrder = await deskRun(ORDER_JOB, ORDER_CASES);
   const roll = rollupNames(deskOrder.html.o4, true);
   ok('names: and so does its Quantity Summary (the lines\' names among them)',
     J(roll) === J(['#8 screw', '2×4 plate — 16″', 'a-b', 'ab', 'Floor', 'under line', 'Zinc strap', 'écrou', 'Ünder line', 'ｚ tie', '𝔸 bolt']), J(roll));
+}
+
+console.log('-- 14. a row with no name is named as the desktop names it, and sorted by that name --');
+// The desktop's _collect names a nameless item '(unnamed)' and a nameless
+// line '(material)' -- under its item, on a row of its own (a trade filter
+// the line matches and its item does not), on the Material List -- and
+// every report sorts and adds up the rows by that name. Names are trimmed
+// (' stud ' is 'stud', one row with 'Stud' on the Quantity Summary).
+const NAMELESS_JOB = { 0: [
+  item('#8 screw', 'Level 1', 'Framing', [], 'material', 1),
+  item('', 'Level 1', 'Framing', [], 'material', 2),
+  item('Stud', 'Level 1', 'Framing', [], 'material', 1),
+  item(' stud ', 'Level 1', 'Framing', [], 'material', 1),
+  item('apex', 'Level 1', 'Framing', [
+    line('', 2, 'EA', 1.0),
+    line('!bang', 2, 'EA', 1.0),
+    line('', 3, 'EA', 1.5, 'material', { category: 'Hardware' }),
+    line('', 4, 'hr', 50.0, 'labor'),
+  ], 'material', 1),
+  item('', 'Level 2', 'Framing', [line('', 5, 'hr', 40.0, 'labor', { category: 'Hardware' })], 'labor', 3),
+] };
+const NAMELESS_CASES = [];
+for (const key of ['estimate', 'mto', 'labor', 'rollup', 'matlist']) {
+  for (const trade of [null, 'Hardware']) {
+    for (const materials of [true, false]) {
+      for (const groupBy of (['rollup', 'matlist'].includes(key) ? [0] : [0, 1])) {
+        NAMELESS_CASES.push({ id: `u${NAMELESS_CASES.length}`, key, floor: null, trade, materials, groupBy, costs: true, subtotals: true });
+      }
+    }
+  }
+}
+// each item's lines listed under it (Materials on), as printed: the desktop's
+// "↳ name" rows, the web's class="mat" rows
+const deskMatRows = html => [...html.matchAll(/&nbsp;&nbsp;&nbsp;↳ <font color="[^"]*">([^<]*)<\/font>/g)].map(m => strip(m[1]));
+const webMatRows = html => [...html.matchAll(/<tr class="mat"><td>([^<]*)/g)].map(m => strip(m[1]));
+const deskNameless = await deskRun(NAMELESS_JOB, NAMELESS_CASES);
+{
+  const PU = project(NAMELESS_JOB);
+  const n = compareJob(deskNameless, PU, 'no names: ', NAMELESS_CASES, { boxRows: false });
+  const nb = compareBands(deskNameless, PU, 'no names: ', NAMELESS_CASES);
+  ok('no names: every case compared', n === NAMELESS_CASES.length
+    && nb === NAMELESS_CASES.filter(c => c.key !== 'rollup').length, `${n} / ${nb}`);
+  let nMat = 0;
+  for (const c of NAMELESS_CASES) {
+    if (!c.materials || !['estimate', 'mto', 'labor'].includes(c.key)) continue;
+    const d = deskNameless.html[c.id];
+    if (d === null || d === undefined) continue;
+    const w = webHtml(c, true, PU);
+    nMat += deskMatRows(d).length;
+    ok(`no names: ${c.key} trade=${J(c.trade)} group=${c.groupBy}: each item's lines under it, named as the desktop names them`,
+      J(webMatRows(w)) === J(deskMatRows(d)), `${J(webMatRows(w))}\n         vs ${J(deskMatRows(d))}`);
+  }
+  ok('no names: the job is the case (lines listed under their items were compared)', nMat > 0, `${nMat}`);
+  // the job is the case: the desktop names them so, and orders them so
+  const all = Object.values(deskNameless.html).filter(Boolean).map(strip).join(' ');
+  ok('no names: the desktop prints a nameless item "(unnamed)" and a nameless line "(material)"',
+    /\(unnamed\)/.test(all) && /\(material\)/.test(all));
+  const roll = rollupNames(deskNameless.html[NAMELESS_CASES.find(c => c.key === 'rollup' && c.trade === null).id], true);
+  ok('no names: the desktop\'s Quantity Summary sorts them by those names, \' stud \' added to \'Stud\'',
+    J(roll) === J(['(material)', '(unnamed)', '!bang', '#8 screw', '(material)', '(unnamed)', 'apex', 'Stud']), J(roll));
+  const est = deskGroups(deskNameless.html[NAMELESS_CASES.find(c => c.key === 'mto' && c.trade === 'Hardware').id])
+    .filter(r => r[0] === 'row').map(r => r[1]);
+  ok('no names: under the Hardware trade a nameless line stands on a row of its own, "(material)"',
+    est.includes('(material)'), J(est));
 }
 
 console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop 3.10 Report Center's`);

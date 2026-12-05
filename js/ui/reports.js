@@ -555,7 +555,7 @@ export function collectItems(project, pageLabel, filters = {}) {
           // no window on the schedule), said as its item's material
           out.push({
             ...mat, type: 'material', typeLabel: 'Material',
-            detail: entry.name ? `for ${entry.name}` : '', standaloneMat: true, materials: [],
+            detail: `for ${H.rowName(entry)}`, standaloneMat: true, materials: [],
           });
         }
         continue;
@@ -979,7 +979,7 @@ function flattenFor(items, wantType) {
         ...mat,
         type: it.type,
         typeLabel: 'Material',
-        detail: it.name ? `for ${it.name}` : '',
+        detail: `for ${H.rowName(it)}`,
         standaloneMat: true,
         materials: [],
       });

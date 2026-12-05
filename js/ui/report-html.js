@@ -39,9 +39,19 @@ export function pyStrCmp(a, b) {
   return x.length < y.length ? -1 : 1;
 }
 
+/**
+ * A row's name as the desktop prints it (_collect): trimmed, and a row with
+ * no name says what it is -- '(material)' for an item's line (under its item
+ * or on a row of its own), '(unnamed)' for an item.
+ */
+export function rowName(e) {
+  return String((e && e.name) || '').trim()
+    || (e && (e.kind === 'material' || e.standaloneMat) ? '(material)' : '(unnamed)');
+}
+
 /** A row's name as the desktop sorts it (_collect's name, lower-cased). */
 function rowSortName(e) {
-  return (String(e.name || '').trim() || (e.standaloneMat ? '(material)' : '(unnamed)')).toLowerCase();
+  return rowName(e).toLowerCase();
 }
 
 export const PRINT_CSS = `
@@ -539,7 +549,7 @@ export function groupedHtml(items, options) {
 
 function itemRow(e, options, cols, numCol, isMaterial = false) {
   const cells = [];
-  let name = esc(e.name || '(unnamed)');
+  let name = esc(rowName(e));
   if (e.detail) name += ` <span class="dim">${esc(e.detail)}</span>`;
   if (e.selfIntersects) {
     // A crossed outline reads as a small or zero area under the shoelace
@@ -607,7 +617,9 @@ export function rollupHtml(items, options, plan = null) {
     }
     return null;
   };
-  const plainKey = a => `P\x00${a.costType}\x00${String(a.name).toLowerCase()}\x00${a.unit}`;
+  // by the name the row prints (desktop _rollup_html: _collect's name,
+  // lower-cased): a line with no name is '(material)', an item '(unnamed)'
+  const plainKey = a => `P\x00${a.costType}\x00${rowName(a).toLowerCase()}\x00${a.unit}`;
   // the names an older item's own box lines of a counted nail carry, and
   // how many boxes each name buys (desktop _older_name)
   const olderName = (e, name, qty) => {
@@ -622,7 +634,7 @@ export function rollupHtml(items, options, plan = null) {
   const bucket = (key, a, unit) => {
     let b = buckets.get(key);
     if (!b) {
-      b = { costType: a.costType, name: a.name, unit, qty: 0, cost: 0, n: 0 };
+      b = { costType: a.costType, name: rowName(a), unit, qty: 0, cost: 0, n: 0 };
       buckets.set(key, b);
     }
     return b;
@@ -635,7 +647,7 @@ export function rollupHtml(items, options, plan = null) {
     if (!outer.length) {
       const bk = boxKey(r);
       const b = bucket(bk || plainKey(r), r, r.unit);
-      if (bk) olderName(b, r.name, r.qty);
+      if (bk) olderName(b, rowName(r), r.qty);
       b.qty += Number(r.qty) || 0;
       b.cost += r.cost || 0;
       b.n += 1;
@@ -654,7 +666,7 @@ export function rollupHtml(items, options, plan = null) {
       }
       const bk = boxKey(a);
       const b = bucket(bk || plainKey(a), a, a.unit);
-      if (bk) olderName(b, a.name, a.qty);
+      if (bk) olderName(b, rowName(a), a.qty);
       b.qty += Number(a.qty) || 0;
       b.cost += a.cost || 0;
       b.n += 1;
@@ -730,7 +742,7 @@ export function rollupHtml(items, options, plan = null) {
     out.push(`<tr class="band ${ct}"><td colspan="${nCols}">${ct === 'labor' ? 'LABOR' : 'MATERIAL'}</td></tr>`);
     for (const b of sec) {
       const said = b.said ? ` <span class="dim">(${esc(b.said)})</span>` : '';
-      out.push(`<tr><td>${esc(b.name || '(unnamed)')}${said}</td><td class="n">${fmtQty(b.qty)}</td>` +
+      out.push(`<tr><td>${esc(b.name)}${said}</td><td class="n">${fmtQty(b.qty)}</td>` +
         `<td>${esc(b.unit)}</td><td class="n">${b.n}</td>` +
         (showCost ? `<td class="n">${b.cost ? money(b.cost) : ''}</td>` : '') + '</tr>');
     }
@@ -836,7 +848,7 @@ export function matListHtml(md, items, options, takeoffName = null, filtered = [
       '<tr><th>Item</th><th>Purpose</th><th class="n">Qty</th><th>Unit</th><th>Notes</th></tr>' +
       '</thead><tbody>');
     for (const l of grp.lines) {
-      out.push(`<tr><td>${esc(l.name || '(unnamed)')}</td><td>${esc(l.purpose || '')}</td>` +
+      out.push(`<tr><td>${esc(rowName(l))}</td><td>${esc(l.purpose || '')}</td>` +
         `<td class="n">${fmtQty(l.qty)}</td><td>${esc(l.unit)}</td>` +
         `<td class="note">${esc(l.notes || '')}</td></tr>`);
     }
