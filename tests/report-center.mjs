@@ -38,6 +38,14 @@
 // in both sections -- the rest row's Notes are the Estimate's sentence
 // under each total, never one sentence over both sections' boxes.
 //
+// And the rest row's money against its own Notes, on every job: the cell,
+// rounded as Python rounds it, is the money the Notes name for the row --
+// the one section's other part, or with two sections the last sentence's
+// total (each section's part is rounded on its own, so the two can add up
+// to a cent apart: (8) a job where they do, whose row is Python's own sum of
+// the sections' box money less the lines' shares, to the last bit). An
+// older item's box lines are said once in the row, not once per section.
+//
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5: SKIPS without the
 // source.
 import { execFile } from 'node:child_process';
@@ -162,6 +170,20 @@ const APART_JOB = { 0: [
   item('Crew', 'Level 1', 'Framing', [], 'labor', 1.0),
 ] };
 
+// Two sections whose other parts of the boxes are $25.99 (LABOR) and $8.00
+// (MATERIAL), while the two together are 33.995 -- $34.00 added as Python
+// adds (each section's box money with sum(), then the two), $33.99 with one
+// running + over all the box money. The row must say $34.00 and say why the
+// parts above it add up to $33.99.
+const SPLIT_JOB = { 0: [
+  item('Floor A', 'Level 1', 'Framing', [
+    nails('N0 nails', 25, 100, 0.7),
+    nails('N1 screws', 174, 100, 99.97, 'labor'),
+    nails('N2 nails', 1382, 1000, 12.1),
+  ], 'material', 1.0),
+  item('Crew', 'Level 1', 'Framing', [], 'labor', 1.0),
+] };
+
 async function deskRun(job, cases) {
   const out = await new Promise((resolve, reject) => {
     const p = execFile('python', ['-B', path.join(here, 'report-center-python-truth.py'), DESKTOP_SRC],
@@ -183,8 +205,10 @@ const deskLaborNails = await deskRun(LABOR_NAILS_JOB, [CASES[0]]);
 const desk310 = await deskRun(NAIL_310_JOB, CASES);
 const deskPenny = await deskRun(PENNY_JOB, [CASES[0]]);
 const deskApart = await deskRun(APART_JOB, [CASES[0]]);
+const deskSplit = await deskRun(SPLIT_JOB, [CASES[0]]);
 
 const R = await import('../js/ui/reports.js');
+const { pyRound } = await import('../js/core/pyformat.js');
 const { Project } = await import('../js/core/project.js');
 const project = (job = JOB) => {
   const p = new Project();
@@ -352,6 +376,17 @@ async function grandChecks(job, deskEstimateHtml, tag) {
   const restRow = tkBody.find(r => r[0] && /rest of the whole boxes/.test(r[0].v));
   ok(`${tag}...one row charges the rest of the whole boxes, and says why`,
     !!restRow && /Nails and screws: \d+ boxes/.test((restRow[9] || {}).v || ''), J(restRow));
+  // the money the row's Notes name for the whole row: the last sentence's
+  // total when two sections each name their other part, else the one other
+  // part -- and the cell, rounded as Python rounds it, says the same
+  const restNote = restRow ? strip((restRow[9] || {}).v || '') : '';
+  const parts = [...restNote.matchAll(/the other (\$[\d,]+\.\d\d) is the part/g)].map(m => m[1]);
+  const together = (restNote.match(/This row is the two together, (\$[\d,]+\.\d\d)/) || [])[1];
+  const rowSaid = parts.length > 1 ? together : parts[0];
+  ok(`${tag}...its money, rounded as Python rounds it, is the money its Notes name for the row`,
+    !!restRow && !!rowSaid && money(pyRound(num(restRow[8]), 2)) === rowSaid
+    && (parts.length > 1) === !!together,
+    `${restRow && num(restRow[8])} vs ${J(parts)} / ${together}`);
   const msTotal = ms.filter(Boolean).find(r => r[0] && r[0].v === 'TOTAL');
   const msBody = between(ms, 1, ms.indexOf(msTotal));
   ok(`${tag}Materials: TOTAL is the sum of the Total cells above it, the rest of the whole boxes among them`,
@@ -388,14 +423,31 @@ ok('Materials: a counted line\'s Unit Cost to its places, its box price in its N
 // share carried off to the other section's total.
 const deskSaidOf = html => [...html.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)]
   .map(m => strip(m[1]));
-const deskRestWords = html => deskSaidOf(html).filter(x => /^Nails and screws: /.test(x))
-  .map(x => x.replace(/ \([^()]*under (?:LABOR|MATERIAL) items[^()]*\)/, '')
-    .replace(/ The \$[\d,]+\.\d\d that the counted nails and screws of these items carry is charged in the (?:LABOR|MATERIAL) total, with the boxes, so this total is that much less than its items add up to\./, ''))
-  .join(' ');
+// In one cell an older item's box lines are said once (the same clause under
+// the second total is left out), and two sections' other parts are followed
+// by the row's own money, `cell` rounded as Python rounds it -- with what the
+// parts add up to when that is a cent apart.
+const deskRestWords = (html, cell = null) => {
+  const seen = new Set();
+  const out = deskSaidOf(html).filter(x => /^Nails and screws: /.test(x))
+    .map(x => x.replace(/ \([^()]*under (?:LABOR|MATERIAL) items[^()]*\)/, '')
+      .replace(/ The \$[\d,]+\.\d\d that the counted nails and screws of these items carry is charged in the (?:LABOR|MATERIAL) total, with the boxes, so this total is that much less than its items add up to\./, '')
+      .replace(/ Items that do not count their nails buy [^.]* more box(?:es)? of these on their own box lines, in their own money\./,
+        m => (seen.has(m) ? '' : (seen.add(m), m))));
+  const parts = out.flatMap(x => [...x.matchAll(/the other \$([\d,]+\.\d\d) is the part/g)])
+    .map(m => Math.round(Number(m[1].replace(/,/g, '')) * 100));
+  if (parts.length > 1) {
+    const row = money(pyRound(cell, 2));
+    const sum = money(parts.reduce((a, b) => a + b, 0) / 100);
+    out.push(`This row is the two together, ${row}`
+      + (sum !== row ? ` (each part above is rounded to the cent on its own, so the two add up to ${sum})` : '') + '.');
+  }
+  return out.join(' ');
+};
 const webSaidOf = html => [...html.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
 ok('...and so are the desktop Estimate\'s own sentences, as the workbook takes them',
-  !!restRow && strip((restRow[9] || {}).v || '') === deskRestWords(desk.html.c0),
-  `${J(restRow && restRow[9])}\n         vs ${J(deskRestWords(desk.html.c0))}`);
+  !!restRow && strip((restRow[9] || {}).v || '') === deskRestWords(desk.html.c0, num(restRow[8])),
+  `${J(restRow && restRow[9])}\n         vs ${J(deskRestWords(desk.html.c0, num(restRow && restRow[8])))}`);
 
 // desktop 3.10: the workbook's GRAND TOTAL on the job of one nail under several names
 await grandChecks(NAIL_310_JOB, desk310.html.c0, '3.10 job: ');
@@ -412,8 +464,15 @@ console.log('-- 6. one sum, one amount: the money a sentence names is added as t
     && !/26\.64/.test(d), d);
   const { restRow: pennyRest } = await grandChecks(PENNY_JOB, deskPenny.html.c0, 'one sum: ');
   ok('one sum: the rest row\'s Notes are the desktop Estimate\'s sentence', !!pennyRest
-    && strip((pennyRest[9] || {}).v || '') === deskRestWords(deskPenny.html.c0),
-  `${J(pennyRest && pennyRest[9])}\n         vs ${J(deskRestWords(deskPenny.html.c0))}`);
+    && strip((pennyRest[9] || {}).v || '') === deskRestWords(deskPenny.html.c0, num(pennyRest[8])),
+  `${J(pennyRest && pennyRest[9])}\n         vs ${J(deskRestWords(deskPenny.html.c0, num(pennyRest && pennyRest[8])))}`);
+  // the case bites only if the row's money is on the half cent the sum of
+  // its shares decides (Python's sum() of them is 113.36500000000001, a
+  // running + 113.365 -- $113.36 as Python rounds it)
+  ok('one sum: the rest row\'s money is the $113.37 its Notes name, not $113.36',
+    !!pennyRest && money(pyRound(num(pennyRest[8]), 2)) === '$113.37'
+    && /the other \$113\.37 is the part/.test(strip((pennyRest[9] || {}).v || '')),
+    `${pennyRest && num(pennyRest[8])}`);
 }
 
 console.log('-- 7. the rest row\'s Notes with a LABOR section: the Estimate\'s sentences, one per section --');
@@ -424,7 +483,8 @@ console.log('-- 7. the rest row\'s Notes with a LABOR section: the Estimate\'s s
   const { restRow: apartRest } = await grandChecks(APART_JOB, deskApart.html.c0, 'with a LABOR section: ');
   const note = strip((apartRest && apartRest[9] || {}).v || '');
   ok('with a LABOR section: the rest row\'s Notes are the desktop Estimate\'s sentence word for word',
-    note === deskRestWords(deskApart.html.c0), `${J(note)}\n         vs ${J(deskRestWords(deskApart.html.c0))}`);
+    note === deskRestWords(deskApart.html.c0, num(apartRest && apartRest[8])),
+    `${J(note)}\n         vs ${J(deskRestWords(deskApart.html.c0, num(apartRest && apartRest[8])))}`);
   ok('...which names each product once (the case: "SDS A" is on both sections\' lines)',
     (note.match(/“SDS A” \(/g) || []).length === 1 && /not a whole number of cents;/.test(note), note);
 }
@@ -433,14 +493,53 @@ console.log('-- 7. the rest row\'s Notes with a LABOR section: the Estimate\'s s
 // from the MATERIAL section's (pooled, the two would share a last box).
 const { restRow: laborRest } = await grandChecks(LABOR_NAILS_JOB, deskLaborNails.html.c0, 'a counted line costed labor: ');
 // both sections charge boxes here: one sentence each, as the Estimate prints them
+const laborWords = deskRestWords(deskLaborNails.html.c0, num(laborRest && laborRest[8]));
 ok('...its rest row\'s Notes are the desktop Estimate\'s two sentences, LABOR then MATERIAL',
-  !!laborRest && strip((laborRest[9] || {}).v || '') === deskRestWords(deskLaborNails.html.c0)
-  && (deskRestWords(deskLaborNails.html.c0).match(/Nails and screws: /g) || []).length === 2,
-  `${J(laborRest && laborRest[9])}\n         vs ${J(deskRestWords(deskLaborNails.html.c0))}`);
+  !!laborRest && strip((laborRest[9] || {}).v || '') === laborWords
+  && (laborWords.match(/Nails and screws: /g) || []).length === 2,
+  `${J(laborRest && laborRest[9])}\n         vs ${J(laborWords)}`);
+// the 16d's older box line is the job's: the desktop says it under both
+// totals, the row once (twice in one cell it reads as 4 boxes)
+ok('...which say the older item\'s 2 boxes once, as the desktop says them under each total',
+  (laborWords.match(/buy 2 more boxes of these on their own box lines/g) || []).length === 1
+  && (deskSaidOf(deskLaborNails.html.c0).join(' ').match(/buy 2 more boxes of these on their own box lines/g) || []).length === 2,
+  laborWords);
 const deskLaborBoxes = [...deskLaborNails.html.c0.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)]
   .map(m => m[1] + ' ' + ((strip(m[2]).match(/(\d+) BOX/) || ['', '0'])[1]));
 ok('...the desktop boxes that job in both sections (the case the test is for)',
   J(deskLaborBoxes) === J(['LABOR 1', 'MATERIAL 5']), J(deskLaborBoxes));
+
+console.log('-- 8. two sections whose other parts are rounded a cent apart from the row --');
+{
+  const est = webHtml(CASES[0], true, project(SPLIT_JOB));
+  ok('the sentences under the Estimate\'s totals, word for word', J(webSaidOf(est)) === J(deskSaidOf(deskSplit.html.c0)),
+    `${J(webSaidOf(est))}\n         vs ${J(deskSaidOf(deskSplit.html.c0))}`);
+  const { restRow: splitRest, tkBody: splitBody } = await grandChecks(SPLIT_JOB, deskSplit.html.c0, 'split: ');
+  const note = strip((splitRest && splitRest[9] || {}).v || '');
+  const cellV = num(splitRest && splitRest[8]);
+  ok('split: the rest row\'s Notes are the desktop Estimate\'s two sentences and the row\'s own money',
+    note === deskRestWords(deskSplit.html.c0, cellV), `${J(note)}\n         vs ${J(deskRestWords(deskSplit.html.c0, cellV))}`);
+  // the job is the case: the desktop's parts add to $33.99, the row is $34.00
+  const deskParts = [...deskSaidOf(deskSplit.html.c0).join(' ').matchAll(/the other (\$[\d,]+\.\d\d) is the part/g)].map(m => m[1]);
+  ok('split: the desktop names $25.99 and $8.00, and the row says $34.00 and why they add to $33.99',
+    J(deskParts) === J(['$25.99', '$8.00'])
+    && /This row is the two together, \$34\.00 \(each part above is rounded to the cent on its own, so the two add up to \$33\.99\)\.$/.test(note),
+    `${J(deskParts)} / ${note}`);
+  // ...and the row's money is Python's own: each section's box money with
+  // sum(), the two added, less sum() of the counted lines' Total cells
+  const lineCells = splitBody.filter(r => r[0] && /^\s+N\d /.test(r[0].v)).map(r => num(r[8]));
+  const py = await new Promise((resolve, reject) => {
+    const p = execFile('python', ['-B', '-c', [
+      'import json, math, sys',
+      'd = json.load(sys.stdin)',
+      'box = lambda rows: sum(math.ceil(q / per) * price for q, per, price in rows)',
+      'print(json.dumps(box(d["labor"]) + box(d["material"]) - sum(d["cells"])))',
+    ].join('\n')], { windowsHide: true }, (err, o) => (err ? reject(err) : resolve(JSON.parse(o))));
+    p.stdin.end(JSON.stringify({ labor: [[174, 100, 99.97]], material: [[25, 100, 0.7], [1382, 1000, 12.1]], cells: lineCells }));
+  });
+  ok('split: the row\'s money is Python\'s sum of each section\'s boxes less sum() of the lines, to the last bit',
+    lineCells.length === 3 && cellV === py && money(pyRound(py, 2)) === '$34.00', `${cellV} vs ${py} (${J(lineCells)})`);
+}
 
 console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop 3.10 Report Center's`);
 process.exit(fails ? 1 : 0);

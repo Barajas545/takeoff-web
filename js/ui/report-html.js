@@ -12,7 +12,7 @@
 // shown only when costs are switched on.
 
 import { notesWithPurpose } from '../core/measure.js';
-import { pyMoney, pyQty } from '../core/pyformat.js';
+import { pyMoney, pyQty, pyRound } from '../core/pyformat.js';
 import {
   countWords, boxPriceWords, jobBoxMoney, jobBoxSaid, poolKey, pooledNamesWords, apartWords,
   apartSentences, pyFloatSum,
@@ -212,6 +212,13 @@ export function countedPriceNote(e) {
  * a sheet's total is short of the Estimate's by -- and the Estimate's
  * sentences saying why (one per section that charges boxes, LABOR first).
  * null when no line is charged by the box.
+ *
+ * Joined in one cell, the sentences say each nail's older box lines once
+ * (they are the job's, not a section's: said twice they read as twice as
+ * many boxes), and when two sections each name the other part of their
+ * boxes, a last sentence names the row's own money -- each section's part
+ * is rounded to the cent on its own, so the two can add up to a cent more
+ * or less than the row.
  */
 export function wholeBoxRest(items, plan = null) {
   const sections = ['labor', 'material'].filter(c => items.some(r => r.costType === c));
@@ -241,8 +248,30 @@ export function wholeBoxRest(items, plan = null) {
   // boxes beside its MATERIAL boxes, which no report does. (Its clauses on
   // money under the other section's items are left out: the workbook has
   // no section totals for them to name.)
-  const said = bySection.map(recs => jobBoxSaid(recs, 0, '', olderBoxes)).filter(Boolean).join(' ');
-  return { money: whole - share, said };
+  const saidOlder = new Set();
+  const parts = [];
+  const others = [];
+  for (const recs of bySection) {
+    const older = {};
+    for (const [k, n] of Object.entries(olderBoxes)) if (!saidOlder.has(k)) older[k] = n;
+    const s = jobBoxSaid(recs, 0, '', older);
+    if (!s) continue;
+    parts.push(s);
+    // the keys jobBoxSaid named the older boxes under (its own rule)
+    for (const r of recs) saidOlder.add(r.older_key || poolKey(r.name, null));
+    // ...and the other part of its boxes, as it said it
+    const rest = pyRound(pyFloatSum(recs.map(r => r.money)) - pyFloatSum(recs.map(r => r.share)), 2);
+    if (rest > 0.004) others.push(rest);
+  }
+  const rowMoney = whole - share;
+  if (others.length > 1) {
+    const row = pyRound(rowMoney, 2);
+    const apart = Math.abs(pyFloatSum(others) - row) > 0.004;
+    parts.push(`This row is the two together, ${money(row)}`
+      + (apart ? ' (each part above is rounded to the cent on its own, so the two add up to '
+        + `${money(pyFloatSum(others))})` : '') + '.');
+  }
+  return { money: rowMoney, said: parts.join(' ') };
 }
 
 /**
