@@ -57,6 +57,14 @@ estimate rows and the items whose framed list the open worked out again.
 decisions on its floors through the desktop's own path, and reports their
 hanger lines before, in the window, and after.
 
+`make-310` builds floors whose nail lines desktop 3.10 pools by the nail:
+one nail renamed at one price and at two prices, a counted line made Labor,
+lines of his own (labor and material), and a box line that remembers the
+count he typed before he unticked Count (box_qty_from_count); `check-310`
+is check-floor plus the job's nail stamp and fingerprint, the pooling note
+it would say, its counted lines and their boxes, the remembered counts and
+the estimate.
+
 `check-keep-scale` opens a floor job the WEB gave a new sheet scale (his
 rule of 2026-11-30: every item keeps the scale it was drawn at) and reports
 what `check-floor` does, the scale each scaled shape is read at by the
@@ -1109,6 +1117,144 @@ def make_r10(out):
     return {"made": True}
 
 
+YARD16 = "16D YARD SKU 4471"
+
+
+def make_310(out):
+    """Floors whose nail lines desktop 3.10 pools by the NAIL (framing
+    pool_boxes, his answers 2026-12-01 and 2026-12-03), made by its own
+    engine and saved:
+
+      'Floor A' (X1.0) and 'Floor B' (X2.0) count their nails. The 16d gun
+          nail is renamed to the yard's SKU on Floor A, at $45 a box on both
+          (one nail, two names, one price: one set of boxes); the 8d is
+          renamed on Floor B and priced $50 / $60 (two prices: apart); the
+          16d HDG common is renamed and made Labor on Floor B, Material on
+          Floor A, at $90 (apart). A labor line and a material line of his
+          own ride along.
+      'Floor C' (X2.0): he typed 6,000 over its 16d count, then unticked
+          'Count nails and screws': its box line comes back with 3 boxes
+          typed and remembers his count (box_qty_from_count)."""
+    import framing as F
+    _framing_window_calculates()
+    W2, H2 = 900, 700
+    labs = ("X1.0", "X2.0")
+    win.images = [Image.new("RGB", (W2, H2), (255, 255, 255)) for _ in labs]
+    gl._images = list(win.images)
+    gl._page_sizes = {i: (W2, H2) for i in range(len(labs))}
+    win.metadata = {"page_labels": list(labs), "page_labels_custom": {},
+                    "page_names": {}, "dpi": 150, "pixels_per_foot": FLOOR_PPF,
+                    "project_name": "Nail names", "project_id": 3100}
+    win._revisions = []
+    win._vision_callouts = {}
+    win._page_moves_waiting = []
+    win._sheet_made = {}
+    win._file_pages = None
+    win._file_stamp = None
+    gl._pixels_per_foot = FLOOR_PPF
+    gl._zoom = 1.0
+    gl._page_origin = lambda: (0.0, 0.0)
+    gl.set_measurements({})
+    gl.set_annotations({})
+    gl.clear_undo_history()
+    gl.clear_page_preview(update=False)
+    gl._current_page = 0
+    gl._append_target = None
+    win.thumb_panel.populate(win.images, list(labs), {}, {})
+    st = win.settings
+    st.set("framing_defaults", {})
+    st.set("framing_answers_v", 280)
+    win._unsaved = False
+    dlg = ["Floor", "", (1, 0, 0), "Level 1", "Framing", "", "material", 0.0]
+    gl._show_item_dialog = lambda *a, **k: tuple(dlg)
+
+    def rect(x0, y0, w, d):
+        p_ = FLOOR_PPF
+        return [(x0, y0), (x0 + w * p_, y0), (x0 + w * p_, y0 + d * p_), (x0, y0 + d * p_)]
+
+    def framed(name, page, pts, floor):
+        dlg[0] = name
+        dlg[3] = floor
+        gl._current_page = page
+        gl._pending_framing = "floor"
+        gl._finalize_area(pts)
+        m = gl._measurements[page][-1]
+        assert m.get("framing"), name
+        assert m["framing"]["params"].get(F.NAIL_COUNT_KEY), name + " counts no nails"
+        return m
+
+    def nail(m, code):
+        return next(ai for ai in m.get("associated_items") or []
+                    if F.is_counted_line(ai) and F.nail_identity(ai) == code)
+
+    def price(ai, box):
+        ai["unit_cost"] = box / float(ai["box_of"])
+
+    fa = framed("Floor A", 0, rect(20, 20, 24, 16), "Level 1")
+    fb = framed("Floor B", 1, rect(20, 20, 32, 24), "Level 2")
+    fc = framed("Floor C", 1, rect(400, 300, 20, 14), "Level 2")
+    a16, b16 = nail(fa, "code:GN16D"), nail(fb, "code:GN16D")
+    a16["name"] = YARD16
+    price(a16, 45.0)
+    price(b16, 45.0)
+    a8, b8 = nail(fa, "code:GN8D"), nail(fb, "code:GN8D")
+    price(a8, 50.0)
+    b8["name"] = "8D YARD"
+    price(b8, 60.0)
+    ah, bh = nail(fa, "code:S16DG"), nail(fb, "code:S16DG")
+    price(ah, 90.0)
+    bh["name"] = "16D HDG YARD"
+    bh["cost_type"] = "labor"
+    price(bh, 90.0)
+    fa["associated_items"].append({"name": "Framing labor", "qty": 1.25, "qty_mode": "per_unit",
+                                   "unit": "sq ft", "unit_cost": 1.5, "cost_type": "labor"})
+    fb["associated_items"].append({"name": "Glue", "qty": 3, "qty_mode": "total",
+                                   "unit": "each", "unit_cost": 6.5, "cost_type": "material"})
+    # Floor C: 6,000 typed over its 16d count, then Count unticked
+    c16 = nail(fc, "code:GN16D")
+    c16["qty_override"] = 6000.0
+    c16["qty"] = 6000.0
+    P = dict(fc["framing"]["params"])
+    P.pop(F.NAIL_COUNT_KEY, None)
+    fc["framing"] = dict(fc["framing"], params=P)
+    gl.recompute_framing(fc)
+    recs = [F.box_qty_from_count_rec(ai) for ai in fc.get("associated_items") or []]
+    assert any(r is not None for r in recs), "no box line remembers his count"
+    gl._current_page = 0
+    settle()
+    save(out)
+    return {"made": True}
+
+
+def check_310():
+    """check-floor, and what the desktop 3.10 reads of the job's nails: the
+    metadata stamp and fingerprint, the pooling note it would say, the
+    counted lines (_job_lines) and their boxes (_job_box_money with the
+    job's plan), each box line's remembered count, and the estimate."""
+    import framing as F
+    out = check_floor()
+    md = win.metadata or {}
+    out["stamp"] = md.get(win.NAIL_POOL_STAMP)
+    out["seen"] = md.get(win.NAIL_POOL_SEEN)
+    changes = win._nail_pool_changes()
+    out["poolWords"] = win._nail_pool_change_words(changes)
+    out["poolPrint"] = win._nail_pool_fingerprint(changes)
+    lines = V._job_lines(gl._measurements or {}, win.counted_filter())
+    entries = [x[0] for x in lines]
+    out["entries"] = [list(e) for e in entries]
+    plan = V._job_pool_plan(entries)
+    out["pool"] = [{"name": r["name"], "names": list(r["names"]), "ctype": r["ctype"],
+                    "boxes": r["boxes"], "money": round(r["money"], 6), "why": r.get("why"),
+                    "lines": r["lines"]}
+                   for r in V._job_box_money(entries, plan=plan)]
+    out["fromCount"] = {m["name"]: [[ai.get("name"), F.box_qty_from_count_rec(ai)]
+                                    for ai in m.get("associated_items") or []
+                                    if F.QTY_FROM_COUNT_KEY in ai]
+                        for _l, m in floor_rows() if m.get("framing") and not m.get("group_child")}
+    out["estimate"] = summary()["estimate"]
+    return out
+
+
 def check_parts():
     """check-floor, and what the job's report and the open's re-listing say."""
     out = check_floor()
@@ -1250,6 +1396,13 @@ def main():
         out = check_parts()
     elif cmd == "make-r10":
         out = make_r10(path)
+    elif cmd == "make-310":
+        out = make_310(path)
+    elif cmd == "check-310":
+        ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
+        listen_for_heals()
+        load(path)
+        out = check_310()
     elif cmd == "check-keep-scale":
         ANSWER["default"] = V.QMessageBox.No      # opening must ask nothing
         listen_for_heals()

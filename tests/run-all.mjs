@@ -82,6 +82,9 @@ const LOCAL = [
   'remote-round-trip',
   // needs the desktop app itself, run offscreen: desktop -> web -> desktop
   'desktop-round-trip',
+  // ...a desktop 3.10 job of one nail under several names: opened, edited,
+  // saved here; reopened there unchanged and silent
+  'nail-pool-round-trip',
   // needs a checkout of the employee portal (PTT_PORTAL): its plan links
   // and this app's Plans Archive agree on the #plans link and the switch
   'portal-plans-link',
