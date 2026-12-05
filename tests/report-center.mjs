@@ -63,17 +63,24 @@
 //      desktop 3.10 leaves odd values out of both sections (KNOWN), so the
 //      odd job is compared with the desktop on the same job written as the
 //      rule reads it -- every case, the workbook, the CSV's ItemCostType.
-//      With a desktop source that follows the rule (3.11) it is also
-//      compared as it is; the cross-check with the 3.11 build runs at the
-//      end of v36.
+//      With a desktop source that follows the rule (3.11, which has
+//      _is_labor) it is also compared as it is, every case and the
+//      workbook. 12b: a second job with every way a cost type is written
+//      ('Labor', 'LABOR', ' labor ', blank, null, none, 'material',
+//      'Material', 'x') on items, lines and counted nails and screws whose
+//      boxes are shared by name -- the same comparisons;
 //  13. rows by name in small letters, as Python sorts text;
 //  14. a row with no name named as the desktop's _collect names it --
 //      '(unnamed)' for an item, '(material)' for a line, under its item, on
 //      a row of its own and on the Material List -- names trimmed, and every
-//      report sorting and adding the rows up by that name.
+//      report sorting and adding the rows up by that name;
+//  15. the Quantity Summary on every job: every row in its section, its
+//      quantity, unit, money, count of lines and words == the desktop's.
 //
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5: SKIPS without the
-// source.
+// source. PTT_DESKTOP_SRC names any pdf_fast_viewer.py -- the published 3.10
+// or a 3.11 build's (its framing.py beside it): one that reads cost types by
+// the rule is compared on the odd jobs as they are, every case.
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -284,6 +291,20 @@ function rollupNames(html, desk = false) {
     : [...html.matchAll(/<tr><td>([^<]*)(?:<span class="dim">[^<]*<\/span>)?<\/td><td class="n">/g)].map(m => strip(m[1]));
 }
 
+// The Quantity Summary's rows, in print order, each as [name, its words, qty,
+// unit, money, lines], with each section's total row where it is printed:
+// a row that moved from one section to the other, or a row whose quantity,
+// money or count of lines differs, is seen (the desktop prints the money
+// before the count of lines, the web after it).
+function rollupRows(html, desk = false) {
+  const re = desk
+    ? /<tr(?: bgcolor="[^"]*")?><td>([^<]*?)(?: <font[^>]*>(.*?)<\/font>)?<\/td><td align="right">([^<]*)<\/td><td>([^<]*)<\/td>(?:<td align="right"><b>([^<]*)<\/b><\/td>)?<td align="right">([^<]*)<\/td><\/tr>|<font color="white">((?:LABOR|MATERIAL) TOTAL:[^<]*)<\/font>/g
+    : /<tr><td>([^<]*?)(?:<span class="dim">(.*?)<\/span>)?<\/td><td class="n">([^<]*)<\/td><td>([^<]*)<\/td><td class="n">([^<]*)<\/td>(?:<td class="n">([^<]*)<\/td>)?<\/tr>|<tr class="sect (?:labor|material)"><td[^>]*>([^<]*)<\/td>/g;
+  return [...html.matchAll(re)].map(m => (m[7] !== undefined ? ['total', strip(m[7])]
+    : desk ? [strip(m[1]), strip(m[2] || ''), strip(m[3]), strip(m[4]), strip(m[5] || ''), strip(m[6])]
+      : [strip(m[1]), strip(m[2] || ''), strip(m[3]), strip(m[4]), strip(m[6] || ''), strip(m[5])]));
+}
+
 // The Estimate / Material Takeoff / Labor Estimate's groups, in print order:
 // each floor (or trade) heading, each trade (or floor) heading, each
 // Subtotal and Total row with its words, each section's TOTAL. The web
@@ -414,6 +435,11 @@ for (const c of cases) {
       `${J(rollupTotals(w))}\n         vs ${J(rollupTotals(d, true))}`);
     ok(`${tag}: every row's name, in the desktop's order`, J(rollupNames(w)) === J(rollupNames(d, true)),
       `${J(rollupNames(w))}\n         vs ${J(rollupNames(d, true))}`);
+    const wr = rollupRows(w);
+    const dr = rollupRows(d, true);
+    ok(`${tag}: every row in its section -- its quantity, unit, money, count of lines and words`,
+      J(wr) === J(dr) && dr.filter(r => r[0] !== 'total').length === rollupNames(d, true).length,
+      `${J(wr)}\n         vs ${J(dr)}`);
     const ws = [...w.matchAll(/<tr><td>([^<]*)<span class="dim">\((.*?)\)<\/span><\/td><td class="n">(.*?)<\/td><td>BOX<\/td><td class="n">\d+<\/td>(?:<td class="n">(.*?)<\/td>)?/g)]
       .map(m => [strip(m[1]), strip(m[2]), m[3], m[4] || '']);
     const ds = [...d.matchAll(/<td>([^<]*) <font[^>]*>\((.*?)\)<\/font><\/td><td align="right">(.*?)<\/td><td>BOX<\/td>(?:<td align="right"><b>(.*?)<\/b><\/td>)?/g)]
@@ -844,10 +870,10 @@ console.log('-- 12. a cost type is LABOR when it says labor, in any capitals; an
 // text out of both sections, so this job cannot be compared with it as it
 // is. It is compared with the desktop's Report Center on the same job with
 // each cost type written as the rule reads it -- every report, floor, trade,
-// tick and grouping, and the workbook. The desktop 3.11 (being built in
-// parallel) follows the rule: when the desktop source read here is one
-// that does, the job is ALSO compared as it is, and this says so. The
-// cross-check against the 3.11 build runs at the end of v36.
+// tick and grouping, and the workbook. The desktop 3.11 follows the rule:
+// when the desktop source read here is one that does (its _is_labor), the
+// job is ALSO compared as it is, every case and the workbook, and this says
+// so (PTT_DESKTOP_SRC at a 3.11 build's pdf_fast_viewer.py).
 const ruleCt = v => (typeof v === 'string' && v.trim().toLowerCase() === 'labor' ? 'labor' : 'material');
 const ODD_JOB = structuredClone(JOB);
 {
@@ -877,7 +903,7 @@ const ruled = job => {
   return out;
 };
 const deskRuled = await deskRun(ruled(ODD_JOB), CASES);
-const deskOddAsIs = await deskRun(ODD_JOB, [CASES[0]]);
+const deskOddAsIs = await deskRun(ODD_JOB, CASES);
 {
   const PO = project(ODD_JOB);
   const n = compareJob(deskRuled, PO, 'odd cost types: ');
@@ -899,12 +925,111 @@ const deskOddAsIs = await deskRun(ODD_JOB, [CASES[0]]);
     /Deck labor/.test(laborSect) && /Framing labor for Floor A768sq ft/.test(laborEst) && /16d Common nails for Deck labor400EA/.test(laborEst),
     `${strip(laborSect)}\n         ${laborEst}`);
   const secTotals = html => [...html.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => `${m[1]} ${strip(m[2])}`);
-  if (J(secTotals(deskOddAsIs.html.c0)) === J(secTotals(deskRuled.html.c0))) {
-    console.log('    (the desktop source here reads cost types by the rule: the job compared as it is too)');
-    compareJob(deskOddAsIs, PO, 'odd cost types, as they are: ', [CASES[0]]);
+  if (deskOddAsIs.rule) {
+    // a desktop that says it reads the rule (3.11's _is_labor) is held to
+    // it: the job as it is, every case and the workbook, == the web's
+    console.log('    (the desktop source here reads cost types by the rule: the job compared as it is too, every case)');
+    ok('odd cost types: the desktop that reads the rule prints the same section totals on the job as it is as on the job ruled',
+      J(secTotals(deskOddAsIs.html.c0)) === J(secTotals(deskRuled.html.c0)),
+      `${J(secTotals(deskOddAsIs.html.c0))}\n         vs ${J(secTotals(deskRuled.html.c0))}`);
+    const nAsIs = compareJob(deskOddAsIs, PO, 'odd cost types, as they are: ');
+    ok('odd cost types, as they are: every case compared', nAsIs === CASES.length, `${nAsIs}`);
+    compareBands(deskOddAsIs, PO, 'odd cost types, as they are: ', CASES);
+    await grandChecks(ODD_JOB, deskOddAsIs.html.c0, 'odd cost types, as they are: ');
+  } else if (J(secTotals(deskOddAsIs.html.c0)) === J(secTotals(deskRuled.html.c0))) {
+    ok('odd cost types: a desktop source without the rule (_is_labor) still prints the ruled job\'s totals -- which is it?',
+      false, DESKTOP_SRC);
   } else {
     console.log('    KNOWN: the desktop source here (3.10) leaves \'Labor\', \'sub\' and blank cost types out of both '
-      + 'sections; compared with the rule instead. Cross-check with the desktop 3.11 build at the end of v36.');
+      + 'sections; compared with the rule instead. Set PTT_DESKTOP_SRC to a 3.11 build to compare it as it is.');
+  }
+}
+
+console.log('-- 12b. every way a cost type is written, on items, lines and counted nails and screws --');
+// 'Labor', 'LABOR', ' labor ', ' LABOR<tab>' are LABOR; '', null, none at
+// all, 'material', 'Material' and 'x' are MATERIAL -- on items and on lines,
+// and on counted lines whose boxes are shared by name: SDS A ('LABOR') and
+// SDS C ('Labor') are one screw at one box price, both LABOR, one set of
+// boxes; 8d nails (null and 'material'), 8D YARD ('' and none) and Gun nail
+// 8d ('Material') one nail, all MATERIAL, one set of boxes; 16d Common nails
+// is LABOR (' labor ', 'labor') on two items and MATERIAL (null) on one, so
+// it buys its own boxes, apart from 16D YARD ('Labor'). Compared with the
+// desktop's Report Center on the job written as the rule reads it (any
+// source), and as it is when the source reads the rule (3.11).
+const noCt = o => { delete o.cost_type; return o; };
+const CT_JOB = { 0: [
+  item('Crew A', 'Level 1', 'Framing', [
+    line('Crew hours', 10, 'hr', 50.0, 'LABOR'),
+    nails('16d Common nails', 1841, 2500, 45.0, ' labor ', { framing_key: K16 }),
+    nails('16D YARD', 700, 2500, 45.0, 'Labor', { framing_key: K16 }),
+    nails('SDS C', 45, 100, 30.0, 'Labor', { framing_key: KSDS, category: 'Hardware' }),
+  ], 'Labor', 1.0),
+  item('Floor M', 'Level 1', 'Framing', [
+    line('2x10 joist', 100, 'LF', 2.0, 'material'),
+    nails('8d nails', 600, 5000, 49.99, null, { framing_key: K8 }),
+    nails('8D YARD', 615, 5000, 49.99, '', { framing_key: K8 }),
+    nails('Gun nail 8d', 900, 5000, 49.99, 'Material', { framing_key: K8 }),
+    noCt(line('Plywood', 10, 'EA', 30.0)),
+    nails('16d Common nails', 1200, 2500, 45.0, null, { framing_key: K16 }),
+  ], null, 0.5),
+  item('Floor N', 'Level 2', 'Framing', [
+    nails('8d nails', 300, 5000, 49.99, 'material', { framing_key: K8 }),
+    noCt(nails('8D YARD', 450, 5000, 49.99, 'material', { framing_key: K8 })),
+    nails('SDS A', 130, 100, 30.0, 'LABOR', { framing_key: KSDS, category: 'Hardware' }),
+    nails('SDS B', 70, 100, 30.0, 'x', { framing_key: KSDS, category: 'Hardware' }),
+    line('Strap labor', 12, 'hr', 40.0, ' labor ', { category: 'Hardware' }),
+  ], 'Material', 0.75),
+  noCt(item('Helper', 'Level 2', 'Decking', [line('Deck labor', 200, 'sq ft', 3.0, ' labor ')])),
+  item('Lead', 'Level 2', 'Decking', [nails('16d Common nails', 300, 2500, 45.0, 'labor', { framing_key: K16 })], '', 2.0),
+  item('Boss', 'Level 1', 'Decking', [], ' LABOR\t', 3.0),
+] };
+// the rule's reading, written out: 'labor' or 'material' on every item and
+// line, none left without one
+const ruledAll = job => {
+  const out = structuredClone(job);
+  for (const items of Object.values(out)) {
+    for (const m of items) {
+      m.cost_type = ruleCt(m.cost_type);
+      for (const ai of m.associated_items || []) ai.cost_type = ruleCt(ai.cost_type);
+    }
+  }
+  return out;
+};
+{
+  const deskCt = await deskRun(ruledAll(CT_JOB), CASES);
+  const PC = project(CT_JOB);
+  const n = compareJob(deskCt, PC, 'every way written: ');
+  ok('every way written: every case compared', n === CASES.length, `${n}`);
+  compareBands(deskCt, PC, 'every way written: ', CASES);
+  await grandChecks(CT_JOB, deskCt.html.c0, 'every way written: ');
+  // the job is the case: the desktop's Quantity Summary on it, section by
+  // section, is what the rule says (and the web's == it, above)
+  const rc = CASES.find(c => c.key === 'rollup' && c.floor === null && c.trade === null);
+  const rows = rollupRows(deskCt.html[rc.id], true);
+  const at = rows.findIndex(r => r[0] === 'total');
+  const lab = rows.slice(0, at).map(r => r[0]);
+  const mat = rows.slice(at + 1).filter(r => r[0] !== 'total').map(r => r[0]);
+  ok('every way written: LABOR holds the \'Labor\', \' LABOR<tab>\' items and the \'LABOR\', \' labor \' lines',
+    J(lab) === J(['16d Common nails', 'Boss', 'Crew A', 'Crew hours', 'Deck labor', 'SDS C', 'Strap labor']), J(lab));
+  ok('every way written: MATERIAL holds the null, blank, none, \'Material\' items and lines',
+    J(mat) === J(['16d Common nails', '2x10 joist', '8d nails', 'Floor M', 'Floor N', 'Helper', 'Lead', 'Plywood', 'SDS B']), J(mat));
+  const said = rows.map(r => r[1]).join(' ');
+  ok('every way written: SDS A (\'LABOR\') and SDS C (\'Labor\') share their boxes; 8d under 3 names (null, blank, none, \'Material\') share theirs',
+    /one nail under 2 names at one box price, boxed together \(“SDS C” and “SDS A”\)/.test(said)
+    && /one nail under 3 names at one box price, boxed together \(“8d nails”, “8D YARD” and “Gun nail 8d”\)/.test(said)
+    && /the lines of “16d Common nails” are both labor and material on the job, so each buys its own boxes/.test(said), said);
+  const csvCt = R.collectRows(PC, label, {}).map(r => `${r.ItemName}=${r.ItemCostType}`);
+  ok('every way written: the CSV\'s ItemCostType, row by row, is the rule\'s',
+    J(csvCt) === J(R.collectRows(project(ruledAll(CT_JOB)), label, {}).map(r => `${r.ItemName}=${r.ItemCostType}`))
+    && ['Boss=Labor', 'Crew A=Labor', 'Helper=Material', 'Lead=Material', 'Floor M=Material'].every(s => csvCt.includes(s)), J(csvCt));
+  if (deskOddAsIs.rule) {
+    const deskCtAsIs = await deskRun(CT_JOB, CASES);
+    const nAsIs = compareJob(deskCtAsIs, PC, 'every way written, as it is: ');
+    ok('every way written, as it is: every case compared', nAsIs === CASES.length, `${nAsIs}`);
+    compareBands(deskCtAsIs, PC, 'every way written, as it is: ', CASES);
+    await grandChecks(CT_JOB, deskCtAsIs.html.c0, 'every way written, as it is: ');
+    ok('every way written, as it is: the desktop prints every report as it does on the job ruled',
+      CASES.every(c => deskCtAsIs.html[c.id] === deskCt.html[c.id]));
   }
 }
 
@@ -1016,5 +1141,5 @@ const deskNameless = await deskRun(NAMELESS_JOB, NAMELESS_CASES);
     est.includes('(material)'), J(est));
 }
 
-console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop 3.10 Report Center's`);
+console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop ${desk.rule ? '(3.11, the cost type rule)' : '3.10'} Report Center's (${DESKTOP_SRC})`);
 process.exit(fails ? 1 : 0);

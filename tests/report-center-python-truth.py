@@ -5,7 +5,8 @@
 stdin is JSON {"job": {page: [items]}, "cases": [{id, key, floor, trade,
 materials, groupBy, costs, subtotals}]}. Prints JSON {"floors": [...],
 "trades": [...], "html": {id: the report's HTML, or null when the combo has
-no such choice}} -- what ReportCenterDialog._build_html makes with its own
+no such choice}, "rule": whether the source reads cost types by the one
+rule} -- what ReportCenterDialog._build_html makes with its own
 combos and ticks set, nothing lifted or copied.
 """
 import io
@@ -35,7 +36,11 @@ def main():
     d = V.ReportCenterDialog(meas, lambda pg: "X1.0", {"project_name": "Job"})
     keys = [k for k, _l, _t in d.REPORTS]
     combo = lambda c: [c.itemData(i) for i in range(1, c.count())]
-    out = {"floors": combo(d._floor_combo), "trades": combo(d._trade_combo), "html": {}}
+    out = {"floors": combo(d._floor_combo), "trades": combo(d._trade_combo), "html": {},
+           # does this source read cost types by the one rule ('labor' in any
+           # capitals is LABOR, anything else MATERIAL)? 3.11 has _is_labor;
+           # 3.10 compares with 'labor' alone
+           "rule": callable(getattr(V, "_is_labor", None))}
     for case in req["cases"]:
         d._applying = True
         fl, tr = case["floor"], case["trade"]
