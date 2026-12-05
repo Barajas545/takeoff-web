@@ -316,6 +316,31 @@ T.jobs.forEach((job, i) => {
     counted.every(a => csv.includes(String(a.qty))) && !/whole job/.test(csv));
 });
 
+{
+  // desktop 3.10: the jobs with the 16d under his yard's name -- the
+  // comparisons above can see the pooling only if these words are there
+  const all = T.jobs.slice(7).map(job => {
+    const items = job.map(([name, floor, it, ct], k) => ({
+      ...structuredClone(it), type: 'area', name, label: name, floor_level: floor, category: `Framing ${floor}`,
+      cost_type: ct || 'material', value: 768, ppf: 10, visible: true, sort_order: k + 1,
+      points: [[0, 0], [320, 0], [320, 240], [0, 240]],
+    }));
+    const p = new Project();
+    p.loadFrom({ metadata: { project_name: 'Job', page_labels: ['X1.0'], dpi: 150 },
+      measurements: { 0: items }, annotations: {}, pageCount: 1 });
+    const opts = { groupBy: 'ft', notes: false, sheets: false, materials: true, subtotals: true,
+      costs: true, totalsOnly: false };
+    return ['rollup', 'matlist', 'estimate', 'mto'].map(k => strip(R.buildReportHtml(p, () => 'X1.0', k, {}, opts)))
+      .join(' ');
+  });
+  const has = (i, re) => ok(`3.10 job ${i + 7}: the reports say ${re}`, re.test(all[i]), all[i].slice(0, 300));
+  has(0, /one nail under 2 names at one box price, boxed together/);
+  has(1, /the same nail, priced differently|are one nail priced differently/);
+  has(2, /is labor and .* is material|is material and .* is labor/);
+  has(3, /BOX bought by older items/);
+  has(4, /carry more than one box price \(\$12\.00 and \$45\.00\)/);
+}
+
 console.log('-- 4. the Materials manager: edit, remove, OK --');
 const webItems = [];
 T.scen.forEach((sc, i) => {
@@ -403,7 +428,7 @@ ok('the CSV never boxes: no boxOf in its writer',
   ok('the workbook keeps each line\'s count: boxOf only picks the price format, the boxes come from wholeBoxRest',
     (wb.match(/boxOf/g) || []).length === 2
     && (wb.match(/mat\.boxOf && mat\.boxPrice \? 'money6' : 'money'/g) || []).length === 2
-    && /H\.wholeBoxRest\(items\)/.test(wb) && /cell\(gNumber\(mat\.qty\), 'general'\)/.test(wb));
+    && /H\.wholeBoxRest\(items, poolPlanOf\(project\)\)/.test(wb) && /cell\(gNumber\(mat\.qty\), 'general'\)/.test(wb));
 }
 const pv = await readFile(new URL('../js/core/project.js', import.meta.url), 'utf-8');
 const promote = desk.match(/_PROMOTE_KEYS = \(([\s\S]*?)\)/);

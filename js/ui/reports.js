@@ -30,7 +30,10 @@ import { CountingModel, valueLine } from '../core/counting.js';
 import * as H from './report-html.js';
 import { pyG, pyIntStr, pyRound, pyStrFloat } from '../core/pyformat.js';
 import { itemCost, finiteOrZero } from '../core/measure.js';
-import { countedBoxOf, countedBoxPrice, boxPriceWords } from '../core/framing-lines.js';
+import {
+  countedBoxOf, countedBoxPrice, boxPriceWords, nailIdentity, jobPoolPlan,
+} from '../core/framing-lines.js';
+import { NON_TAKEOFF } from '../core/revisions.js';
 import {
   WEB_TAKEOFF, inTakeoffList, hasOtherTakeoffs, takeoffListLabel, otherTakeoffs, otherTakeoffsWords,
 } from '../core/takeoff-lists.js';
@@ -532,6 +535,13 @@ export function collectItems(project, pageLabel, filters = {}) {
           // ...and its price is the price of ONE BOX (desktop 3.09); `rate`
           // stays per nail, so qty x rate is the item's share of a box
           boxPrice: countedBoxPrice(line),
+          // ...and what nail it is, whatever its name (desktop 3.10: the
+          // job's boxes are pooled by it), on a counted line and on an older
+          // item's own box line
+          nail: (countedBoxOf(line) || String(line.unit || '').trim().toUpperCase() === 'BOX')
+            ? nailIdentity(line) : '',
+          // ...and its cost type as the file holds it, as the pool reads it
+          poolCt: 'cost_type' in line ? line.cost_type : 'material',
         });
       }
       if (linesOnly) {
@@ -551,6 +561,51 @@ export function collectItems(project, pageLabel, filters = {}) {
     }
   }
   return out;
+}
+
+// ── the job's nail boxes: which names share them ───────────────────────────
+
+/**
+ * Every counted nail and screw line of the takeoff the reports are of, as
+ * the reports read them (desktop _job_lines): the pool's entries [name, box
+ * size, count, box price, its own money, nail, cost type], over every
+ * counted item whatever a report is filtered to.
+ */
+export function jobLines(project) {
+  const model = countingOf(project);
+  const keep = mainKeep(model.countedFilter());
+  const out = [];
+  const keys = Object.keys(project.measurements).map(Number).filter(Number.isInteger)
+    .sort((a, b) => a - b);
+  for (const pg of keys) {
+    for (const m of project.measurements[pg] || []) {
+      if (!m || typeof m !== 'object' || Array.isArray(m) || m.group_child
+        || NON_TAKEOFF.has(m.type || '')) continue;
+      if (!keep(pg, m)) continue;
+      const pv = m.value || 0;
+      for (const ai of Array.isArray(m.associated_items) ? m.associated_items : []) {
+        const per = countedBoxOf(ai);
+        if (!per) continue;
+        const q = assemblyTotal(ai, pv);
+        const rate = Number(ai.unit_cost || 0);
+        if (!Number.isFinite(q) || Number.isNaN(rate)) continue;
+        out.push(H.poolEntry({ name: ai.name, boxOf: per, qty: q, boxPrice: countedBoxPrice(ai),
+          cost: q * rate, nail: nailIdentity(ai), poolCt: 'cost_type' in ai ? ai.cost_type : 'material' }));
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Which names of one nail share their boxes, decided ONCE over the job's
+ * counted lines (desktop 3.10 _job_pool_plan): every report passes it, so
+ * the Estimate, the Material Takeoff, the Material List, the Quantity
+ * Summary and the workbook share the same boxes on the whole job and on
+ * every floor.
+ */
+export function poolPlanOf(project) {
+  return jobPoolPlan(jobLines(project));
 }
 
 // ── CSV ───────────────────────────────────────────────────────────────────
@@ -660,7 +715,7 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
   // rest of the boxes, so GRAND TOTAL is the Estimate Summary's -- and still
   // the sum of the Total cells above it.
   const BOX_REST_NAME = 'Counted nails and screws: the rest of the whole boxes';
-  const rest = H.wholeBoxRest(items);
+  const rest = H.wholeBoxRest(items, poolPlanOf(project));
   const restRow = rest && Math.abs(rest.money) > 0.004 ? rest : null;
   if (restRow) {
     s1.push([
@@ -1031,6 +1086,8 @@ function buildReportBody(project, pageLabel, key, filters, options) {
   // Always collect everything; the cost split happens after the materials have
   // been promoted, never before.
   const all = collectItems(project, pageLabel, { ...filters, costType: 'all' });
+  // which names of one nail share boxes: the job's, whatever the filters
+  const plan = poolPlanOf(project);
 
   if (key === 'matlist') {
     // the filters' own words, as the desktop's combos read them: a list of
@@ -1044,7 +1101,7 @@ function buildReportBody(project, pageLabel, key, filters, options) {
     const rows = options && options.materials === false
       ? all.filter(e => e.costType === 'material').map(e => ({ ...e, materials: [] }))
       : flattenFor(all, 'material');
-    return H.matListHtml(md, rows, options, takeoffName, filtered);
+    return H.matListHtml(md, rows, options, takeoffName, filtered, plan);
   }
 
   const head = H.docHeader(md, title, SUBTITLES[key], takeoffName);
@@ -1059,11 +1116,11 @@ function buildReportBody(project, pageLabel, key, filters, options) {
   }
   if (key === 'windows') return head + H.scheduleHtml(items, 'window');
   if (key === 'doors') return head + H.scheduleHtml(items, 'door');
-  if (key === 'rollup') return head + H.rollupHtml(items, options);
+  if (key === 'rollup') return head + H.rollupHtml(items, options, plan);
   // The promoted lists already hold their materials as rows, so the nesting
   // pass must not run again over them.
   const opts = (key === 'mto' || key === 'labor')
-    ? { ...options, materials: false } : options;
+    ? { ...options, materials: false, plan } : { ...options, plan };
   return head + H.groupedHtml(items, opts);
 }
 

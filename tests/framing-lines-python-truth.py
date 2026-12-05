@@ -126,10 +126,14 @@ for _n in TREE.body:
         for _t in _n.targets:
             if isinstance(_t, ast.Name):
                 TOP.setdefault(_t.id, _n)
-MODULE_SEED = ["_counted_box_of", "_job_boxes", "_count_words",
+MODULE_SEED = ["_counted_box_of", "_count_words",
                # desktop 3.09: a counted line is priced by the BOX
                "_counted_box_price", "_box_price_words", "_job_box_money",
-               "_job_box_said", "_catalog_box_size"]
+               "_job_box_said", "_catalog_box_size",
+               # desktop 3.10: the job's boxes shared by one nail at one box
+               # price, decided once over the job, and the words saying so
+               "_pool_rows", "_job_pool_plan", "_job_lines", "_nail_of", "_pool_key",
+               "_pooled_names_words", "_apart_words", "_apart_sentences"]
 RC = ["_unit_totals", "_fmt_qty", "_rollup_html", "_matlist_html", "_matlist_band", "_esc",
       # 3.09: the Rate cell, the counted lines a total holds, and the
       # Estimate / Material Takeoff engine that charges the whole boxes
@@ -376,7 +380,7 @@ POOLS = [
     [],
 ]
 pool_truth = [F.pool_boxes(p) for p in POOLS]
-jobbox_truth = [NS["_job_boxes"](p) for p in POOLS]
+jobbox_truth = [NS["_job_box_money"](p) for p in POOLS]
 
 ENTRIES = []
 for i, m in enumerate(counted[:10]):
@@ -599,8 +603,27 @@ def dialog_of(costs, floor=None):
     return d
 
 
-def report_of(rows, costs):
+def plan_of(job):
+    """The job's decision which names share boxes, as the Report Center's
+    _collect makes it (_job_pool_plan over _job_lines of the whole store)."""
+    return NS["_job_pool_plan"]([x[0] for x in NS["_job_lines"]({0: store_of(job)}, None)])
+
+
+def store_of(job):
+    items = []
+    for k, ent in enumerate(job):
+        nm, fl, it = ent[:3]
+        m = copy.deepcopy(it)
+        m.update({"type": "area", "name": nm, "label": nm, "floor_level": fl,
+                  "category": "Framing " + fl, "cost_type": ent[3] if len(ent) > 3 else "material",
+                  "value": 768})
+        items.append(m)
+    return items
+
+
+def report_of(rows, costs, plan=None):
     d = dialog_of(costs)
+    d._pool_plan = plan
     return {"rollup": d._rollup_html(copy.deepcopy(rows)), "matlist": d._matlist_html(copy.deepcopy(rows))}
 
 
@@ -612,7 +635,10 @@ def mat(ai, fl="", cat=""):
             "name": (ai.get("name") or "").strip() or "(material)", "qty": q,
             "unit": ai.get("unit", "each"), "rate": r, "cost": q * r,
             "purpose": (ai.get("purpose") or "").strip(), "notes": "", "sheet": "X1.0",
-            "box_of": NS["_counted_box_of"](ai), "box_price": NS["_counted_box_price"](ai)}
+            "box_of": NS["_counted_box_of"](ai), "box_price": NS["_counted_box_price"](ai),
+            # what nail it is (3.10), as _collect reads it
+            "nail": (NS["_nail_of"](ai) if (NS["_counted_box_of"](ai) or str(
+                ai.get("unit") or "").strip().upper() == "BOX") else "")}
 
 
 def price_nails(item, box_price):
@@ -648,6 +674,38 @@ JOBS.append([("Floor 1", "Level 1", p45), ("Floor 2", "Level 2", p50),
 JOBS.append([("Floor 1", "Level 1", p45)])
 JOBS.append([("Labor floor", "Level 1", p45, "labor"), ("Floor 2", "Level 2", p50)])
 JOBS.append([("Labor floor", "Level 1", p45, "labor")])
+
+
+def rename_16d(item, name, box_price=None, ctype=None):
+    """His yard's name on the item's 16d line (counted or boxed), the price
+    of one box typed on it, the line set to Labor: what the desktop 3.10
+    boxes by the nail, not the name."""
+    for ai in item["associated_items"]:
+        if str(ai.get("name") or "").lower().startswith("16d") and (
+                F.is_counted_line(ai) or str(ai.get("unit") or "").upper() == "BOX"):
+            ai["name"] = name
+            if box_price is not None and F.is_counted_line(ai):
+                ai["unit_cost"] = box_price / float(ai["box_of"])
+            if ctype:
+                ai["cost_type"] = ctype
+    return item
+
+
+# desktop 3.10: the 16d under his yard's name at the same box price (one
+# set of boxes), at another price (apart, said why), set to Labor (apart:
+# labor and material), and an older floor's boxed 16d under the yard name
+y45 = rename_16d(price_nails(framed_floor(), 45.0), "16D YARD SKU 4471")
+y60 = rename_16d(price_nails(framed_floor(), 45.0), "16D YARD SKU 4471", box_price=60.0)
+yl = rename_16d(price_nails(framed_floor(), 45.0), "16D YARD SKU 4471", ctype="labor")
+oy = rename_16d(framed_floor(stamp=False), "16D YARD SKU 4471")
+JOBS.append([("Floor 1", "Level 1", p45), ("Yard floor", "Level 2", y45)])
+JOBS.append([("Floor 1", "Level 1", p45), ("Yard floor", "Level 2", y60), ("Old floor", "Level 1", old)])
+JOBS.append([("Floor 1", "Level 1", p45), ("Yard labor", "Level 2", yl)])
+JOBS.append([("Floor 1", "Level 1", p45), ("Yard floor", "Level 1", y45), ("Old yard", "Level 2", oy),
+             ("Old floor", "Level 1", old)])
+# one floor's lines priced two ways on the job, the other's alike
+JOBS.append([("Floor 1", "Level 1", rename_16d(price_nails(framed_floor(), 12.0), "16D YARD SKU 4471")),
+             ("Floor 2", "Level 2", y45), ("Floor 3", "Level 2", p45)])
 
 
 def rows_of(job, floor=None):
@@ -700,15 +758,18 @@ report_truth = []
 for job in JOBS:
     rows = rows_of(job)
     t = {}
+    plan = plan_of(job)
     for c in ("yes", ""):
-        t[c] = report_of(rows, c)
+        t[c] = report_of(rows, c, plan)
         d = dialog_of(c)
+        d._pool_plan = plan
         t[c]["estimate"] = d._grouped_html(copy.deepcopy(rows), "Estimate Summary")
         t[c]["mto"] = d._grouped_html(mto_rows(copy.deepcopy(rows), "material"),
                                       "Material Takeoff", want=("material",))
         t[c]["labor"] = d._grouped_html(mto_rows(copy.deepcopy(rows), "labor"),
                                         "Labor Estimate", want=("labor",))
         fd = dialog_of(c, "Level 1")
+        fd._pool_plan = plan
         t[c]["matlistL1"] = fd._matlist_html(rows_of(job, "Level 1"))
     t["csv"] = csv_of(job)
     report_truth.append(t)
@@ -748,7 +809,7 @@ money_truth = [NS["_job_box_money"](c) for c in MONEY_CASES]
 said_truth = []
 for c in MONEY_CASES:
     for kw in ({}, {"away": 3.5, "away_name": "LABOR"}, {"away": 0.001, "away_name": "MATERIAL"},
-               {"older": {"16d gun nail": 2, "a": 1}}, {"older": {"8d ring": 1.5}}):
+               {"older": {"name:16d gun nail": 2, "name:a": 1}}, {"older": {"name:8d ring": 1.5}}):
         said_truth.append({"case": MONEY_CASES.index(c), "kw": kw,
                            "said": NS["_job_box_said"](NS["_job_box_money"](c), **kw)})
 # the shelf itself
