@@ -146,7 +146,10 @@ STUBS = {
     # the two class constants come from the class's own lines (CLASS_CONSTS)
     "ReportCenterDialog": {"_floor_combo", "_trade_combo", "_meas",
                            "_counted", "_label_fn", "_rev_suffix", "_cb_dims",
-                           "NON_ITEM_TYPES", "DIMENSION_TYPE"},
+                           "NON_ITEM_TYPES", "DIMENSION_TYPE",
+                           # written by _collect (3.10: which names share nail
+                           # boxes, decided once over the job), read by no row
+                           "_pool_plan"},
 }
 
 # Class-level constants a lifted method reads off `self`, taken from the
