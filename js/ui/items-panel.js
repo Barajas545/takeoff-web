@@ -33,7 +33,7 @@ import {
 } from '../core/takeoff-lists.js';
 import { pyFixed } from '../core/pyformat.js';
 import { itemCost } from '../core/measure.js';
-import { isApplied } from '../core/framing-lines.js';
+import { isApplied, isLaborCost } from '../core/framing-lines.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
 const EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
@@ -463,7 +463,7 @@ export class ItemsPanel extends EventTarget {
         // always list what is in the project even when it is filtered out.
         if (!floorsAll.includes(fl)) floorsAll.push(fl);
         if (!catsAll.includes(cat)) catsAll.push(cat);
-        if (this.costFilter !== 'all' && (m.cost_type || 'material') !== this.costFilter) continue;
+        if (this.costFilter !== 'all' && (isLaborCost(m.cost_type) ? 'labor' : 'material') !== this.costFilter) continue;
         if (this.floorFilter !== null && fl !== this.floorFilter) continue;
         if (this.groupFilter !== null && cat !== this.groupFilter) continue;
         all.push([Number(key), m]);
@@ -480,7 +480,7 @@ export class ItemsPanel extends EventTarget {
       for (const m of p.measurements[key]) {
         if (m.type !== 'group' || m.group_child) continue;
         if (!inList(m)) continue;             // another takeoff's Group
-        if (this.costFilter !== 'all' && (m.cost_type || 'material') !== this.costFilter) continue;
+        if (this.costFilter !== 'all' && (isLaborCost(m.cost_type) ? 'labor' : 'material') !== this.costFilter) continue;
         if (this.floorFilter !== null && classStrip(m.floor_level) !== this.floorFilter) continue;
         if (this.groupFilter !== null && classStrip(m.category) !== this.groupFilter) continue;
         boxes.push(m);
@@ -1107,7 +1107,7 @@ export class ItemsPanel extends EventTarget {
     const nm = document.createElement('div');
     nm.className = 'nm';
     const badge = document.createElement('span');
-    const labor = (m.cost_type || 'material') === 'labor';
+    const labor = isLaborCost(m.cost_type);
     badge.className = `badge ${labor ? 'L' : 'M'}`;
     badge.textContent = labor ? 'L' : 'M';
     badge.title = labor ? 'Labor item' : 'Material item';

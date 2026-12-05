@@ -23,6 +23,9 @@
 //      web's result
 //   5. a floor of several rooms: the main shape's pieces and notes pinned
 //   6. the reports' wiring, by text
+//   8. the cost type rule (the decision of 2026-12-05): isLaborCost ==
+//      Python's v.strip().lower() == 'labor', the job's boxes read it, and
+//      every web reader of cost_type asks it (by text)
 //
 // Needs the desktop source (PTT_DESKTOP_SRC): it SKIPS without it.
 import { execFile } from 'node:child_process';
@@ -524,6 +527,80 @@ console.log('-- 7. a framed item changed here: what did not follow, said plainly
   ok('the canvas says it after a reshape and a Delete; the item menu\'s Delete too',
     (ctl.match(/framedSay\(/g) || []).length === 2 && /framedProbe\(\[press\.id\]\)/.test(ctl)
     && /framedProbe\(here\)/.test(ctl) && /framedProbe\(\[item\._uid\]\)/.test(mjs));
+}
+
+console.log('-- 8. the cost type rule (the decision of 2026-12-05): one predicate, every reader --');
+{
+  // 'labor' in any capitalization, spaces around it trimmed as Python's
+  // str.strip() trims them, is LABOR; anything else is MATERIAL
+  const vals = ['labor', 'Labor', 'LABOR', ' labor ', '\tLaBoR\n', '\x1clabor\x1f', '\u00a0labor\u3000',
+    '\ufefflabor', 'labour', 'labor x', 'l abor', 'material', 'Material', 'sub', '', '   ', null, 0, 1, true, ['labor']];
+  const py = await new Promise((resolve, reject) => {
+    const p = execFile('python', ['-B', '-c', [
+      'import json, sys',
+      'vals = json.loads(sys.stdin.buffer.read().decode("utf-8"))',
+      'print(json.dumps([isinstance(v, str) and v.strip().lower() == "labor" for v in vals]))',
+    ].join('\n')], { windowsHide: true }, (err, o) => (err ? reject(err) : resolve(JSON.parse(o))));
+    p.stdin.end(JSON.stringify(vals));
+  });
+  const web = vals.map(v => FL.isLaborCost(v));
+  ok('isLaborCost == Python\'s v.strip().lower() == "labor" on a string, false on anything else',
+    JSON.stringify(web) === JSON.stringify(py), `${JSON.stringify(web)}\n         vs ${JSON.stringify(py)}`);
+  ok('...the cases are the cases (\'Labor\' and \' LABOR \' are labor; \'labour\', blank and none are not)',
+    py[1] && py[3] && py[5] && !py[7] && !py[8] && !py[14] && !py[16]);
+  // the job's boxes keep lines apart by the same rule: 'Labor' is labor,
+  // 'sub' and blank are material
+  const ent = ct => ['16d', 2500, 1000, 45.0, 18.0, 'n16', ct];
+  const ctOf = ct => (FL.jobBoxMoney([ent(ct)], null)[0] || {}).ctype;
+  ok('the job\'s boxes read a line\'s cost type by the same rule',
+    ctOf('Labor') === 'labor' && ctOf(' LABOR ') === 'labor' && ctOf('sub') === 'material'
+    && ctOf('') === 'material' && ctOf(undefined) === 'material',
+    JSON.stringify(['Labor', ' LABOR ', 'sub', '', undefined].map(ctOf)));
+  const two = FL.jobBoxMoney([ent('Material'), ent('sub')], null);
+  ok('...so a \'Material\' line and a \'sub\' line of one nail at one price share their boxes',
+    two.length === 1 && two[0].boxes === 1, JSON.stringify(two.map(r => [r.name, r.boxes, r.ctype])));
+
+  // Every web reader of cost_type asks the one predicate (isLaborCost, or
+  // costTypeOf / costRadios, which ask it). A line that reads .cost_type
+  // any other way is listed here, or it fails: a reader that compares the
+  // text itself put 'Labor' under MATERIAL on one screen and LABOR on the
+  // next.
+  const ALLOWED = [
+    // writes, not reads: the form's own value and the last-used one carried on
+    /cost_type: patch\.cost_type/,
+    /if \(spec\.cost_type !== undefined\) this\._lastCostType = spec\.cost_type;/,
+    // the raw text handed to the job's boxes, which read it by the rule (poolCtype)
+    /poolCt: 'cost_type' in (?:line|ai) \? (?:line|ai)\.cost_type : 'material'/,
+  ];
+  const walk = async dir => {
+    const { readdir } = await import('node:fs/promises');
+    const out = [];
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) out.push(...await walk(p));
+      else if (e.name.endsWith('.js')) out.push(p);
+    }
+    return out;
+  };
+  const jsDir = fileURLToPath(new URL('../js/', import.meta.url));
+  const bad = [];
+  let readers = 0;
+  for (const f of await walk(jsDir)) {
+    const lines = (await readFile(f, 'utf-8')).split('\n');
+    lines.forEach((ln, i) => {
+      if (/^\s*(\/\/|\*|\/\*)/.test(ln)) return;
+      if (!/[.[]['"]?cost_type\b/.test(ln)) return;
+      readers += 1;
+      if (/(?:isLaborCost|costTypeOf|costRadios)\([^)]*cost_type/.test(ln)) return;
+      if (ALLOWED.some(re => re.test(ln))) return;
+      bad.push(`${path.relative(jsDir, f)}:${i + 1}: ${ln.trim()}`);
+    });
+  }
+  ok('every web reader of cost_type asks the one rule (isLaborCost)', bad.length === 0 && readers >= 15,
+    `${readers} readers; not by the rule:\n         ${bad.join('\n         ')}`);
+  const dsrc = await readFile(new URL('../js/ui/dialogs.js', import.meta.url), 'utf-8');
+  ok('...the forms\' Material / Labor choice ticks Labor for \'Labor\' (costRadios reads by the rule)',
+    /const ticked = isLaborCost\(current\) \? 'labor' : 'material';/.test(dsrc) && /r\.checked = ticked === v;/.test(dsrc));
 }
 
 console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- a framed item's lines read, edit and box as the desktop's own functions`);

@@ -411,11 +411,26 @@ export function boxPriceCents(bp) {
   return Math.abs(f * 100 - c) < 1e-6 ? c : null;
 }
 
-/** framing._pool_ctype: an entry's cost type, 'material' when it has none. */
+/**
+ * THE cost type rule (the estimator's decision of 2026-12-05): an item or a
+ * line is LABOR when its cost_type is 'labor' in any capitalization, spaces
+ * around it trimmed ('Labor', ' LABOR '); everything else -- blank, missing,
+ * 'material', anything else a file holds -- is MATERIAL. Every web reader of
+ * cost_type asks this one function (reports, exports, the box pool, the Items
+ * list, the forms), so one item is never LABOR on one screen and MATERIAL on
+ * another. A READER only: what the web writes is never rewritten by it.
+ *
+ * (The desktop 3.10 reads 'labor' alone and leaves any other text out of
+ * both report sections; the desktop 3.11 follows this rule.)
+ */
+export function isLaborCost(v) {
+  return typeof v === 'string' && pyStrip(v).toLowerCase() === 'labor';
+}
+
+/** An entry's cost type as the job's boxes keep lines apart by it: 'labor'
+ *  or 'material', by the one rule (isLaborCost). */
 function poolCtype(e) {
-  const ct = e.length > 6 ? e[6] : null;
-  const s = pyStrip(pyTruthy(ct) ? pyStr(ct) : 'material').toLowerCase();
-  return s || 'material';
+  return isLaborCost(e.length > 6 ? e[6] : null) ? 'labor' : 'material';
 }
 
 const atomKey = (low, per) => `${low}\x00${per}`;

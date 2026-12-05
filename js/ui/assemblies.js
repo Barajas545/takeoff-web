@@ -20,7 +20,7 @@ import { pyG, pyMoney } from '../core/pyformat.js';
 import {
   lineKey, lineRole, lineAddRoles, addRoleOf, numWords, extraWords, isApplied,
   rolesOf, roleWords, isPlainRole, EXCLUDED_MARK, LINE_OUT_PREFIX, countedBoxOf, countedBoxPrice, boxPriceWords, countWords, catalogBoxSize,
-  QTY_FROM_COUNT_KEY, pyFloat0,
+  QTY_FROM_COUNT_KEY, pyFloat0, isLaborCost,
 } from '../core/framing-lines.js';
 import { pyFixed, pyRound } from '../core/pyformat.js';
 
@@ -240,7 +240,7 @@ export function openAssemblyManager(item) {
           ? `${boxPriceWords(bp, countedBoxOf(l))} (this item: ${money((Number(l.unit_cost) || 0) * total)})`
           : l.unit_cost ? money(l.unit_cost) : ''));
         tr.appendChild(D.el('td', 'num', lineCost ? money(lineCost) : ''));
-        tr.appendChild(D.el('td', null, (l.cost_type || 'material') === 'labor' ? 'Labor' : 'Material'));
+        tr.appendChild(D.el('td', null, isLaborCost(l.cost_type) ? 'Labor' : 'Material'));
 
         const act = D.el('td');
         const edit = D.el('button', null, '✎');
