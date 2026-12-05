@@ -32,6 +32,12 @@
 // box line of the 16d under the yard's name -- every report x floor x trade
 // again, and the workbook's GRAND TOTAL.
 //
+// And two small jobs: (6) three shares a running + adds to a cent more than
+// Python's sum() does -- every amount in a sentence is added as the desktop
+// adds it; (7) a job with a LABOR section whose products of one screw sit
+// in both sections -- the rest row's Notes are the Estimate's sentence
+// under each total, never one sentence over both sections' boxes.
+//
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5: SKIPS without the
 // source.
 import { execFile } from 'node:child_process';
@@ -131,6 +137,31 @@ for (const key of ['estimate', 'mto', 'labor', 'rollup', 'matlist']) {
 const LABOR_NAILS_JOB = structuredClone(JOB);
 LABOR_NAILS_JOB[0][2].associated_items[0].cost_type = 'labor';
 
+// A LABOR item carrying three counted MATERIAL lines whose shares are 6.39,
+// 17.5 and 2.745: added with a running + they make 26.635 ($26.64), added
+// with Python's sum() as the desktop adds them 26.634999999999998 ($26.63).
+// The MATERIAL sentence names that money three times; each must say $26.63.
+const PENNY_JOB = { 0: [
+  item('Labor item', 'Level 1', 'Framing', [
+    nails('8d nails', 710, 5000, 45.0, 'material', { framing_key: K8 }),
+    nails('16d nails', 350, 1000, 50.0, 'material', { framing_key: K16 }),
+    nails('Joist nails', 61, 1000, 45.0, 'material', { framing_key: 'joist nail|JN|EA|nails' }),
+  ], 'labor', 1.0),
+  item('Material item', 'Level 1', 'Framing', [], 'material', 1.0),
+] };
+
+// One screw under two names, one of them on a line costed LABOR with no
+// price and one at a box price that is not a whole number of cents, beside a
+// LABOR item of its own: the Estimate has a LABOR section, and the
+// workbook's rest-of-the-boxes Notes must still be its sentence, not one
+// sentence over both sections' boxes (that named "SDS A" twice).
+const APART_JOB = { 0: [
+  item('Floor A', 'Level 1', 'Framing', [nails('SDS A', 2859, 100, null, 'labor', { framing_key: KSDS })]),
+  item('Floor B', 'Level 1', 'Framing', [nails('SDS A', 701, 100, 45.005, 'material', { framing_key: KSDS })]),
+  item('Floor C', 'Level 1', 'Framing', [nails('SDS B', 2974, 100, 45.0, 'material', { framing_key: KSDS })]),
+  item('Crew', 'Level 1', 'Framing', [], 'labor', 1.0),
+] };
+
 async function deskRun(job, cases) {
   const out = await new Promise((resolve, reject) => {
     const p = execFile('python', ['-B', path.join(here, 'report-center-python-truth.py'), DESKTOP_SRC],
@@ -150,6 +181,8 @@ async function deskRun(job, cases) {
 const desk = await deskRun(JOB, CASES);
 const deskLaborNails = await deskRun(LABOR_NAILS_JOB, [CASES[0]]);
 const desk310 = await deskRun(NAIL_310_JOB, CASES);
+const deskPenny = await deskRun(PENNY_JOB, [CASES[0]]);
+const deskApart = await deskRun(APART_JOB, [CASES[0]]);
 
 const R = await import('../js/ui/reports.js');
 const { Project } = await import('../js/core/project.js');
@@ -349,12 +382,61 @@ ok('Materials: a counted line\'s Unit Cost to its places, its box price in its N
   msCounted.length === 4 && msCounted.every(r => r[7].fmt === '"$"#,##0.00####'
     && /per box of 2,500/.test((r[9] || {}).v || '')), J(msCounted.map(r => [r[7], r[9]])));
 
+// The rest row's Notes, as the desktop's Estimate (CASES[0]) words it: the
+// sentence under each section's total, LABOR then MATERIAL, without what only
+// a section total can say -- money under the other section's items, and the
+// share carried off to the other section's total.
+const deskSaidOf = html => [...html.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)]
+  .map(m => strip(m[1]));
+const deskRestWords = html => deskSaidOf(html).filter(x => /^Nails and screws: /.test(x))
+  .map(x => x.replace(/ \([^()]*under (?:LABOR|MATERIAL) items[^()]*\)/, '')
+    .replace(/ The \$[\d,]+\.\d\d that the counted nails and screws of these items carry is charged in the (?:LABOR|MATERIAL) total, with the boxes, so this total is that much less than its items add up to\./, ''))
+  .join(' ');
+const webSaidOf = html => [...html.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
+ok('...and so are the desktop Estimate\'s own sentences, as the workbook takes them',
+  !!restRow && strip((restRow[9] || {}).v || '') === deskRestWords(desk.html.c0),
+  `${J(restRow && restRow[9])}\n         vs ${J(deskRestWords(desk.html.c0))}`);
+
 // desktop 3.10: the workbook's GRAND TOTAL on the job of one nail under several names
 await grandChecks(NAIL_310_JOB, desk310.html.c0, '3.10 job: ');
 
+console.log('-- 6. one sum, one amount: the money a sentence names is added as the desktop adds it --');
+{
+  const est = webHtml(CASES[0], true, project(PENNY_JOB));
+  ok('the sentences under the Estimate\'s totals, word for word', J(webSaidOf(est)) === J(deskSaidOf(deskPenny.html.c0)),
+    `${J(webSaidOf(est))}\n         vs ${J(deskSaidOf(deskPenny.html.c0))}`);
+  // the case bites only if the desktop says the cent a running + does not
+  const d = deskSaidOf(deskPenny.html.c0).join(' ');
+  ok('...the desktop names $26.63 every time (the job is the case)',
+    /The \$26\.63 that the counted nails/.test(d) && /carry \$26\.63 of it \(\$26\.63 of it under LABOR items/.test(d)
+    && !/26\.64/.test(d), d);
+  const { restRow: pennyRest } = await grandChecks(PENNY_JOB, deskPenny.html.c0, 'one sum: ');
+  ok('one sum: the rest row\'s Notes are the desktop Estimate\'s sentence', !!pennyRest
+    && strip((pennyRest[9] || {}).v || '') === deskRestWords(deskPenny.html.c0),
+  `${J(pennyRest && pennyRest[9])}\n         vs ${J(deskRestWords(deskPenny.html.c0))}`);
+}
+
+console.log('-- 7. the rest row\'s Notes with a LABOR section: the Estimate\'s sentences, one per section --');
+{
+  const est = webHtml(CASES[0], true, project(APART_JOB));
+  ok('the sentences under the Estimate\'s totals, word for word', J(webSaidOf(est)) === J(deskSaidOf(deskApart.html.c0)),
+    `${J(webSaidOf(est))}\n         vs ${J(deskSaidOf(deskApart.html.c0))}`);
+  const { restRow: apartRest } = await grandChecks(APART_JOB, deskApart.html.c0, 'with a LABOR section: ');
+  const note = strip((apartRest && apartRest[9] || {}).v || '');
+  ok('with a LABOR section: the rest row\'s Notes are the desktop Estimate\'s sentence word for word',
+    note === deskRestWords(deskApart.html.c0), `${J(note)}\n         vs ${J(deskRestWords(deskApart.html.c0))}`);
+  ok('...which names each product once (the case: "SDS A" is on both sections\' lines)',
+    (note.match(/“SDS A” \(/g) || []).length === 1 && /not a whole number of cents;/.test(note), note);
+}
+
 // A counted line costed LABOR: its boxes are the LABOR section's, bought apart
 // from the MATERIAL section's (pooled, the two would share a last box).
-await grandChecks(LABOR_NAILS_JOB, deskLaborNails.html.c0, 'a counted line costed labor: ');
+const { restRow: laborRest } = await grandChecks(LABOR_NAILS_JOB, deskLaborNails.html.c0, 'a counted line costed labor: ');
+// both sections charge boxes here: one sentence each, as the Estimate prints them
+ok('...its rest row\'s Notes are the desktop Estimate\'s two sentences, LABOR then MATERIAL',
+  !!laborRest && strip((laborRest[9] || {}).v || '') === deskRestWords(deskLaborNails.html.c0)
+  && (deskRestWords(deskLaborNails.html.c0).match(/Nails and screws: /g) || []).length === 2,
+  `${J(laborRest && laborRest[9])}\n         vs ${J(deskRestWords(deskLaborNails.html.c0))}`);
 const deskLaborBoxes = [...deskLaborNails.html.c0.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)]
   .map(m => m[1] + ' ' + ((strip(m[2]).match(/(\d+) BOX/) || ['', '0'])[1]));
 ok('...the desktop boxes that job in both sections (the case the test is for)',

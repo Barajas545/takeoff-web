@@ -210,7 +210,8 @@ export function countedPriceNote(e) {
  * GRAND TOTAL boxes them (each section's lines pooled on their own, charged
  * whole at the box price), less what the lines themselves carry -- the money
  * a sheet's total is short of the Estimate's by -- and the Estimate's
- * sentence saying why. null when no line is charged by the box.
+ * sentences saying why (one per section that charges boxes, LABOR first).
+ * null when no line is charged by the box.
  */
 export function wholeBoxRest(items, plan = null) {
   const sections = ['labor', 'material'].filter(c => items.some(r => r.costType === c));
@@ -228,11 +229,20 @@ export function wholeBoxRest(items, plan = null) {
       }
     }
   }
-  const recs = [...boxesMoney(home.labor, plan), ...boxesMoney(home.material, plan)];
-  const whole = recs.reduce((n, x) => n + x.money, 0);
+  // each section's boxes on their own, as the Estimate's section totals
+  // charge them (LABOR first, as its sections print), added up as its GRAND
+  // TOTAL adds them -- with Python's sum(), as the desktop adds them
+  const bySection = ['labor', 'material'].map(c => boxesMoney(home[c], plan));
+  const whole = bySection.reduce((n, recs) => n + pyFloatSum(recs.map(x => x.money)), 0);
   if (!(whole > 0)) return null;
-  const share = countedIn(items, true).reduce((n, a) => n + (a.cost || 0), 0);
-  return { money: whole - share, said: jobBoxSaid(recs, 0, '', olderBoxes) };
+  const share = pyFloatSum(countedIn(items, true).map(a => a.cost || 0));
+  // ...and the Estimate's sentence under each section's total, one after
+  // the other: one sentence over both sections would set a name's LABOR
+  // boxes beside its MATERIAL boxes, which no report does. (Its clauses on
+  // money under the other section's items are left out: the workbook has
+  // no section totals for them to name.)
+  const said = bySection.map(recs => jobBoxSaid(recs, 0, '', olderBoxes)).filter(Boolean).join(' ');
+  return { money: whole - share, said };
 }
 
 /**
@@ -371,10 +381,12 @@ export function groupedHtml(items, options) {
   const boxSentence = (ctv, sect) => {
     const home = boxHome[ctv];
     const sits = countedIn(sect, incMats);
-    const away = home.filter(a => !sits.includes(a)).reduce((n, a) => n + (a.cost || 0), 0);
+    // (Python's sum(), as the desktop adds them: a running + can say a
+    // cent more here than the share beside it in the same sentence)
+    const away = pyFloatSum(home.filter(a => !sits.includes(a)).map(a => a.cost || 0));
     const other = otherOf(ctv);
     let said = jobBoxSaid(boxesMoney(home, plan), away, SECT[other], olderBoxes);
-    const gone = sits.filter(a => !home.includes(a)).reduce((n, a) => n + (a.cost || 0), 0);
+    const gone = pyFloatSum(sits.filter(a => !home.includes(a)).map(a => a.cost || 0));
     if (gone > 0.004) {
       said = `${said ? `${said} ` : ''}The ${money(gone)} that the counted nails and screws of these `
         + `items carry is charged in the ${SECT[other]} total, with `
