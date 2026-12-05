@@ -46,6 +46,27 @@
 // the sections' box money less the lines' shares, to the last bit). An
 // older item's box lines are said once in the row, not once per section.
 //
+// And the estimator's decision of 2026-12-05 -- MATCH THE DESKTOP:
+//   9. the Quantity Summary's section totals word for word: money alone
+//      ("MATERIAL TOTAL: $X"), only with the costs shown, "$0.00" for a
+//      section not priced when the other is, none on a job priced nowhere;
+//  10. a job with items and lines on no floor and no trade (one floor of
+//      spaces): every report, filtered to the blank floor and trade too,
+//      both groupings, Materials and Subtotals on and off -- each group
+//      heading, Subtotal and Total row in print order ("(No Floor Level)",
+//      "Total (No Floor Level): ...", "Subtotal (Uncategorized): ..."), the
+//      Material List's floor and room bands for every line, the money and
+//      the workbook's GRAND TOTAL;
+//  11. the same groups and rows on the first two jobs;
+//  12. cost types: 'Labor', ' LABOR ', 'labor ' are LABOR and 'Material',
+//      'sub', blank and none MATERIAL (one predicate, isLaborCost). The
+//      desktop 3.10 leaves odd values out of both sections (KNOWN), so the
+//      odd job is compared with the desktop on the same job written as the
+//      rule reads it -- every case, the workbook, the CSV's ItemCostType.
+//      With a desktop source that follows the rule (3.11) it is also
+//      compared as it is; the cross-check with the 3.11 build runs at the
+//      end of v36.
+//
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5: SKIPS without the
 // source.
 import { execFile } from 'node:child_process';
@@ -242,9 +263,99 @@ function webBand(html) {
 }
 const head = html => ((html.match(/Nails and screws - [^<]*/) || [''])[0]).trim();
 
-function compareJob(deskOut, pj, jobTag) {
+// The Quantity Summary's section total rows, as printed: the desktop's
+// (`desk`) or the web's.
+function rollupTotals(html, desk = false) {
+  return desk
+    ? [...html.matchAll(/<font color="white">((?:LABOR|MATERIAL) TOTAL:[^<]*)<\/font>/g)].map(m => strip(m[1]))
+    : [...html.matchAll(/<tr class="sect (?:labor|material)"><td[^>]*>([^<]*)<\/td>/g)].map(m => strip(m[1]));
+}
+
+// The Estimate / Material Takeoff / Labor Estimate's groups, in print order:
+// each floor (or trade) heading, each trade (or floor) heading, each
+// Subtotal and Total row with its words, each section's TOTAL. The web
+// heads a named group "Floor: Level 1" and totals it "Total Floor Level 1"
+// where the desktop prints "Level 1" and "Total Level 1" (the web's own
+// words since its first build, not in the decision); those two prefixes are
+// taken off the web's. A blank floor or trade is printed as the desktop
+// prints it, word for word: "(No Floor Level)", "Total (No Floor Level): ...",
+// "Subtotal (Uncategorized): ..." (the decision of 2026-12-05).
+function deskGroups(html) {
+  const re = /<tr><td colspan="\d+" style="font-size:10pt; color:[^;"]*;"><b>([^<]*)<\/b><\/td><\/tr>|<tr><td colspan="\d+" style="font-size:9pt; color:[^;"]*;">&nbsp;&nbsp;<b>([^<]*)<\/b><\/td><\/tr>|<i>Subtotal ([^<]*?): &nbsp;([^<]*)<\/i><\/td><\/tr>|<b><font color="[^"]*">Total ([^<]*?): &nbsp;([^<]*)<\/font><\/b><\/td><\/tr>|<b><font color="white">(LABOR|MATERIAL) TOTAL: &nbsp;([^<]*)<\/font>/g;
+  return [...html.matchAll(re)].map(m => (m[1] !== undefined ? ['g1', strip(m[1])]
+    : m[2] !== undefined ? ['g2', strip(m[2])]
+      : m[3] !== undefined ? ['subtotal', strip(m[3]), strip(m[4])]
+        : m[5] !== undefined ? ['total', strip(m[5]), strip(m[6])]
+          : ['section', m[7], strip(m[8])]));
+}
+function webGroups(html) {
+  const re = /<tr class="band floor"><td[^>]*>&nbsp;&nbsp;([^<]*)<\/td><\/tr>|<tr class="band cat"><td[^>]*>&nbsp;&nbsp;&nbsp;&nbsp;([^<]*)<\/td><\/tr>|<tr class="sub2"><td[^>]*><i>Subtotal ([^<]*?): &nbsp;([^<]*)<\/i><\/td><\/tr>|<tr class="sub1"><td[^>]*>Total ([^<]*?): &nbsp;([^<]*)<\/td><\/tr>|<tr class="sect (?:labor|material)"><td[^>]*>(LABOR|MATERIAL) TOTAL: &nbsp;([^<]*)<\/td><\/tr>/g;
+  const named = s => s.replace(/^(?:Floor|Trade):? /, '');
+  return [...html.matchAll(re)].map(m => (m[1] !== undefined ? ['g1', named(strip(m[1]))]
+    : m[2] !== undefined ? ['g2', named(strip(m[2]))]
+      : m[3] !== undefined ? ['subtotal', strip(m[3]), strip(m[4])]
+        : m[5] !== undefined ? ['total', named(strip(m[5])), strip(m[6])]
+          : ['section', m[7], strip(m[8])]));
+}
+
+// The Material List's lines (not the nail band), each with the floor band
+// and the room band it is printed under: [floor, room, qty, unit, name],
+// sorted (the web prints each floor-and-room as one heading, the desktop a
+// floor band and a room band under it).
+function deskListLines(html) {
+  const out = [];
+  let floor = null, room = null;
+  const re = /<td bgcolor="(#595959|#d9d9d9)" align="center"><span[^>]*>([^<]*)<\/span>|font-weight:bold;">([^<]*)<\/span><\/td><td[^>]*><span[^>]*>&nbsp;([^<]*)<\/span><\/td><td[^>]*><span style="font-size:10pt;font-weight:bold;">([^<]*)<\/span>/g;
+  for (const m of html.matchAll(re)) {
+    if (m[1]) {
+      const t = strip(m[2]);
+      if (/^Nails and screws - /.test(t)) break;
+      if (m[1] === '#595959') { floor = t; room = null; } else room = t;
+    } else out.push([floor, room, strip(m[3]), strip(m[4]), strip(m[5])]);
+  }
+  return out.sort();
+}
+function webListLines(html) {
+  const out = [];
+  let heading = null;
+  const re = /<tr><th colspan="5" style="background:#005580">([^<]*)<\/th><\/tr>|<tr><td>(.*?)<\/td><td>.*?<\/td><td class="n">(.*?)<\/td><td>(.*?)<\/td><td class="note">/g;
+  for (const m of html.matchAll(re)) {
+    if (m[1] !== undefined) {
+      heading = strip(m[1]);
+      if (/^Nails and screws - /.test(heading)) break;
+    } else {
+      const [fl, rm] = heading.split(' — ');
+      out.push([fl, rm === undefined ? null : rm, strip(m[3]), strip(m[4]), strip(m[2])]);
+    }
+  }
+  return out.sort();
+}
+
+/** The groups of every grouped report and the Material List's bands ==
+ *  the desktop's, on every case of `cases`. */
+function compareBands(deskOut, pj, jobTag, cases) {
+  let n = 0;
+  for (const c of cases) {
+    const d = deskOut.html[c.id];
+    if (d === null || d === undefined) continue;
+    const w = webHtml(c, c.materials, pj);
+    const tag = `${jobTag}${c.key} floor=${J(c.floor)} trade=${J(c.trade)} materials=${c.materials} group=${c.groupBy} subtotals=${c.subtotals}`;
+    if (c.key === 'matlist') {
+      n += 1;
+      ok(`${tag}: each line under its floor band and its room band`, J(webListLines(w)) === J(deskListLines(d)),
+        `${J(webListLines(w))}\n         vs ${J(deskListLines(d))}`);
+    } else if (['estimate', 'mto', 'labor'].includes(c.key)) {
+      n += 1;
+      ok(`${tag}: each group heading, Subtotal and Total row, and each section's TOTAL`,
+        J(webGroups(w)) === J(deskGroups(d)), `${J(webGroups(w))}\n         vs ${J(deskGroups(d))}`);
+    }
+  }
+  return n;
+}
+
+function compareJob(deskOut, pj, jobTag, cases = CASES, { boxRows = true } = {}) {
 let compared = 0;
-for (const c of CASES) {
+for (const c of cases) {
   const d = deskOut.html[c.id];
   if (d === null) continue;
   compared += 1;
@@ -254,15 +365,17 @@ for (const c of CASES) {
     ok(`${tag}: the nail band's heading`, head(w) === head(d), `${head(w)} vs ${head(d)}`);
     ok(`${tag}: the nail band's boxes`, J(webBand(w)) === J(deskBand(d)), `${J(webBand(w))}\n         vs ${J(deskBand(d))}`);
   } else if (c.key === 'rollup') {
-    const wt = [...w.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/td>/g)].map(m => [m[1], dollars(strip(m[2]))]);
-    const dt = [...d.matchAll(/(LABOR|MATERIAL) TOTAL: (\$[^<]*)</g)].map(m => [m[1], dollars(strip(m[2]))]);
-    ok(`${tag}: each section's money`, J(wt) === J(dt), `${J(wt)}\n         vs ${J(dt)}`);
+    // each section's total row, word for word: its money alone ("MATERIAL
+    // TOTAL: $1,234.50"), only with the costs shown, $0.00 where the
+    // desktop prints it (the decision of 2026-12-05)
+    ok(`${tag}: each section's total row, word for word`, J(rollupTotals(w)) === J(rollupTotals(d, true)),
+      `${J(rollupTotals(w))}\n         vs ${J(rollupTotals(d, true))}`);
     const ws = [...w.matchAll(/<tr><td>([^<]*)<span class="dim">\((.*?)\)<\/span><\/td><td class="n">(.*?)<\/td><td>BOX<\/td><td class="n">\d+<\/td>(?:<td class="n">(.*?)<\/td>)?/g)]
       .map(m => [strip(m[1]), strip(m[2]), m[3], m[4] || '']);
     const ds = [...d.matchAll(/<td>([^<]*) <font[^>]*>\((.*?)\)<\/font><\/td><td align="right">(.*?)<\/td><td>BOX<\/td>(?:<td align="right"><b>(.*?)<\/b><\/td>)?/g)]
       .map(m => [strip(m[1]), strip(m[2]), m[3], m[4] || '']);
     ok(`${tag}: each box row (boxes, money, the words)`, J(ws) === J(ds), `${J(ws)}\n         vs ${J(ds)}`);
-    ok(`${tag}: ...a job with counted nails has box rows here`, c.trade === 'Decking' || ws.length > 0, J(ws));
+    if (boxRows) ok(`${tag}: ...a job with counted nails has box rows here`, c.trade === 'Decking' || ws.length > 0, J(ws));
   } else {
     const wt = [...w.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/td>/g)].map(m => [m[1], strip(m[2])]);
     const dt = [...d.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => [m[1], strip(m[2])]);
@@ -539,6 +652,205 @@ console.log('-- 8. two sections whose other parts are rounded a cent apart from 
   });
   ok('split: the row\'s money is Python\'s sum of each section\'s boxes less sum() of the lines, to the last bit',
     lineCells.length === 3 && cellV === py && money(pyRound(py, 2)) === '$34.00', `${cellV} vs ${py} (${J(lineCells)})`);
+}
+
+// ── the estimator's decision of 2026-12-05: match the desktop ─────────────
+
+console.log('-- 9. the Quantity Summary\'s section totals: the money alone, as the desktop prints them --');
+// costs on and off, on the job above (a section's rows of LF, EA and BOX
+// once read "29 LF · 29 BOX" there), on a job whose LABOR section is not
+// priced while its MATERIAL is (the desktop prints "LABOR TOTAL: $0.00"),
+// and on a job priced nowhere (no total row at all, costs on or off)
+const ZERO_LABOR_JOB = { 0: [
+  item('Floor A', 'Level 1', 'Framing', [
+    line('2x10 joist', 29, 'LF', 2.0),
+    nails('16d Common nails', 1841, 2500, 45.0),
+    line('Framing labor', 768, 'sq ft', 0, 'labor'),
+  ]),
+  item('Crew', 'Level 1', 'Framing', [], 'labor', 0),
+] };
+const UNPRICED_JOB = { 0: [
+  item('Floor A', 'Level 1', 'Framing', [
+    line('2x10 joist', 29, 'LF', 0),
+    nails('16d Common nails', 1841, 2500, null),
+    line('Framing labor', 768, 'sq ft', 0, 'labor'),
+  ]),
+  item('Crew', 'Level 1', 'Framing', [], 'labor', 0),
+] };
+const ROLLUP_CASES = [];
+for (const [floor, trade] of [[null, null], ['Level 1', null], [null, 'Framing'], [null, 'Hardware']]) {
+  for (const materials of [true, false]) {
+    for (const costs of [true, false]) {
+      ROLLUP_CASES.push({ id: `r${ROLLUP_CASES.length}`, key: 'rollup', floor, trade, materials, groupBy: 0, costs, subtotals: true });
+    }
+  }
+}
+// (one desktop at a time: the machine is shared)
+const deskRollJob = await deskRun(JOB, ROLLUP_CASES);
+const deskRollZero = await deskRun(ZERO_LABOR_JOB, ROLLUP_CASES);
+const deskRollNone = await deskRun(UNPRICED_JOB, ROLLUP_CASES);
+{
+  let n = 0;
+  n += compareJob(deskRollJob, P, 'costs on/off: ', ROLLUP_CASES);
+  n += compareJob(deskRollZero, project(ZERO_LABOR_JOB), 'LABOR not priced: ', ROLLUP_CASES, { boxRows: false });
+  n += compareJob(deskRollNone, project(UNPRICED_JOB), 'priced nowhere: ', ROLLUP_CASES, { boxRows: false });
+  // (the two small jobs have no Hardware trade to choose: 4 cases each)
+  ok('every Quantity Summary case was compared', n === 3 * ROLLUP_CASES.length - 8, `${n}`);
+  // the cases are the cases: the desktop prints a total only with the costs
+  // shown, money alone, $0.00 for the unpriced LABOR, nothing when priced
+  // nowhere -- and the web's rows had units in them before
+  const dAll = rollupTotals(deskRollJob.html.r0, true);
+  ok('...the desktop\'s totals on the job are money alone', dAll.length === 2
+    && dAll.every(s => /^(LABOR|MATERIAL) TOTAL: \$[\d,]+\.\d\d$/.test(s)), J(dAll));
+  ok('...none with the costs off', rollupTotals(deskRollJob.html.r1, true).length === 0
+    && rollupTotals(webHtml(ROLLUP_CASES[1], true, P)).length === 0);
+  ok('...LABOR TOTAL: $0.00 where LABOR is not priced',
+    J(rollupTotals(deskRollZero.html.r0, true)) === J(['LABOR TOTAL: $0.00', 'MATERIAL TOTAL: $103.00']),
+    J(rollupTotals(deskRollZero.html.r0, true)));
+  ok('...no total row on a job priced nowhere, costs on',
+    rollupTotals(deskRollNone.html.r0, true).length === 0 && /Framing labor/.test(deskRollNone.html.r0));
+}
+
+console.log('-- 10. a blank floor and a blank trade: "(No Floor Level)" and "(Uncategorized)", as the desktop prints them --');
+// items on no floor (one of spaces), on no trade, on neither; lines that
+// carry their own floor or trade, one of them blank; counted nails on a
+// floorless item; a LABOR item on neither -- every report, both groupings,
+// Materials and Subtotals on and off, filtered to the blank floor and the
+// blank trade too
+const BLANK_JOB = { 0: [
+  item('Floor A', 'Level 1', 'Framing', [
+    line('2x10 joist', 100, 'LF', 2.0),
+    nails('16d Common nails', 1841, 2500, 45.0),
+    line('Framing labor', 768, 'sq ft', 1.25, 'labor'),
+  ], 'material', 0.5),
+  item('Loose floor', '', 'Framing', [
+    line('2x10 joist', 40, 'LF', 2.0),
+    nails('16d Common nails', 900, 2500, 45.0),
+  ]),
+  item('Spaces floor', '   ', '', [
+    line('Plywood', 12, 'EA', 30.0),
+    line('Blocking', 20, 'LF', 1.5, 'material', { floor_level: 'Level 1' }),
+  ]),
+  item('No trade', 'Level 2', '', [line('Hanger', 10, 'EA', 3.0, 'material', { category: 'Hardware' })]),
+  item('Crew blank', '', '', [line('Crew labor', 40, 'hr', 55.0, 'labor')], 'labor', 2.0),
+  item('Deck', 'Level 2', 'Decking', [line('Deck boards', 50, 'LF', 4.0, 'material', { floor_level: '' })]),
+] };
+const BAND_CASES = [];
+for (const key of ['estimate', 'mto', 'labor', 'matlist', 'rollup']) {
+  for (const [floor, trade] of [[null, null], ['', null], [null, ''], ['Level 1', null], ['Level 2', null],
+    [null, 'Framing'], [null, 'Hardware']]) {
+    for (const materials of [true, false]) {
+      for (const groupBy of [0, 1]) {
+        for (const subtotals of (['matlist', 'rollup'].includes(key) ? [true] : [true, false])) {
+          if (key !== 'matlist' && key !== 'rollup' || groupBy === 0) {
+            BAND_CASES.push({ id: `b${BAND_CASES.length}`, key, floor, trade, materials, groupBy, costs: true, subtotals });
+          }
+        }
+      }
+    }
+  }
+}
+const deskBlank = await deskRun(BLANK_JOB, BAND_CASES);
+const PB = project(BLANK_JOB);
+{
+  const nMoney = compareJob(deskBlank, PB, 'blank floors: ', BAND_CASES, { boxRows: false });
+  const nBands = compareBands(deskBlank, PB, 'blank floors: ', BAND_CASES);
+  ok('blank floors: every case was compared (the blank floor and the blank trade chosen among them)',
+    nMoney === BAND_CASES.length && nBands === BAND_CASES.filter(c => c.key !== 'rollup').length,
+    `${nMoney} / ${nBands} of ${BAND_CASES.length}`);
+  ok('blank floors: the floors and trades to choose from == the desktop\'s',
+    J(R.distinct(PB, 'floor_level')) === J(deskBlank.floors) && J(R.distinct(PB, 'category')) === J(deskBlank.trades),
+    `${J(R.distinct(PB, 'floor_level'))} ${J(R.distinct(PB, 'category'))} vs ${J(deskBlank.floors)} ${J(deskBlank.trades)}`);
+  // the job is the case: the desktop prints the blank bands and totals
+  const all = Object.values(deskBlank.html).filter(Boolean).map(strip).join(' ');
+  for (const re of [/Total \(No Floor Level\): /, /Subtotal \(Uncategorized\): /, /Total \(Uncategorized\): /,
+    /Subtotal \(No Floor Level\): /]) {
+    ok(`blank floors: the desktop's reports print ${re}`, re.test(all));
+  }
+  const ml = deskListLines(deskBlank.html[BAND_CASES.find(c => c.key === 'matlist' && c.floor === null && c.trade === null).id]);
+  ok('blank floors: the desktop\'s Material List bands a floorless and an untraded line',
+    ml.some(l => l[0] === '(No Floor Level)') && ml.some(l => l[1] === '(Uncategorized)'), J(ml));
+}
+// the workbook's GRAND TOTAL on that job (its Floor cells are each row's own
+// floor; it has no band rows to print a blank floor in)
+await grandChecks(BLANK_JOB, deskBlank.html.b0, 'blank floors: ');
+
+// and the other jobs' groups, every case: the same groups, Subtotal and
+// Total rows, word for word
+console.log('-- 11. every job\'s groups, Subtotal and Total rows == the desktop\'s --');
+ok('the first job: every grouped report and Material List compared',
+  compareBands(desk, P, '', CASES) === CASES.filter(c => c.key !== 'rollup').length);
+compareBands(desk310, P310, '3.10 job: ', CASES);
+
+console.log('-- 12. a cost type is LABOR when it says labor, in any capitals; anything else is MATERIAL --');
+// 'Labor', ' LABOR ' and 'labor ' are LABOR; 'Material', 'sub', '' and none
+// at all are MATERIAL -- on items and on lines, a counted nail line among
+// them. KNOWN: the desktop 3.10 reads 'labor' alone and leaves every other
+// text out of both sections, so this job cannot be compared with it as it
+// is. It is compared with the desktop's Report Center on the same job with
+// each cost type written as the rule reads it -- every report, floor, trade,
+// tick and grouping, and the workbook. The desktop 3.11 (being built in
+// parallel) follows the rule: when the desktop source read here is one
+// that does, the job is ALSO compared as it is, and this says so. The
+// cross-check against the 3.11 build runs at the end of v36.
+const ruleCt = v => (typeof v === 'string' && v.trim().toLowerCase() === 'labor' ? 'labor' : 'material');
+const ODD_JOB = structuredClone(JOB);
+{
+  const [fa, fb, deck, old] = ODD_JOB[0];
+  fa.associated_items[3].cost_type = 'Labor';          // Framing labor line
+  deck.cost_type = ' LABOR ';                          // a LABOR item
+  deck.associated_items[0].cost_type = 'Labor';        // a counted nail line costed labor
+  deck.associated_items[1].cost_type = 'labor ';
+  fb.associated_items[1].cost_type = 'Material';
+  fb.associated_items[3].cost_type = '';               // blank
+  old.cost_type = 'sub';                               // anything else
+  delete old.associated_items[1].cost_type;            // none at all
+  // one 8d nail at one box price under two names, one line 'sub': by the
+  // rule both are MATERIAL and share one box (the job's boxes keep lines
+  // apart by cost type, so read as its own cost type 'sub' bought two)
+  old.associated_items.push(nails('Gun nail 8d', 1000, 5000, 49.99, 'sub', { framing_key: K8 }));
+  fb.associated_items.push(nails('8D YARD', 1500, 5000, 49.99, 'material', { framing_key: K8 }));
+}
+const ruled = job => {
+  const out = structuredClone(job);
+  for (const items of Object.values(out)) {
+    for (const m of items) {
+      if ('cost_type' in m) m.cost_type = ruleCt(m.cost_type);
+      for (const ai of m.associated_items || []) if ('cost_type' in ai) ai.cost_type = ruleCt(ai.cost_type);
+    }
+  }
+  return out;
+};
+const deskRuled = await deskRun(ruled(ODD_JOB), CASES);
+const deskOddAsIs = await deskRun(ODD_JOB, [CASES[0]]);
+{
+  const PO = project(ODD_JOB);
+  const n = compareJob(deskRuled, PO, 'odd cost types: ');
+  ok('odd cost types: every case compared', n === CASES.length, `${n}`);
+  compareBands(deskRuled, PO, 'odd cost types: ', CASES);
+  await grandChecks(ODD_JOB, deskRuled.html.c0, 'odd cost types: ');
+  // the CSV's ItemCostType, row by row, is the rule's
+  const csvCt = job => R.collectRows(project(job), label, {}).map(r => `${r.ItemName}=${r.ItemCostType}`);
+  ok('odd cost types: the CSV\'s ItemCostType, row by row, is the rule\'s',
+    J(csvCt(ODD_JOB)) === J(csvCt(ruled(ODD_JOB))) && csvCt(ODD_JOB).includes('Framing labor=Labor')
+    && csvCt(ODD_JOB).includes('Deck labor=Labor') && csvCt(ODD_JOB).includes('Old floor=Material'),
+    `${J(csvCt(ODD_JOB))}\n         vs ${J(csvCt(ruled(ODD_JOB)))}`);
+  // the job is the case: the rule puts 'Labor' in LABOR, where a plain
+  // === 'labor' put it in MATERIAL
+  const est = webHtml(CASES[0], true, PO);
+  const laborSect = est.slice(est.indexOf('<tr class="band labor">'), est.indexOf('<tr class="band material">'));
+  const laborEst = strip(webHtml({ ...CASES[0], key: 'labor' }, true, PO));
+  ok('odd cost types: the Estimate\'s LABOR section holds the \' LABOR \' item; the Labor Estimate its \'Labor\' lines',
+    /Deck labor/.test(laborSect) && /Framing labor for Floor A768sq ft/.test(laborEst) && /16d Common nails for Deck labor400EA/.test(laborEst),
+    `${strip(laborSect)}\n         ${laborEst}`);
+  const secTotals = html => [...html.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => `${m[1]} ${strip(m[2])}`);
+  if (J(secTotals(deskOddAsIs.html.c0)) === J(secTotals(deskRuled.html.c0))) {
+    console.log('    (the desktop source here reads cost types by the rule: the job compared as it is too)');
+    compareJob(deskOddAsIs, PO, 'odd cost types, as they are: ', [CASES[0]]);
+  } else {
+    console.log('    KNOWN: the desktop source here (3.10) leaves \'Labor\', \'sub\' and blank cost types out of both '
+      + 'sections; compared with the rule instead. Cross-check with the desktop 3.11 build at the end of v36.');
+  }
 }
 
 console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop 3.10 Report Center's`);

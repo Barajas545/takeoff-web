@@ -325,9 +325,12 @@ export function docHeader(md, title, subtitle, takeoffName = null) {
  * The engine behind Estimate Summary, Material Takeoff and Labor Estimate.
  *
  * Bands run cost type → g1 → g2, where g1/g2 are Floor then Trade, or Trade
- * then Floor. A blank level prints no band of its own but still closes the
- * group below it, so an item with no sub-group never inherits the previous
- * item's heading.
+ * then Floor. A blank floor or trade is a group of its own, as on the
+ * desktop (_grouped_html's g1_lbl/g2_lbl): its band reads "(No Floor Level)"
+ * or "(Uncategorized)", and it has its subtotal and total like any other --
+ * "Total (No Floor Level): ...", "Subtotal (Uncategorized): ...". Until v36
+ * a blank level printed no band and no total, so those items' money was in
+ * the section total but in no floor's.
  */
 export function groupedHtml(items, options) {
   const byFloorFirst = options.groupBy !== 'tf';
@@ -335,6 +338,8 @@ export function groupedHtml(items, options) {
   const g2 = e => (byFloorFirst ? e.category : e.floor) || '';
   const g1Label = byFloorFirst ? 'Floor' : 'Trade';
   const g2Label = byFloorFirst ? 'Trade' : 'Floor';
+  // a blank level's own words (desktop g1_lbl / g2_lbl)
+  const BLANK = { Floor: '(No Floor Level)', Trade: '(Uncategorized)' };
 
   const sorted = items.slice().sort((a, b) => {
     const ka = [CT_ORDER[a.costType] ?? 1, g1(a), g2(a), a.sub || ''];
@@ -394,15 +399,16 @@ export function groupedHtml(items, options) {
     awayTo: SECT[otherOf(c)], plan });
 
   const flush2 = () => {
-    if (options.subtotals && acc2.length && k2) {
-      span('sub2', `<i>Subtotal ${esc(k2)}: &nbsp;${esc(totalString(acc2, opts))}</i>`);
+    if (options.subtotals && acc2.length) {
+      span('sub2', `<i>Subtotal ${esc(k2 || BLANK[g2Label])}: &nbsp;${esc(totalString(acc2, opts))}</i>`);
     }
     acc2 = [];
   };
   const flush1 = () => {
     flush2();
-    if (options.subtotals && acc1.length && k1) {
-      span('sub1', `Total ${esc(g1Label)} ${esc(k1)}: &nbsp;${esc(totalString(acc1, opts))}`);
+    if (options.subtotals && acc1.length) {
+      span('sub1', `Total ${k1 ? `${esc(g1Label)} ${esc(k1)}` : esc(BLANK[g1Label])}: &nbsp;`
+        + `${esc(totalString(acc1, opts))}`);
     }
     acc1 = [];
   };
@@ -456,12 +462,12 @@ export function groupedHtml(items, options) {
     if (g1(it) !== k1) {
       flush1();
       k1 = g1(it); k2 = null;
-      if (k1) span('band floor', `&nbsp;&nbsp;${esc(g1Label)}: ${esc(k1)}`);
+      span('band floor', `&nbsp;&nbsp;${k1 ? `${esc(g1Label)}: ${esc(k1)}` : esc(BLANK[g1Label])}`);
     }
     if (g2(it) !== k2) {
       flush2();
       k2 = g2(it);
-      if (k2) span('band cat', `&nbsp;&nbsp;&nbsp;&nbsp;${esc(g2Label)}: ${esc(k2)}`);
+      span('band cat', `&nbsp;&nbsp;&nbsp;&nbsp;${k2 ? `${esc(g2Label)}: ${esc(k2)}` : esc(BLANK[g2Label])}`);
     }
 
     sectAcc.push(it); acc1.push(it); acc2.push(it);
@@ -689,9 +695,16 @@ export function rollupHtml(items, options, plan = null) {
         `<td>${esc(b.unit)}</td><td class="n">${b.n}</td>` +
         (showCost ? `<td class="n">${b.cost ? money(b.cost) : ''}</td>` : '') + '</tr>');
     }
-    out.push(`<tr class="sect ${ct}"><td colspan="${nCols}">` +
-      `${ct === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: &nbsp;${esc(totalString(sec, { costs: showCost, materials: false }))}` +
-      `</td></tr>`);
+    // The section's total is its money alone, and only when the costs are
+    // shown (desktop _rollup_html): "MATERIAL TOTAL: $1,234.50". Its rows
+    // are of every unit, so no sum of their quantities is a quantity; and
+    // a section with no priced row says $0.00 when the other section is
+    // priced. (Python's sum(), as the desktop adds the rows' money.)
+    if (showCost) {
+      out.push(`<tr class="sect ${ct}"><td colspan="${nCols}">` +
+        `${ct === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: ${money(pyFloatSum(sec.map(b => b.cost)))}` +
+        `</td></tr>`);
+    }
   }
   out.push('</tbody></table></div>');
   return out.join('');
@@ -767,7 +780,10 @@ export function matListHtml(md, items, options, takeoffName = null, filtered = [
   }
 
   for (const grp of groups) {
-    const heading = [grp.floor, grp.room].filter(Boolean).join('  —  ') || 'General';
+    // a blank floor or room is said, as the desktop's bands say it
+    // (_matlist_html): "(No Floor Level)", "(Uncategorized)" -- never a
+    // heading of the other alone, or 'General'
+    const heading = `${grp.floor || '(No Floor Level)'}  —  ${grp.room || '(Uncategorized)'}`;
     out.push('<table style="margin-bottom:16px"><thead>' +
       `<tr><th colspan="5" style="background:#005580">${esc(heading)}</th></tr>` +
       '<tr><th>Item</th><th>Purpose</th><th class="n">Qty</th><th>Unit</th><th>Notes</th></tr>' +

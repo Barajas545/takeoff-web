@@ -31,7 +31,7 @@ import * as H from './report-html.js';
 import { pyG, pyIntStr, pyRound, pyStrFloat } from '../core/pyformat.js';
 import { itemCost, finiteOrZero } from '../core/measure.js';
 import {
-  countedBoxOf, countedBoxPrice, boxPriceWords, nailIdentity, jobPoolPlan,
+  countedBoxOf, countedBoxPrice, boxPriceWords, nailIdentity, jobPoolPlan, isLaborCost,
 } from '../core/framing-lines.js';
 import { NON_TAKEOFF } from '../core/revisions.js';
 import {
@@ -272,7 +272,7 @@ export function collectRows(project, pageLabel, filters = {}) {
           ItemLocation: m.type === 'standalone' ? '—' : sheet,
           ItemCategory: cat,
           ItemSubCategory: sub,
-          ItemCostType: (m.cost_type || 'material') === 'labor' ? 'Labor' : 'Material',
+          ItemCostType: isLaborCost(m.cost_type) ? 'Labor' : 'Material',
           ItemType: TYPE_LABEL[m.type] || '',
           ItemArea: null, ItemDistance: null, ItemCount: null,
           _rate: finiteOrZero(m.unit_cost),
@@ -332,7 +332,7 @@ export function collectRows(project, pageLabel, filters = {}) {
           ItemLocation: sheet,
           ItemCategory: ai.category || cat || '',
           ItemSubCategory: ai.sub_category || sub || '',
-          ItemCostType: (ai.cost_type || 'material') === 'labor' ? 'Labor' : 'Material',
+          ItemCostType: isLaborCost(ai.cost_type) ? 'Labor' : 'Material',
           ItemType: 'Material',
           ItemArea: null, ItemDistance: null,
           ItemCount: round4(assemblyTotal(ai, parentVal)),
@@ -427,12 +427,13 @@ function materialCountIsFloat(ai, parentValue) {
 }
 
 /**
- * A measurement's cost type as the reports know it: 'labor', or 'material'
+ * A measurement's cost type as the reports know it: 'labor' ('labor' in any
+ * capitalization, spaces trimmed: isLaborCost, the one rule), or 'material'
  * for anything else — as the CSV, the workbook and the items panel read it.
  * Never the file's own text: it ends up in the report's markup.
  */
 export function costTypeOf(v) {
-  return v === 'labor' ? 'labor' : 'material';
+  return isLaborCost(v) ? 'labor' : 'material';
 }
 
 function passes(m, { floor, category, costType } = {}) {
@@ -490,9 +491,11 @@ export function collectItems(project, pageLabel, filters = {}) {
         name: m.name || m.label || '',
         notes: notesWithPurpose(m),
         purpose: String(m.purpose || '').trim(),
-        floor: m.floor_level || '',
-        category: m.category || '',
-        sub: m.sub_category || '',
+        // stripped, as the desktop's _collect strips them: a floor of
+        // spaces is no floor ("(No Floor Level)"), and 'Level 1 ' is Level 1
+        floor: String(m.floor_level || '').trim(),
+        category: String(m.category || '').trim(),
+        sub: String(m.sub_category || '').trim(),
         costType: costTypeOf(m.cost_type),
         type: m.type,
         typeLabel: TYPE_LABEL[m.type] || '',
@@ -519,9 +522,9 @@ export function collectItems(project, pageLabel, filters = {}) {
           name: line.name || '',
           notes: notesWithPurpose(line),
           purpose: String(line.purpose || '').trim(),
-          floor: line.floor_level || entry.floor,
-          category: line.category || entry.category,
-          sub: line.sub_category || entry.sub,
+          floor: String(line.floor_level || entry.floor || '').trim(),
+          category: String(line.category || entry.category || '').trim(),
+          sub: String(line.sub_category || entry.sub || '').trim(),
           costType: costTypeOf(line.cost_type),
           qty: line.total,
           unit: line.unit || 'each',

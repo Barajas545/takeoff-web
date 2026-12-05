@@ -31,7 +31,10 @@
 //        Center's title and note, the print window's title; a name with '&'
 //        and '<' in it, escaped where it is markup and doubled where Excel
 //        reads '&' as a code; an empty Main said as Main's.
-//   T12c a job with only Main is v31's: all 7 reports, the CSV text, the
+//   T12c a job with only Main is v31's: all 7 reports (apart from what the
+//        estimator's decision of 2026-12-05 changed: a blank floor's and a
+//        blank trade's bands and totals, the Material List's blank
+//        headings, the Quantity Summary's section totals), the CSV text, the
 //        workbook bytes (no docProps part), the file names, the Report
 //        Center's title and the print title (v31's own modules, read out of
 //        this repository's history).
@@ -425,15 +428,47 @@ try {
 if (v31) {
   const p = await fresh({ edit: mainOnly });
   const pOld = await fresh({ mods: v31, edit: mainOnly });
+  // The estimator's decision of 2026-12-05 (match the desktop) changed three
+  // things v31 printed, and nothing else: a blank floor or trade now has
+  // its band, its Subtotal and its Total ("(No Floor Level)",
+  // "(Uncategorized)") in the grouped reports; the Material List heads a
+  // blank floor or room so ('General' was both blank); and the Quantity
+  // Summary's section totals are its money alone, with the costs shown
+  // (tests/report-center.mjs compares all three with the desktop's own).
+  // Taken out of today's report -- and the section totals out of both --
+  // what is left is v31's, character for character.
+  const BLANK = '\\((?:No Floor Level|Uncategorized)\\)';
+  const decided = { bands: 0, rows: 0, headings: 0 };
+  const undecide = html => html
+    .replace(new RegExp(`<tr class="band (?:floor|cat)"><td colspan="\\d+">(?:&nbsp;)+${BLANK}</td></tr>`, 'g'),
+      () => { decided.bands += 1; return ''; })
+    .replace(new RegExp(`<tr class="sub2"><td colspan="\\d+"><i>Subtotal ${BLANK}: &nbsp;[^<]*</i></td></tr>`
+      + `|<tr class="sub1"><td colspan="\\d+">Total ${BLANK}: &nbsp;[^<]*</td></tr>`, 'g'),
+    () => { decided.rows += 1; return ''; })
+    .replace(/(<th colspan="5" style="background:#005580">)([^<]*)(<\/th>)/g, (m, a, h, b) => {
+      const v31Words = h === '(No Floor Level)  —  (Uncategorized)' ? 'General'
+        : h.replace(/^\(No Floor Level\) {2}— {2}/, '').replace(/ {2}— {2}\(Uncategorized\)$/, '');
+      if (v31Words !== h) decided.headings += 1;
+      return a + v31Words + b;
+    });
+  const noRollupTotals = html => html
+    .replace(/<tr class="sect (?:labor|material)"><td colspan="4">(?:LABOR|MATERIAL) TOTAL: [^<]*<\/td><\/tr>/g, '')
+    .replace(/<tr class="sect (?:labor|material)"><td colspan="5">(?:LABOR|MATERIAL) TOTAL: [^<]*<\/td><\/tr>/g, '');
   let same = 0;
   for (const filters of FILTERS) {
     for (const key of KEYS7) {
-      if (eq(`Main-only ${key}${filters.includeDims ? ', dimensions included' : ''}: v31's report, character for character`,
-        M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS),
-        v31.buildReportHtml(pOld, labelOf(pOld), key, filters, OPTIONS))) same += 1;
+      let now = undecide(M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS));
+      let then = v31.buildReportHtml(pOld, labelOf(pOld), key, filters, OPTIONS);
+      if (key === 'rollup') { now = noRollupTotals(now); then = noRollupTotals(then); }
+      if (eq(`Main-only ${key}${filters.includeDims ? ', dimensions included' : ''}: v31's report, character for character `
+        + '(apart from the decision of 2026-12-05)', now, then)) same += 1;
     }
   }
-  log(`   (${same} of ${KEYS7.length * FILTERS.length} reports equal v31's)`);
+  log(`   (${same} of ${KEYS7.length * FILTERS.length} reports equal v31's, apart from the decision of 2026-12-05)`);
+  // the job is the case: it has items on no floor and no trade, so the
+  // decision's bands, rows and headings were there to take out
+  ok('...this job prints the decision\'s blank bands, Subtotal and Total rows and Material List headings',
+    decided.bands > 0 && decided.rows > 0 && decided.headings > 0, JSON.stringify(decided));
   const csv = await exported(M, p, 'csv');
   const csvOld = await exported(v31, pOld, 'csv');
   eq('Main-only: the CSV\'s name and text are v31\'s', [csv.name, text(csv.bytes)], [csvOld.name, text(csvOld.bytes)]);

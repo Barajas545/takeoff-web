@@ -1351,8 +1351,12 @@ console.log('\n-- a file\'s words in the reports --');
   eq('esc escapes for an attribute as much as for text', H.esc(`a&b<c>d"e'f`), 'a&amp;b&lt;c&gt;d&quot;e&#39;f');
   // groupedHtml on its own, handed raw items (another caller, later): the class is still one of two words.
   const raw = H.groupedHtml([{ costType: IMG, name: 'n', qty: 1, unit: 'each', materials: [] }], { costs: false });
+  // (an item on no floor and no trade has its "(No Floor Level)" and
+  // "(Uncategorized)" bands, as the desktop prints them: the decision of
+  // 2026-12-05)
   eq('groupedHtml draws an odd cost type as material, never as its own text',
-    [...raw.matchAll(/<tr class="([^"]*)"/g)].map(m => m[1]), ['band material', '', 'sect material', 'grand']);
+    [...raw.matchAll(/<tr class="([^"]*)"/g)].map(m => m[1]),
+    ['band material', 'band floor', 'band cat', '', 'sect material', 'grand']);
   eq('… and costClass / costTypeOf are the two words', [H.costClass('labor'), H.costClass(FORM), Reports.costTypeOf('labor'),
     Reports.costTypeOf(undefined), Reports.costTypeOf(IMG)], ['labor', 'material', 'labor', 'material', 'material']);
 }
