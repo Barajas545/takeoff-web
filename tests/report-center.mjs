@@ -97,7 +97,22 @@
 //      KNOWN: a 3.10 source printed no money in a total of zero or less and
 //      no money columns on a credit-only report; against it the web is held
 //      to what that rule makes of the web's own report (webFor), and
-//      exactly to every other word, row and amount;
+//      exactly to every other word, row and amount -- which means a
+//      credit's AMOUNT in a Subtotal or a floor / trade Total is never
+//      checked against 3.10 (it prints none there): only a 3.11 source
+//      checks it, and the run against 3.10 says so;
+//  16c. the 3.11 review of 16b: a counted nail line priced below zero (its
+//      subtotals carry its money, the section total buys its boxes at no
+//      price and the sentence under it says so; a labor item carrying one
+//      says its LABOR total is that much more), and the workbook's rest of
+//      the whole boxes taking that money back out, so its GRAND TOTAL is
+//      the Estimate's and the Items footer's (it was $-2.40 against no
+//      money); the GRAND TOTAL its sections AS PRINTED added up, to the
+//      cent ($10.01 + $-5.00 = $5.01, where the raw lines made $5.00); the
+//      Items footer's cents for an amount under half a dollar ("$-0.40",
+//      never "$-0"); a money cell never "$-0.00", and a report whose only
+//      money rounds to nothing with no money columns -- every report, floor,
+//      trade and tick against the desktop's;
 //  on every job, every grouped report's rows and the lines under them --
 //  name, quantity, unit, Rate and Total cells as printed -- and the
 //  Material List: no Subtotal row under a room (the desktop has none),
@@ -317,6 +332,12 @@ function webFor(c, materials, pj, d, tag) {
       });
     }
   }
+  // ...and 3.10 says nothing under a total of the counted lines priced below
+  // zero (the 3.11 review's two sentences): taken off, an emptied row too
+  k = k.replace(/ ?Nails and screws: the counted nails and screws on this report are priced below zero, \$-[\d,]+\.\d\d on their own lines\. A box of nails or screws has no price below zero, so this total buys their boxes at no price and leaves that \$-[\d,]+\.\d\d out\./g, '')
+    .replace(/ ?The \$-[\d,]+\.\d\d that the counted nails and screws of these items carry goes to the (?:LABOR|MATERIAL) total, with the boxes, so this total is \$[\d,]+\.\d\d more than its items add up to\./g, '')
+    .replace(/(<tr class="boxsaid"><td[^>]*>) /g, '$1')
+    .replace(/<tr class="boxsaid"><td[^>]*><\/td><\/tr>/g, '');
   if (k !== w) knownCredit.add(tag);
   return k;
 }
@@ -1585,6 +1606,149 @@ const CANCEL_JOB = { 0: [
     ok(`the Items footer: ${want === null ? 'no money where the prices cancel' : `${want}, as the GRAND TOTAL`}`,
       J(said) === J(want === null ? [] : [want]), foot.footEl.textContent);
   }
+  // (3.11 review) an amount under half a dollar either way read "$-0" or
+  // "$0" in whole dollars: its cents are said; a dollar or more, whole
+  // dollars as before
+  const FOOT_CENTS = amt => ({ 0: [
+    item('Mat', 'Level 1', 'Framing', [line('Joist', 1, 'EA', 1.0)]),
+    item('Crew', 'Level 1', 'Framing', [line('Back charge', 1, 'hr', amt, 'labor')], 'labor'),
+  ] });
+  for (const [amt, want] of [[-1.4, '$-0.40'], [-1.5, '$-0.50'], [-0.7, '$0.30'], [-2.6, '$-2'], [-1.004, null]]) {
+    const pj = project(FOOT_CENTS(amt));
+    const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
+      _filtering: () => false, project: pj, _model: R.countingOf(pj) };
+    const all = Object.entries(pj.measurements).flatMap(([k, l]) => l.filter(m => !PANEL_EXCLUDED.has(m.type))
+      .map(m => [Number(k), m]));
+    updateFoot.call(foot, all, false);
+    const said = (foot.footEl.textContent.match(/\$-?[\d,]+(?:\.\d\d)?/g) || []);
+    ok(`the Items footer of a job of ${1 + amt >= 0 ? '' : '-'}$${Math.abs(1 + amt).toFixed(3)}: ${want === null ? 'no money (zero to the cent)' : want}, never "$-0"`,
+      J(said) === J(want === null ? [] : [want]) && !/\$-?0(?![.\d])/.test(foot.footEl.textContent),
+      foot.footEl.textContent);
+  }
+}
+
+console.log('-- 16c. the credit change, reviewed: counted lines below zero, the GRAND TOTAL as printed, no "$-0.00" --');
+// A counted nail line priced below zero has no box price (the nail rule,
+// unchanged): the section total buys its boxes at no price, so its own
+// money is in no total -- while the subtotals above, which show a credit
+// now, carry it. The sentence under the total says so; on a labor item the
+// LABOR total says it is that much more than its items. The workbook's rest
+// of the whole boxes takes the money back out ($0 of boxes less the lines'
+// $-2.40 is +$2.40), so its GRAND TOTAL is the Estimate's.
+const NAIL_CREDIT_ONLY_JOB = { 0: [
+  item('Floor', 'Level 1', 'Framing', [nails('8d nails', 400, 5000, -30.0)]),
+] };
+const NAIL_CREDIT_PRICED_JOB = { 0: [
+  item('Floor', 'Level 1', 'Framing', [nails('8d nails', 400, 5000, -30.0)], 'material', 1.0),
+] };
+const NAIL_CREDIT_LABOR_JOB = { 0: [
+  item('Lumber', 'Level 1', 'Framing', [line('Joist', 10, 'EA', 50.0)]),
+  item('Crew', 'Level 2', 'Decking', [nails('16d nails', 1000, 5000, -45.0)], 'labor', 1.0),
+] };
+// The GRAND TOTAL is its sections as printed, added up: lines of a part of
+// a cent ($10.006 and $-5.004 print $10.01 and $-5.00; the raw lines make
+// $5.002, $5.00 rounded once), and two positive sections a cent apart the
+// same way ($10.01 + $5.01 = $15.02, the raw $15.012 rounded once $15.01).
+const CENTS_JOB = amt => ({ 0: [
+  item('Mat', 'Level 1', 'Framing', [line('Joist', 1, 'EA', 10.006)]),
+  item('Crew', 'Level 1', 'Framing', [line('Back charge', 1, 'hr', amt, 'labor')], 'labor'),
+] });
+// Money that rounds to nothing: rows that cancel to a hair below zero
+// (0.3 - 0.1 - 0.2), and a report whose only money is -$0.004
+const ADJ_JOB = { 0: [
+  item('Lumber', 'Level 1', 'Framing', [], 'material', 1.0),
+  item('Wall', 'Level 1', 'Framing', [line('Adj', 1, 'EA', 0.3), line('Adj', 1, 'EA', -0.1), line('Adj', 1, 'EA', -0.2)]),
+] };
+const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 1, 'EA', -0.004)])] };
+{
+  const sentence = v => `Nails and screws: the counted nails and screws on this report are priced below zero, ${v} on `
+    + 'their own lines. A box of nails or screws has no price below zero, so this total buys their boxes at no '
+    + `price and leaves that ${v} out.`;
+  const one = [CASES[0]];
+  for (const [t, job] of [['a counted line below zero: ', NAIL_CREDIT_ONLY_JOB],
+    ['a counted line below zero, priced item: ', NAIL_CREDIT_PRICED_JOB],
+    ['a counted line below zero on a labor item: ', NAIL_CREDIT_LABOR_JOB],
+    ['money that rounds away: ', ADJ_JOB], ['money that rounds away, alone: ', HAIR_JOB]]) {
+    const dk = await deskRun(job, CASES);
+    const pj = project(job);
+    // a desktop from before the review prints the 'Adj' row "$-0.00": its
+    // Quantity Summary is not compared on that job (said)
+    const cases = job === ADJ_JOB && !dk.cells ? CASES.filter(c => c.key !== 'rollup') : CASES;
+    if (cases !== CASES) {
+      console.log('    KNOWN: the desktop source here prints a Quantity Summary row that cancels to a hair below zero '
+        + '"$-0.00" (before the 3.11 review): the Quantity Summary of that job is not compared with it');
+    }
+    const n = compareJob(dk, pj, t, cases, { boxRows: false });
+    const nb = compareBands(dk, pj, t, cases);
+    ok(`${t}every case its floors and trades allow was compared`, n > 20 && nb > 10, `${n} / ${nb}`);
+    if (job === NAIL_CREDIT_ONLY_JOB || job === NAIL_CREDIT_PRICED_JOB) {
+      const r = await grandChecks(job, dk.html.c0, t, { boxes: false });
+      const sub = (r.est.match(/Subtotal [^:]*: &nbsp;([^<]*)<\/i>/) || ['', ''])[1];
+      ok(`${t}the subtotal carries the line's $-2.40, the MATERIAL TOTAL charges nothing for the boxes, and says why`,
+        moneyOf(strip(sub)) === (job === NAIL_CREDIT_ONLY_JOB ? -2.4 : 765.6)
+        && J(r.webSects) === J([['MATERIAL', job === NAIL_CREDIT_ONLY_JOB ? null : 768]])
+        && strip(r.est).includes(sentence('$-2.40')), `${strip(sub)} ${J(r.webSects)}`);
+      const rest = r.tkBody.find(x => x[0] && /rest of the whole boxes/.test(x[0].v));
+      const said = (r.est.match(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/) || ['', ''])[1];
+      ok(`${t}the workbook's rest of the whole boxes takes the $-2.40 back out (+2.40), its Notes the Estimate's sentence`,
+        !!rest && Math.abs(num(rest[8]) - 2.4) < 1e-9 && strip((rest[9] || {}).v || '') === strip(said)
+        && r.ms.some(x => x && x[1] && /rest of the whole boxes/.test(x[1].v)), J(rest));
+      const g = r.tk.filter(Boolean).find(x => x[0] && x[0].v === 'GRAND TOTAL');
+      ok(`${t}the workbook's GRAND TOTAL, the Estimate's and the footer's: ${job === NAIL_CREDIT_ONLY_JOB ? 'no money in all three' : '768 / $768.00'}`,
+        job === NAIL_CREDIT_ONLY_JOB ? !(g[8] && typeof g[8].v === 'number') && r.estGrand === undefined && r.foot === 0
+          : (g[8] || {}).v === 768 && r.estGrand === '$768.00' && r.foot === 768, `${J(g)} ${r.estGrand} ${r.foot}`);
+    }
+    if (job === NAIL_CREDIT_LABOR_JOB) {
+      const est = R.buildReportHtml(pj, label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
+        materials: true, subtotals: true, costs: true, totalsOnly: false });
+      ok(`${t}the LABOR total says it is $9.00 more than its items, the MATERIAL total that the $-9.00 is left out`,
+        strip(est).includes('The $-9.00 that the counted nails and screws of these items carry goes to the MATERIAL total, '
+          + 'with the boxes, so this total is $9.00 more than its items add up to.')
+        && strip(est).includes(sentence('$-9.00')), strip(est).slice(-700));
+    }
+    if (job === HAIR_JOB) {
+      for (const key of ['estimate', 'mto', 'rollup']) {
+        const h = R.buildReportHtml(pj, label, key, {}, { groupBy: 'ft', notes: false, sheets: false,
+          materials: true, subtotals: true, costs: true, totalsOnly: false });
+        ok(`${t}${key}: a credit that rounds to nothing brings no money columns and no money`,
+          !/<th class="n">Total<\/th>/.test(h) && !/\$-?0\.00/.test(strip(h)), strip(h).slice(0, 300));
+      }
+    }
+    if (job === ADJ_JOB) {
+      const roll = R.buildReportHtml(pj, label, 'rollup', {}, { groupBy: 'ft', notes: false, sheets: false,
+        materials: true, subtotals: true, costs: true, totalsOnly: false });
+      const adj = rollupRows(roll).find(x => x[0] === 'Adj');
+      ok(`${t}the Quantity Summary's 'Adj' row (0.3 - 0.1 - 0.2) reads $0.00, never "$-0.00"`,
+        !!adj && adj[4] === '$0.00' && !/\$-0\.00/.test(strip(roll)), J(adj));
+    }
+  }
+  // the GRAND TOTAL as printed
+  for (const [amt, sects, grand] of [[-5.004, [['LABOR', -5], ['MATERIAL', 10.01]], '$5.01'],
+    [5.006, [['LABOR', 5.01], ['MATERIAL', 10.01]], '$15.02']]) {
+    const job = CENTS_JOB(amt);
+    const t = `lines of a part of a cent (${amt}): `;
+    const dk = await deskRun(job, one);
+    const est = R.buildReportHtml(project(job), label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
+      materials: true, subtotals: true, costs: true, totalsOnly: false });
+    const webSects = [...est.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/td>/g)].map(m => [m[1], moneyOf(strip(m[2]))]);
+    const deskSects = [...dk.html.c0.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => [m[1], moneyOf(strip(m[2]))]);
+    const estGrand = (strip((est.match(/GRAND TOTAL: &nbsp;(.*?)<\/td>/) || ['', ''])[1]).match(/\$-?[\d,]+\.\d\d(?!\d)/g) || [])[0];
+    ok(`${t}each section's TOTAL == the desktop's`, J(webSects) === J(sects)
+      && (CREDITS ? J(deskSects) === J(sects) : deskSects[1][1] === sects[1][1]), `${J(webSects)} vs ${J(deskSects)}`);
+    ok(`${t}GRAND TOTAL ${grand}: the sections as printed, added up`, estGrand === grand, `${estGrand}`);
+    const pj = project(job);
+    const listed = Object.values(pj.measurements).flat().filter(m => m && !PANEL_EXCLUDED.has(m.type));
+    ok(`${t}the Items footer's money is the same ${grand}`, money(R.footMoney(pj, listed)) === grand,
+      `${R.footMoney(pj, listed)}`);
+    // The workbook's GRAND TOTAL stays the raw sum of the cells above it
+    // (his rule: a number written as a number stays raw), so on a job of
+    // parts of a cent it can show a cent off the Estimate's -- for his
+    // decision (3.11 review); held here to what it is
+    const { tk } = await workbook(job);
+    const g = tk.filter(Boolean).find(x => x[0] && x[0].v === 'GRAND TOTAL');
+    ok(`${t}the workbook's GRAND TOTAL is the raw sum of its cells, ${10.006 + amt} (his rule: a number stays raw)`,
+      !!g && Math.abs((g[8] || {}).v - (10.006 + amt)) < 1e-9, J(g));
+  }
 }
 
 console.log('-- 17. a price per something the item is not measured in is no money, as the desktop prices it --');
@@ -1678,12 +1842,15 @@ if (!CREDITS) {
   console.log(`    KNOWN: the desktop source here (3.10) prints no money in a total of zero or less, and no money columns `
     + `on a report whose only money is a credit; ${knownCredit.size} comparisons were held to what that rule makes of `
     + 'the web\'s own report. Set PTT_DESKTOP_SRC to a 3.11 build to compare every credit as it is.');
+  console.log('    NOT CHECKED against 3.10: the AMOUNT of a credit in any Subtotal or floor / trade Total row (3.10 prints '
+    + 'none there, so the web\'s is taken off unread), and the sentences under a total about counted lines priced below '
+    + 'zero (3.10 has none). A pass here is no evidence for them: the gates must run this suite against the 3.11 source.');
 }
 ok(CREDITS ? 'a desktop that shows the credit: no comparison needed the KNOWN 3.10 difference'
   : 'the desktop 3.10: the KNOWN difference was needed (the jobs are the case) -- and only on jobs with a credit',
 CREDITS ? knownCredit.size === 0
-  : knownCredit.size > 0 && [...knownCredit].every(t => /^(negative prices|priced at nothing or less|a LABOR credit|a MATERIAL credit|prices that cancel|per another unit)/.test(t)),
+  : knownCredit.size > 0 && [...knownCredit].every(t => /^(negative prices|priced at nothing or less|a LABOR credit|a MATERIAL credit|prices that cancel|per another unit|a counted line below zero|lines of a part of a cent)/.test(t)),
 J([...knownCredit].slice(0, 12)));
 
-console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop ${desk.rule ? `(3.11, the cost type rule${CREDITS ? ', every credit shown' : ''})` : `3.10 (${knownCredit.size} KNOWN credit comparisons)`} Report Center's (${DESKTOP_SRC})`);
+console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop ${desk.rule ? `(3.11, the cost type rule${CREDITS ? ', every credit shown' : ''})` : `3.10 (${knownCredit.size} KNOWN credit comparisons; credit amounts in Subtotal and Total rows NOT checked -- run against 3.11 for them)`} Report Center's (${DESKTOP_SRC})`);
 process.exit(fails ? 1 : 0);

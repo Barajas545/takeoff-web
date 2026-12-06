@@ -267,9 +267,13 @@ SLICES = [
     ("xlsx_mats_total", "TakeoffReportDialog", "_export_excel", "expr",
      "f\"{rec['total']:g}\"", ["rec"]),
     # the printed report's money: the Rate cell (3.09: _grouped_html hands
-    # it to _rate_text, which says a counted nail line's box price instead)
+    # it to _rate_text, which says a counted nail line's box price instead).
+    # 3.11 (the credit review) rounds it to the cent first, so a rate that
+    # rounds to nothing reads $0.00, never "$-0.00" -- the same digits for
+    # every other amount; either text is the Rate cell
     ("report_money", "ReportCenterDialog", "_rate_text", "expr",
-     "f\"${float(e.get('rate') or 0):,.2f}\"", ["e"]),
+     ("f\"${round(float(e.get('rate') or 0), 2) + 0.0:,.2f}\"",
+      "f\"${float(e.get('rate') or 0):,.2f}\""), ["e"]),
     # the materials of an item: a line's quantity, the parent's measurement
     ("mat_total", "AssociatedItemsManagerDialog", "_item_row", "expr",
      "f'{qty:g} {unit} (total)'", ["qty", "unit"]),
@@ -434,7 +438,7 @@ def _slice_node(cls, meth, how, key):
                 and s.name == key:
             hits.append(s)
         elif how == "expr" and isinstance(s, ast.expr) \
-                and ast.unparse(s) == key:
+                and ast.unparse(s) in (key if isinstance(key, tuple) else (key,)):
             hits.append(s)
         elif how == "assign" and isinstance(s, ast.Assign) \
                 and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name) \

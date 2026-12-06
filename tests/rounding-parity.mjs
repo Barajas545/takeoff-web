@@ -351,7 +351,11 @@ function checkHelpers(truth, label) {
       one(`int(${r.x})`, P.pyIntStr(P.pyInt(x)), r.i);
       one(`format(int(${r.x}), ',')`, P.pyIntStr(P.pyInt(x), true), r.ic);
       // the Items list's footer: whole dollars, web-only, Python's rounding
-      one(`the footer's money of ${r.x}`, PANEL.money(x), `$${r.fc[0]}`);
+      // -- and the cents, Python's ',.2f', of an amount that is "0" or
+      // "-0" in whole dollars (3.11 review: a GRAND TOTAL of $-0.40 read
+      // "$-0")
+      one(`the footer's money of ${r.x}`, PANEL.money(x),
+        `$${['0', '-0'].includes(r.fc[0]) ? r.fc[2] : r.fc[0]}`);
     }
     one(`f"\${${r.x}:,.2f}"`, P.pyMoney(x), `$${r.fc[2]}`);
   }
@@ -877,12 +881,20 @@ await checkWorkbook(SNAP, 'snapshot');
   project.measurements['0'].push({ type: 'pitch', name: 'Eave', value: 6.25, unit_cost: 3,
     points: [[0, 0], [48, 25]], associated_items: [{ name: 'Flashing', qty: 2, qty_mode: 'total', unit_cost: 1.5 }] });
   const all = Object.values(project.measurements).flat();
-  let report = 0;
+  // the reports' GRAND TOTAL: each section's items and lines added up, each
+  // section rounded to the cent as its TOTAL prints it, and those added up
+  // (the page adds up as printed -- the 3.11 credit review)
+  const sect = { labor: [], material: [] };
   for (const it of Reports.collectItems(project, i => `X${i + 1}.0`)) {
-    report += it.cost;
-    for (const mat of it.materials) report += mat.cost;
+    const s = sect[it.costType === 'labor' ? 'labor' : 'material'];
+    s.push(it.cost);
+    for (const mat of it.materials) s.push(mat.cost);
   }
-  eq('the Items footer\'s money is the reports\' (the same sum)', FOOTER_COST(project, all), report);
+  const { pyFloatSum } = await import('../js/core/framing-lines.js');
+  const report = P.pyRound(pyFloatSum([sect.labor, sect.material]
+    .map(s => P.pyRound(pyFloatSum(s), 2))), 2);
+  eq('the Items footer\'s money is the reports\' GRAND TOTAL (its sections as printed, added up)',
+    FOOTER_COST(project, all), report);
   eq('...and so reads the same whole dollars', PANEL.money(FOOTER_COST(project, all)), PANEL.money(report));
   eq('...with the item on no sheet in it: $0.625 + $120 of the CSV job\'s', all.filter(m => m.type === 'standalone')
     .reduce((s, m) => s + M.itemCost(m), 0), 120.625);

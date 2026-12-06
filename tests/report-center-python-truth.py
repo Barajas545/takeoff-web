@@ -8,6 +8,7 @@ optional true}. Prints JSON
 {"floors": [...], "trades": [...], "html": {id: the report's HTML, or null
 when the combo has no such choice}, "rule": whether the source reads cost
 types by the one rule, "credits": whether it shows a credit in a total,
+"cells": whether a money cell that rounds to nothing reads "$0.00",
 "rows": with "rows" asked, the CSV's rows} -- what
 ReportCenterDialog._build_html makes with its own combos and ticks set, and
 what TakeoffReportDialog._collect_items gives the CSV, nothing lifted or
@@ -48,7 +49,10 @@ def main():
            # does it show a credit in a total ("$-250.00": the estimator's
            # decision 2026-12-05)? 3.11 has _money_shows; 3.10 printed no
            # money in a total of zero or less
-           "credits": callable(getattr(V, "_money_shows", None))}
+           "credits": callable(getattr(V, "_money_shows", None)),
+           # does a money cell that rounds to nothing read "$0.00", never
+           # "$-0.00" (the 3.11 review: _money_cell)?
+           "cells": callable(getattr(V, "_money_cell", None))}
     if req.get("rows"):
         # the CSV's rows (and the workbook's All Items): the desktop's own
         # TakeoffReportDialog._collect_items and _iter_measurements, on a

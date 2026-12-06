@@ -1383,10 +1383,17 @@ function gutterEl(tree, color) {
   return el;
 }
 
-/** The footer's whole dollars (web-only: the desktop's list has no footer), rounded as Python rounds. */
+/**
+ * The footer's whole dollars (web-only: the desktop's list has no footer),
+ * rounded as Python rounds -- and the cents of an amount under half a dollar
+ * either way, which in whole dollars read "$0" or "$-0" (3.11 review: a job
+ * whose GRAND TOTAL is $-0.40 printed "$-0").
+ */
 function money(v) {
-  const n = Number(v);
-  return `$${pyFixed(Number.isNaN(n) ? 0 : n, 0, true)}`;
+  let n = Number(v);
+  if (Number.isNaN(n)) n = 0;
+  const whole = pyFixed(n, 0, true);
+  return `$${whole === '0' || whole === '-0' ? pyFixed(n, 2, true) : whole}`;
 }
 
 export { STANDALONE_PAGE };

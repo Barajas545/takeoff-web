@@ -437,7 +437,9 @@ ok('the desktop boxes the report section total, and only it', /tot_str\(sect, bo
   && (desk.match(/tot_str\([^)]*boxed=True/g) || []).length === 1);
 ok('the web boxes MATERIAL TOTAL and GRAND TOTAL, never a subtotal',
   (rep.match(/totalString\([^)]*, true[,)]/g) || []).length === 2
-  && /totalString\(sectAcc, opts, true, boxOf\(ctv\)\)/.test(rep) && /totalString\(sorted, opts, true, grandBox\)/.test(rep)
+  && /totalString\(sectAcc, opts, true, boxOf\(ctv\)\)/.test(rep)
+  // (the GRAND TOTAL's money: its sections as printed, added up -- 3.11 review)
+  && /totalString\(sorted, opts, true, grandBox, sectionsAddedUp\(sectMoney\)\)/.test(rep)
   && /totalString\(acc2, opts\)/.test(rep) && /totalString\(acc1, opts\)/.test(rep));
 ok('every material row carries its box (collectItems)', /boxOf: countedBoxOf\(line\)/.test(reps));
 ok('the CSV never boxes: no boxOf in its writer',

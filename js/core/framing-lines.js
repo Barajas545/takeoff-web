@@ -922,8 +922,21 @@ export function apartSentences(recs) {
  */
 export function jobBoxSaid(recs, away = 0, awayName = '', older = null) {
   const money = pyFloatSum(recs.map(r => r.money));
-  if (money <= 0) return '';
   const share = pyFloatSum(recs.map(r => r.share));
+  if (money <= 0) {
+    // The only counted lines here are priced below zero (desktop 3.11
+    // review: a credit shows in the subtotals now). A box has no price below
+    // zero, so the total buys their boxes at no price and their own money is
+    // in no total: said, so the subtotals that carry it are not read as a
+    // mistake.
+    if (pyRound(share, 2) < 0) {
+      return 'Nails and screws: the counted nails and screws on this report are '
+        + `priced below zero, ${$2(share)} on their own lines. A box of nails `
+        + 'or screws has no price below zero, so this total buys their boxes '
+        + `at no price and leaves that ${$2(share)} out.`;
+    }
+    return '';
+  }
   const boxes = recs.reduce((s, r) => s + (r.money > 0 ? r.boxes : 0), 0);
   let s = `Nails and screws: ${pyG(boxes)} box${boxes !== 1 ? 'es' : ''} for the counted `
     + `nails and screws on this report, ${$2(money)} at the box price. The items' `
