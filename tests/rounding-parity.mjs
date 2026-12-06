@@ -315,8 +315,8 @@ const shownIn = c => excelShows(c.v, STYLES[c.s] && STYLES[c.s].numFmt);
 // THERE: one that goes away fails until it is dropped from this list.
 const KNOWN = {
   rawMoney: 'The Takeoff and Materials sheets write a rate, a line\'s cost and the totals AS THEY ARE '
-    + '(the user\'s rule: a number written as a number stays a raw number), so their sum is the total under '
-    + 'them; Excel shows a cent tie under "$"#,##0.00 its own way, away from zero -- a $6.125 line reads '
+    + '(the user\'s rule: a number written as a number stays a raw number), the Materials TOTAL is the sum of the cells above it and the GRAND TOTAL '
+    + 'the Estimate Summary\'s own figure, within a cent of them (his decision 2026-12-06); Excel shows a cent tie under "$"#,##0.00 its own way, away from zero -- a $6.125 line reads '
     + '$6.13 where the report says $6.12. The desktop\'s Takeoff and Materials sheets have no money columns.',
   gExponent: 'A %g quantity Python writes with an exponent (a material of 1e-05, an item on no sheet of '
     + '1,234,565): the desktop\'s Takeoff and Materials sheets hold the TEXT "1e-05" / "1.23456e+06"; the web '
@@ -741,9 +741,10 @@ ok('the workbook rounds no rate, cost or total before it writes it (the user\'s 
 // desktop's own export numbers (round(v, 4), round(qty * rate, 2)) and a
 // quantity there is under General, as the desktop's is. A rate, a line's
 // cost and the totals of the Takeoff and Materials sheets are written AS
-// THEY ARE -- the user's rule -- and each total is the sum of the very cells
-// above it, so =SUM of the column equals it (KNOWN.rawMoney: Excel shows a
-// cent tie of those its own way). Run on the CSV job of the truth.
+// THEY ARE -- the user's rule. The Materials TOTAL is the sum of the very
+// cells above it, so =SUM of the column equals it; the Takeoff GRAND TOTAL
+// is the Estimate Summary's own figure, within a cent of its column (his
+// decision 2026-12-06) (KNOWN.rawMoney: Excel shows a cent tie its own way). Run on the CSV job of the truth.
 /** The desktop's CSV, parsed (csv.writer's QUOTE_MINIMAL). */
 function parseCsv(text) {
   const out = [];
@@ -829,10 +830,10 @@ async function checkWorkbook(truth, label) {
     held(grandRow[8]), H.grandMoney(items, Reports.poolPlanOf(project)));
   one('...within a cent of the Total cells above it (a section of parts of a cent rounds as it prints)',
     Math.abs(held(grandRow[8]) - sum) <= 0.01 + 1e-9, true);
-  const rest = H.wholeBoxRest(items);
-  one('...and so is the report\'s total (with the rest of the whole boxes), to the cent',
-    H.money(held(grandRow[8])),
-    H.money(lines.reduce((s, [, c]) => s + c, 0) + (rest && Math.abs(rest.money) > 0.004 ? rest.money : 0)));
+  const rest = H.wholeBoxRest(items, Reports.poolPlanOf(project));
+  one('...and within a cent of the report\'s lines with the rest of the whole boxes',
+    Math.abs(held(grandRow[8]) - (lines.reduce((s, [, c]) => s + c, 0)
+      + (rest && Math.abs(rest.money) > 0.004 ? rest.money : 0))) <= 0.01 + 1e-9, true);
   let tie = 0;
   for (const row of tkRows) {
     if (isNum(row[8]) && excelShows(row[8].v, STYLES[row[8].s].numFmt) !== H.money(row[8].v)) tie += 1;

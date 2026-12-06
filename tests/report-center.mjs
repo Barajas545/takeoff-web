@@ -797,8 +797,13 @@ async function grandChecks(job, deskEstimateHtml, tag, { boxes = true } = {}) {
   const sumOrNone = (row, sum) => (shows(sum)
     ? !!row[8] && typeof row[8].v === 'number' && Math.abs(sum - row[8].v) < 1e-9
     : !(row[8] && typeof row[8].v === 'number')) && !((row[9] || {}).v);
-  ok(`${tag}...and the sum of the Total cells above it (=SUM of the column), a credit too, no Notes`,
-    !!grandRow && sumOrNone(grandRow, tkSum), `${tkSum} vs ${J(grandRow && grandRow.slice(8))}`);
+  // (the GRAND TOTAL is the Estimate's figure, his decision 2026-12-06: the
+  // Total cells above it come within a cent of it -- a section of parts of a
+  // cent rounds as it prints -- and it has no Notes)
+  const grandHeld = grandRow && grandRow[8] && typeof grandRow[8].v === 'number' ? grandRow[8].v : 0;
+  ok(`${tag}...and within a cent of the Total cells above it, a credit too, no Notes`,
+    !!grandRow && Math.abs(tkSum - grandHeld) <= 0.01 + 1e-9 && !((grandRow[9] || {}).v),
+    `${tkSum} vs ${J(grandRow && grandRow.slice(8))}`);
   const msTotal = ms.filter(Boolean).find(r => r[0] && r[0].v === 'TOTAL');
   const msBody = between(ms, 1, ms.indexOf(msTotal));
   const msSum = msBody.reduce((n, r) => n + num(r[8]), 0);

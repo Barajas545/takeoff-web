@@ -289,8 +289,12 @@ def _is_call(text):
 PANEL_SLICES = {
     "_lift_all_m": ("refresh", _is_assign("all_m"),
                     _is_for_over("_measurements"), [], ["all_m"]),
+    # (3.11 composes the tooltip as _tip and sets it only after the
+    # several-takeoffs prefix, past _sheet_key: the slice hands _tip back and
+    # Panel._lift_title sets it -- the sheet's sentence, as 3.10's slice set
+    # it. 3.10 has no _tip here, and is sliced as before.)
     "_lift_title": ("refresh", _is_assign("sheet_lbl"),
-                    _is_self_assign("_sheet_key"), [], ["sheet_lbl"]),
+                    _is_self_assign("_sheet_key"), [], ["sheet_lbl", "_tip"]),
     "_lift_notes": ("refresh", _is_assign("footer"),
                     _is_if("sheet is not None"),
                     ["sheet", "sheet_lbl", "tree", "emit"], ["footer"]),
@@ -807,6 +811,12 @@ class Panel(NS["PanelBase"]):
         self.rebuilds += 1
         self._lift_title()
 
+    def _lift_title(self):
+        got = super()._lift_title()
+        if "_tip" in got:                   # desktop 3.11 (see PANEL_SLICES)
+            self._ttl.setToolTip(got["_tip"])
+        return got
+
     @staticmethod
     def _sheet_note(text, empty=False):
         return [str(text), bool(empty)]
@@ -1082,7 +1092,13 @@ class Win(NS["WinBase"]):
         pass
 
     def _enter_area_of(self, m):
-        pass
+        # The desktop goes into the item's area (a page turn and a view the
+        # web never makes); with no area tag it does nothing. No scenario
+        # carries one: if one ever does, stop rather than answer as the web.
+        if (m or {}).get("work_area"):
+            raise NotStoodIn("a row's activation of an item filed in work "
+                             "area %r: the desktop would go into that area "
+                             "-- stand it in" % m.get("work_area"))
 
     def __getattr__(self, name):
         raise AttributeError("PDFCacheViewer stand-in has no %r -- declare "
