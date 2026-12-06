@@ -433,10 +433,12 @@ if (opened) {
   const m0 = ITEMS.indexOf('\nfunction money(v) {');
   const m1 = ITEMS.indexOf('\n}\n', m0);
   // eslint-disable-next-line no-new-func
-  const updateFoot = new Function('reportQty', 'unitTotals', 'itemCost', 'expandAssembly', 'pyFixed',
+  const updateFoot = new Function('reportQty', 'unitTotals', 'footMoney', 'pyFixed',
     `${ITEMS.slice(m0 + 1, m1 + 2)}\nreturn function ${ITEMS.slice(a + 2, b + 4)};`)(
-    M.reportQty, unitTotals, M.itemCost, M.expandAssembly, pyFixed);
-  const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m, _filtering: () => false };
+    M.reportQty, unitTotals, Reports.footMoney, pyFixed);
+  // (its money: reports.js footMoney over its job, this.project)
+  const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m, _filtering: () => false,
+    project: p };
   const all = Object.entries(p.measurements).flatMap(([k, l]) => l.map(m => [Number(k), m]));
   updateFoot.call(foot, all, false);
   ok(`the Items footer says no inf, nan or $nan: "${foot.footEl.textContent}"`, !WORDS.test(foot.footEl.textContent));

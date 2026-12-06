@@ -96,6 +96,7 @@
 // or a 3.11 build's (its framing.py beside it): one that reads cost types by
 // the rule is compared on the odd jobs as they are, every case.
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESKTOP_SRC, haveDesktopSource, skip } from './config.mjs';
@@ -587,46 +588,109 @@ async function workbook(job) {
   return { tk: sheetRows(1), ms: sheetRows(2) };
 }
 
+// The Items list's footer (its money: reports.js footMoney over its job,
+// over what the list totals -- the kinds it lists)
+const PANEL_EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
+{
+  const ITEMS_SRC = (await readFile(path.join(here, '..', 'js/ui/items-panel.js'), 'utf-8')).replace(/\r\n/g, '\n');
+  ok('the Items footer\'s money is reports.js footMoney over its job',
+    ITEMS_SRC.includes('    const cost = footMoney(this.project, items);\n')
+    && ITEMS_SRC.includes("import { footMoney } from './reports.js';\n")
+    && ITEMS_SRC.includes(`const EXCLUDED = new Set([${[...PANEL_EXCLUDED].map(t => `'${t}'`).join(', ')}]);`));
+}
+// The money a printed total names: its dollars, a credit's minus sign too
+const moneyOf = s => { const d = (s.match(/\$-?[\d,]+\.\d\d(?!\d)/g) || [])[0]; return d === undefined ? null : Number(d.replace(/[$,]/g, '')); };
+// The desktop Estimate's own row and line Total cells, added up, in each
+// section: [LABOR|MATERIAL, the cells' sum, does its total say boxes]
+function deskSectionCells(html) {
+  const out = [];
+  let from = 0;
+  for (const m of html.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)) {
+    const cells = deskCells(html.slice(from, m.index));
+    const sum = cells.reduce((n, c) => n + (c.length > 5 ? moneyOf(c[5]) || 0 : 0), 0);
+    from = m.index + m[0].length;
+    const next = html.slice(from).search(/(?:LABOR|MATERIAL) TOTAL: &nbsp;/);
+    const after = html.slice(from, next < 0 ? undefined : from + next);
+    out.push([m[1], sum, /Nails and screws: /.test(strip(after))]);
+  }
+  return out;
+}
+
 // One job's GRAND TOTAL: the workbook's == the Estimate Summary's == the
-// desktop Estimate's sections added up; the rest-of-the-boxes row on both
-// sheets, each sheet's total still the sum of its column.
-async function grandChecks(job, deskEstimateHtml, tag) {
+// desktop Estimate's sections added up, a section the desktop prints with no
+// money (a total of nothing or less) added as nothing -- unless it is a
+// credit, which the GRAND TOTAL takes off and says so under it, naming the
+// money the desktop's own cells of that section add up to; the
+// rest-of-the-boxes row on both sheets (`boxes`), each sheet's total still
+// the sum of its column -- or, at nothing or less, no money and its Notes
+// naming the sum; and the Items list's footer the same money.
+async function grandChecks(job, deskEstimateHtml, tag, { boxes = true } = {}) {
   const { tk, ms } = await workbook(job);
   const est = R.buildReportHtml(project(job), label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
     materials: true, subtotals: true, costs: true, totalsOnly: false });
   const estGrand = (dollars(strip((est.match(/GRAND TOTAL: &nbsp;(.*?)<\/td>/) || ['', ''])[1])))[0];
-  // (a section whose total comes to nothing or less prints no money: $0 here,
-  // a failed check below rather than a crash)
-  const deskSum = [...deskEstimateHtml.matchAll(/(?:LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)]
-    .reduce((n, m) => n + Number((dollars(strip(m[1]))[0] || '$0').replace(/[$,]/g, '')), 0);
+  const deskSects = [...deskEstimateHtml.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)]
+    .map(m => [m[1], moneyOf(strip(m[2]))]);
+  const deskSum = deskSects.reduce((n, [, v]) => n + (v || 0), 0);
+  // the credits the web names under its GRAND TOTAL, each the desktop's own
+  // cells of a section it prints with no money
+  const said = strip((est.match(/<tr class="grandsaid"><td[^>]*>(.*?)<\/td>/) || ['', ''])[1]);
+  const credits = [...said.matchAll(/the (LABOR|MATERIAL) items and lines come to (\$-[\d,]+\.\d\d), a credit/gi)]
+    .map(m => [m[1], m[2]]);
+  const want = deskSectionCells(deskEstimateHtml)
+    .filter(([n, sum, boxed]) => deskSects.some(([k, v]) => k === n && v === null) && !boxed && sum < -0.004)
+    .map(([n, sum]) => [n, money(sum)]);
+  ok(`${tag}Estimate: under its GRAND TOTAL, the credits the desktop prints as no money -- each section's own cells added up`,
+    J(credits) === J(want), `${J(credits)} (${J(said)})\n         vs ${J(want)}`);
+  const grandWant = deskSum + credits.reduce((n, [, v]) => n + moneyOf(v), 0);
+  ok(`${tag}...GRAND TOTAL == the desktop Estimate's LABOR and MATERIAL totals added up, less those credits (no money at nothing or less)`,
+    estGrand === (grandWant > 0.004 ? money(grandWant) : undefined), `${estGrand} vs ${money(grandWant)}`);
+  ok(`${tag}...and the sentence under it, when there is one, adds up to it`,
+    !said || said.endsWith(` is ${money(grandWant)}.`), said);
   const grandRow = tk.filter(Boolean).find(r => r[0] && r[0].v === 'GRAND TOTAL');
+  const cellMoney = c => (c && typeof c.v === 'number' ? money(c.v) : undefined);
   ok(`${tag}Takeoff: GRAND TOTAL == the Estimate Summary's GRAND TOTAL (whole boxes at the box price)`,
-    grandRow && money(num(grandRow[8])) === estGrand, `${grandRow && num(grandRow[8])} vs ${estGrand}`);
-  ok(`${tag}...== the desktop Estimate's LABOR and MATERIAL totals added up`, estGrand === money(deskSum),
-    `${estGrand} vs ${money(deskSum)}`);
+    !!grandRow && cellMoney(grandRow[8]) === estGrand, `${grandRow && cellMoney(grandRow[8])} vs ${estGrand}`);
   const tkBody = between(tk, 4, tk.indexOf(grandRow));
-  ok(`${tag}...and still the sum of the Total cells above it (=SUM of the column)`,
-    Math.abs(tkBody.reduce((n, r) => n + num(r[8]), 0) - num(grandRow[8])) < 1e-9);
-  const restRow = tkBody.find(r => r[0] && /rest of the whole boxes/.test(r[0].v));
-  ok(`${tag}...one row charges the rest of the whole boxes, and says why`,
-    !!restRow && /Nails and screws: \d+ boxes/.test((restRow[9] || {}).v || ''), J(restRow));
-  // the money the row's Notes name for the whole row: the last sentence's
-  // total when two sections each name their other part, else the one other
-  // part -- and the cell, rounded as Python rounds it, says the same
-  const restNote = restRow ? strip((restRow[9] || {}).v || '') : '';
-  const parts = [...restNote.matchAll(/the other (\$[\d,]+\.\d\d) is the part/g)].map(m => m[1]);
-  const together = (restNote.match(/This row is the two together, (\$[\d,]+\.\d\d)/) || [])[1];
-  const rowSaid = parts.length > 1 ? together : parts[0];
-  ok(`${tag}...its money, rounded as Python rounds it, is the money its Notes name for the row`,
-    !!restRow && !!rowSaid && money(pyRound(num(restRow[8]), 2)) === rowSaid
-    && (parts.length > 1) === !!together,
-    `${restRow && num(restRow[8])} vs ${J(parts)} / ${together}`);
+  const tkSum = tkBody.reduce((n, r) => n + num(r[8]), 0);
+  const sumOrSaid = (row, sum) => (row[8] && typeof row[8].v === 'number'
+    ? sum > 0.004 && Math.abs(sum - row[8].v) < 1e-9 && !((row[9] || {}).v)
+    : sum <= 0.004 && ((row[9] || {}).v || '') === (sum < -0.004
+      ? `The Total cells above come to ${money(sum)}, a credit: a total of nothing or less prints no money, as on the reports.` : ''));
+  ok(`${tag}...and still the sum of the Total cells above it (=SUM of the column), or at nothing or less no money, its Notes naming the sum`,
+    !!grandRow && sumOrSaid(grandRow, tkSum), `${tkSum} vs ${J(grandRow && grandRow.slice(8))}`);
   const msTotal = ms.filter(Boolean).find(r => r[0] && r[0].v === 'TOTAL');
   const msBody = between(ms, 1, ms.indexOf(msTotal));
-  ok(`${tag}Materials: TOTAL is the sum of the Total cells above it, the rest of the whole boxes among them`,
-    !!msTotal && Math.abs(msBody.reduce((n, r) => n + num(r[8]), 0) - num(msTotal[8])) < 1e-9
-    && msBody.some(r => r[1] && /rest of the whole boxes/.test(r[1].v)));
-  return { tkBody, msBody, restRow, est };
+  const msSum = msBody.reduce((n, r) => n + num(r[8]), 0);
+  ok(`${tag}Materials: TOTAL is the sum of the Total cells above it, or at nothing or less no money, its Notes naming the sum`,
+    !msTotal ? msBody.length === 0 : sumOrSaid(msTotal, msSum), `${msSum} vs ${J(msTotal && msTotal.slice(8))}`);
+  // the Items list's footer (whole job, nothing filtered): the Estimate's
+  // GRAND TOTAL, counted nails as whole boxes
+  const pj = project(job);
+  const listed = Object.values(pj.measurements).flat().filter(m => m && !PANEL_EXCLUDED.has(m.type) && !m.group_child);
+  const foot = R.footMoney(pj, listed);
+  ok(`${tag}the Items list's footer money == the Estimate's GRAND TOTAL`,
+    (foot > 0.004 ? money(foot) : undefined) === estGrand, `${foot} vs ${estGrand}`);
+  let restRow = null;
+  if (boxes) {
+    restRow = tkBody.find(r => r[0] && /rest of the whole boxes/.test(r[0].v));
+    ok(`${tag}...one row charges the rest of the whole boxes, and says why`,
+      !!restRow && /Nails and screws: \d+ boxes/.test((restRow[9] || {}).v || ''), J(restRow));
+    // the money the row's Notes name for the whole row: the last sentence's
+    // total when two sections each name their other part, else the one other
+    // part -- and the cell, rounded as Python rounds it, says the same
+    const restNote = restRow ? strip((restRow[9] || {}).v || '') : '';
+    const parts = [...restNote.matchAll(/the other (\$[\d,]+\.\d\d) is the part/g)].map(m => m[1]);
+    const together = (restNote.match(/This row is the two together, (\$[\d,]+\.\d\d)/) || [])[1];
+    const rowSaid = parts.length > 1 ? together : parts[0];
+    ok(`${tag}...its money, rounded as Python rounds it, is the money its Notes name for the row`,
+      !!restRow && !!rowSaid && money(pyRound(num(restRow[8]), 2)) === rowSaid
+      && (parts.length > 1) === !!together,
+      `${restRow && num(restRow[8])} vs ${J(parts)} / ${together}`);
+    ok(`${tag}Materials: the rest of the whole boxes among its rows`,
+      msBody.some(r => r[1] && /rest of the whole boxes/.test(r[1].v)));
+  }
+  return { tkBody, msBody, restRow, est, said };
 }
 
 const { tkBody, msBody, restRow, est } = await grandChecks(JOB, desk.html.c0, '');
@@ -1283,6 +1347,144 @@ const deskNegOnly = await deskRun(NEG_ONLY_JOB, CASES, { rows: true });
   const { itemCost } = await import('../js/core/measure.js');
   ok('negative prices: an item\'s own money (the reports\' and the Items list\'s) is none, never a credit',
     [...NEG_JOB[0], ...NEG_JOB[STANDALONE]].every(m => itemCost(m) === 0));
+}
+
+console.log('-- 16b. a credit that takes a section, or the job, to nothing or less: the GRAND TOTAL says so --');
+// The web's GRAND TOTAL (the desktop has none) adds every item and line, a
+// credit too; a section that comes to nothing or less prints no money (the
+// decision of 2026-12-05, as the desktop prints it). So where a credit takes
+// a section below nothing, the page would read LABOR (no money) + MATERIAL
+// $500.00 = $250.00: the GRAND TOTAL says the credit under it, word for word
+// the money the desktop's own cells of that section add up to. A job of
+// credits only prints no money in any total -- the workbook's GRAND TOTAL
+// and Materials TOTAL too, whose Notes say what the cells above come to.
+// (Which of the two the GRAND TOTAL should be is the estimator's to decide;
+// as it is, it keeps the credit and says so.)
+const LAB_NEG_JOB = { 0: [
+  item('Mat floor', 'Level 1', 'Framing', [line('Joists', 10, 'EA', 50.0)]),
+  item('Crew', 'Level 1', 'Framing', [line('Labor credit', 10, 'hr', -25.0, 'labor')], 'labor'),
+] };
+const LAB_NEG_BELOW_JOB = { 0: [
+  item('Mat floor', 'Level 1', 'Framing', [line('Joists', 10, 'EA', 50.0)]),
+  item('Crew', 'Level 1', 'Framing', [line('Labor credit', 10, 'hr', -60.0, 'labor')], 'labor'),
+] };
+const MAT_NEG_JOB = { 0: [
+  item('Crew', 'Level 1', 'Framing', [], 'labor', 1.0),
+  item('Floor', 'Level 1', 'Framing', [line('Joist', 10, 'LF', 2.0), line('Return', 100, 'LF', -5.0)]),
+] };
+{
+  const one = [CASES[0]];
+  const [dLab, dBelow, dMat] = [await deskRun(LAB_NEG_JOB, one), await deskRun(LAB_NEG_BELOW_JOB, one),
+    await deskRun(MAT_NEG_JOB, one)];
+  const r1 = await grandChecks(LAB_NEG_JOB, dLab.html.c0, 'a LABOR credit: ', { boxes: false });
+  ok('a LABOR credit: the desktop prints LABOR with no money and MATERIAL $500.00 (the job is the case)',
+    /LABOR TOTAL: &nbsp;768 sq ft<\/font>/.test(dLab.html.c0) && /MATERIAL TOTAL: &nbsp;768 sq ft\s*·\s*\$500\.00/.test(dLab.html.c0),
+    J(rollupTotals(dLab.html.c0, true)));
+  ok('a LABOR credit: ...and the web says the credit under its GRAND TOTAL of $250.00', r1.said ===
+    'The LABOR items and lines come to $-250.00, a credit. A total of nothing or less prints no money, so the LABOR TOTAL '
+    + 'above shows none; this GRAND TOTAL takes the credit off: $500.00 less $250.00 is $250.00.', r1.said);
+  const r2 = await grandChecks(LAB_NEG_BELOW_JOB, dBelow.html.c0, 'a LABOR credit past the MATERIAL: ', { boxes: false });
+  ok('a LABOR credit past the MATERIAL: the GRAND TOTAL shows no money, and says why', /shows none either: \$500\.00 less \$600\.00 is \$-100\.00\.$/.test(r2.said)
+    && !/GRAND TOTAL: &nbsp;[^<]*\$/.test(r2.est), r2.said);
+  const r3 = await grandChecks(MAT_NEG_JOB, dMat.html.c0, 'a MATERIAL credit: ', { boxes: false });
+  ok('a MATERIAL credit: $768.00 less $480.00 is $288.00, said', /MATERIAL items and lines come to \$-480\.00, a credit/.test(r3.said)
+    && r3.said.endsWith('$768.00 less $480.00 is $288.00.'), r3.said);
+  const r4 = await grandChecks(NEG_ONLY_JOB, deskNegOnly.html.c0, 'priced at nothing or less: ', { boxes: false });
+  ok('priced at nothing or less: no money anywhere on the Estimate, nothing said (no money columns either)',
+    !r4.said && !/\$/.test(strip(r4.est)), strip(r4.est));
+  const { tk } = await workbook(NEG_ONLY_JOB);
+  const g = tk.filter(Boolean).find(r => r[0] && r[0].v === 'GRAND TOTAL');
+  ok('priced at nothing or less: the workbook\'s GRAND TOTAL is empty and its Notes say the credit',
+    !!g && !(g[8] && typeof g[8].v === 'number') && /^The Total cells above come to \$-\d/.test((g[9] || {}).v || ''), J(g));
+  // ...and on the jobs before: nothing said where no section is a credit
+  ok('negative prices: nothing said under the GRAND TOTAL (both sections above nothing)',
+    !(await grandChecks(NEG_JOB, deskNeg.html.c0, 'negative prices (again): ')).said);
+}
+
+console.log('-- 17. a price per something the item is not measured in is no money, as the desktop prices it --');
+// desktop rate_for_report, whole: an item's Unit Cost is a rate per what the
+// item measures only when what it is per agrees -- its `rate_unit` when it
+// has one at all (written empty: nobody said, a price he typed), else
+// (an item from before rate_unit, 2.95) its `catalog_unit`. A price per a
+// sheet on an area, per a square on a roof, per a foot on a count: no
+// money, Rate and Total blank, nothing added, and the row's Notes say so
+// ('not priced: $30.00 is per SHT and this is measured in sq ft'). Every
+// report, the workbook and the CSV, against the desktop's own.
+const shape = (type, name, uc, more = {}) => ({ type, name, label: name, floor_level: 'Level 1', category: 'Framing',
+  cost_type: 'material', value: 768, ppf: 10, visible: true, unit_cost: uc,
+  points: [[0, 0], [320, 0], [320, 240], [0, 240]], associated_items: [], ...more });
+const UNIT_JOB = { 0: [
+  shape('area', 'Sheathing', 30, { rate_unit: 'SHT', notes: 'his note', associated_items: [line('Nails', 2, 'BOX', 40.0)] }),
+  shape('area', 'Floor', 2, { catalog_unit: 'EA' }),
+  shape('area', 'Deck', 3, { rate_unit: '', catalog_unit: 'SHT' }),
+  shape('area', 'Roof', 4, { catalog_unit: 'sf ' }),
+  shape('area', 'Null unit', 7, { rate_unit: null, catalog_unit: 'SHT' }),
+  shape('slope_area', 'Roofing', 0.125, { rate_unit: 'SQ', pitch: 6 }),
+  shape('grid', 'Grid', 1.5, { rate_unit: 'LF', category: 'Decking' }),
+  shape('polyline', 'Rail', 6, { rate_unit: 'SQ', value: 40, points: [[0, 0], [400, 0]] }),
+  shape('polyline', 'Fascia', 6, { rate_unit: 'lf' }),
+  shape('count', 'Posts', 5, { rate_unit: 'PC', points: [[1, 1], [2, 2]], value: 2 }),
+  shape('count', 'Blocks', 5, { catalog_unit: 'LF', points: [[1, 1], [2, 2], [3, 3]], value: 3, floor_level: 'Level 2' }),
+  shape('area', 'Credit', -5, { rate_unit: 'SHT' }),
+  shape('area', 'Text price', '2.5', { rate_unit: 'SHT' }),
+  shape('area', 'Labor area', 1.25, { cost_type: 'labor', rate_unit: 'HR' }),
+  shape('area', 'Labor sf', 1.25, { cost_type: 'labor', rate_unit: 'SF' }),
+  shape('window', 'W1', 300, { catalog_unit: 'SHT', win_width: '3', win_height: '4' }),
+], [STANDALONE]: [
+  { type: 'standalone', name: 'Dumpster', label: 'Dumpster', qty: 2, unit: 'each', floor_level: 'Level 1', category: 'Framing',
+    cost_type: 'material', unit_cost: 100, catalog_unit: 'SHT', value: 0, visible: true, associated_items: [] },
+] };
+const NOTE_CASES = ['estimate', 'mto', 'labor', 'matlist'].map((key, i) =>
+  ({ id: `n${i}`, key, floor: null, trade: null, materials: true, groupBy: 0, costs: true, subtotals: true, notes: true }));
+const deskUnit = await deskRun(UNIT_JOB, [...CASES, ...NOTE_CASES], { rows: true });
+{
+  const PU = project(UNIT_JOB);
+  const n = compareJob(deskUnit, PU, 'per another unit: ', CASES, { boxRows: false });
+  const nb = compareBands(deskUnit, PU, 'per another unit: ', CASES);
+  ok('per another unit: every case its floors and trades allow was compared', n >= CASES.length - 30 && nb > 0, `${n} / ${nb}`);
+  await grandChecks(UNIT_JOB, deskUnit.html.c0, 'per another unit: ', { boxes: false });
+  // the CSV's rows and text == the desktop's _collect_items and csv.writer
+  const COLS = ['ItemName', 'ParentItemName', 'ItemDescription', 'ItemFloorLevel', 'ItemLocation', 'ItemCategory',
+    'ItemSubCategory', 'ItemCostType', 'ItemType', 'ItemArea', 'ItemDistance', 'ItemCount', 'ItemUnitCost', 'ItemTotalCost'];
+  const pick = r => COLS.map(k => (r[k] === undefined ? null : r[k]));
+  const web = R.collectRows(PU, label, {});
+  ok('per another unit: the CSV\'s rows, every column, == the desktop\'s', J(web.map(pick)) === J((deskUnit.rows || []).map(pick)),
+    `${J(web.map(pick))}\n         vs ${J((deskUnit.rows || []).map(pick))}`);
+  const webCsv = R.buildCsv(web).replace(/^﻿/, '').split('\r\n').slice(1, -1);
+  ok('per another unit: the CSV\'s text, line by line', J(webCsv) === J(deskUnit.csv), `${J(webCsv)}\n         vs ${J(deskUnit.csv)}`);
+  // with Notes ticked: each row the desktop refuses says why, in its Notes,
+  // word for word ([row name, the words], in print order)
+  const refused = (html, desk) => html.split(/<tr\b/).filter(t => /not priced: /.test(t))
+    .map(t => [strip((t.match(desk ? /<td>(?:&nbsp;)*([^<]*)/ : /<td>([^<]*)/) || ['', ''])[1]),
+      strip((t.match(/not priced: [^<;]*/) || [''])[0])]);
+  // (the desktop's Material List has no Notes and no money: nothing said
+  // there, on either)
+  for (const c of NOTE_CASES) {
+    const d = deskUnit.html[c.id];
+    const w = R.buildReportHtml(PU, label, c.key, {}, { groupBy: 'ft', notes: true, sheets: false, materials: true,
+      subtotals: true, costs: true, totalsOnly: false });
+    ok(`per another unit: ${c.key} with Notes: each refused row says why, word for word`,
+      J(refused(w, false)) === J(refused(d, true)), `${J(refused(w, false))}\n         vs ${J(refused(d, true))}`);
+  }
+  // the job is the case: the desktop refuses what it should, and prices the rest
+  const est = refused(deskUnit.html.n0, true);
+  ok('per another unit: the desktop refuses a price per SHT, EA, SQ, LF and HR on what does not measure in it',
+    J(est.map(r => r[0]).sort()) === J(['Blocks', 'Floor', 'Grid', 'Labor area', 'Rail', 'Roofing', 'Sheathing', 'Text price']), J(est));
+  ok('per another unit: ...in its words ($0.12 a square: Python\'s rounding of 0.125)',
+    est.some(r => r[1] === 'not priced: $0.12 is per SQ and this is measured in sq ft')
+    && est.some(r => r[1] === 'not priced: $5.00 is per LF and this is measured in each')
+    && est.some(r => r[1] === 'not priced: $6.00 is per SQ and this is measured in LF'), J(est));
+  const dr = deskUnit.rows || [];
+  const dRow = nm => dr.find(r => r.ItemName === nm) || {};
+  ok('per another unit: ...and prices a price with nobody saying what it is per, a PC on a count, a lower-case unit, an item on no sheet and a pin',
+    ['Deck', 'Null unit', 'Roof', 'Posts', 'Fascia', 'Labor sf', 'Dumpster', 'W1'].every(nm => dRow(nm).ItemUnitCost > 0)
+    && ['Sheathing', 'Floor', 'Credit'].every(nm => dRow(nm).ItemTotalCost === null), J(dr.map(r => [r.ItemName, r.ItemUnitCost])));
+  const { itemCost, itemRate } = await import('../js/core/measure.js');
+  ok('per another unit: an item\'s own money (the reports\', the Items list\'s) is none for a refused price',
+    ['Sheathing', 'Floor', 'Roofing', 'Rail', 'Blocks', 'Text price'].every(nm => {
+      const m = Object.values(UNIT_JOB).flat().find(x => x.name === nm);
+      return itemRate(m) === 0 && itemCost(m) === 0;
+    }));
 }
 
 console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop ${desk.rule ? '(3.11, the cost type rule)' : '3.10'} Report Center's (${DESKTOP_SRC})`);

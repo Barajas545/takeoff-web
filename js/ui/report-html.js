@@ -320,16 +320,106 @@ export function totalString(entries, { costs, materials }, boxed = false, box = 
   let s = unitTotals(entries, boxed, !!materials, box ? box.lines : null, box ? box.awayTo : '',
     box ? box.groups || null : null, box ? box.plan || null : null);
   if (costs) {
-    // (Python's sum(), as the desktop adds them)
-    let mv = pyFloatSum(entries.map(e => e.cost || 0));
-    if (materials) mv += pyFloatSum(entries.flatMap(e => (e.materials || []).map(m => m.cost || 0)));
-    if (boxed && box) {
-      mv -= pyFloatSum(countedIn(entries, !!materials).map(a => a.cost || 0));
-      mv += box.money;
-    }
+    const mv = totalMoney(entries, { materials }, boxed, box);
     if (mv > 0.004) s += `${s ? '   ·   ' : ''}${money(mv)}`;
   }
   return s || '—';
+}
+
+/**
+ * Where each counted nail and screw line of a report is boxed (desktop
+ * _grouped_html's box_home, 3.09): in the section of the line's own cost
+ * type (a nail is MATERIAL), or where it sits when the report has no such
+ * section -- in the rows' own order, as the desktop fills box_home before
+ * it sorts (a sentence listing the box prices of one nail names them in
+ * that order). `incMats`: the report lists each item's lines under it.
+ */
+export function boxHomeOf(items, incMats) {
+  const sections = ['labor', 'material'].filter(c => items.some(r => r.costType === c));
+  const boxHome = { labor: [], material: [] };
+  for (const r of items) {
+    for (const a of countedIn([r], incMats)) {
+      const own = a.costType || 'material';
+      boxHome[sections.includes(own) ? own : r.costType].push(a);
+    }
+  }
+  return { sections, boxHome };
+}
+
+/** The GRAND TOTAL's boxes: each section's boxed on its own, added up. */
+export function grandBoxOf(boxHome, plan = null) {
+  const sectMoney = c => pyFloatSum(boxesMoney(boxHome[c], plan).map(r => r.money));
+  return {
+    lines: [...boxHome.labor, ...boxHome.material],
+    groups: [boxHome.labor, boxHome.material].filter(g => g.length),
+    money: sectMoney('labor') + sectMoney('material'),
+    awayTo: '',
+    plan,
+  };
+}
+
+/**
+ * The money of the Estimate Summary's GRAND TOTAL over report entries
+ * (collectItems' shape, every line counted): each item and line, a counted
+ * nail or screw line's share of a box replaced by the whole boxes at the
+ * box price, pooled as the job's plan pools them. The Items list's footer
+ * says this money, so the footer and the Estimate agree.
+ */
+export function grandMoney(items, plan = null) {
+  return totalMoney(items, { materials: true }, true, grandBoxOf(boxHomeOf(items, true).boxHome, plan));
+}
+
+/**
+ * The money a total over `entries` comes to, before it is printed (a total
+ * of nothing or less prints none): totalString's, the same arguments.
+ */
+export function totalMoney(entries, { materials }, boxed = false, box = null) {
+  // (Python's sum(), as the desktop adds them)
+  let mv = pyFloatSum(entries.map(e => e.cost || 0));
+  if (materials) mv += pyFloatSum(entries.flatMap(e => (e.materials || []).map(m => m.cost || 0)));
+  if (boxed && box) {
+    mv -= pyFloatSum(countedIn(entries, !!materials).map(a => a.cost || 0));
+    mv += box.money;
+  }
+  return mv;
+}
+
+/**
+ * The Notes of a workbook total (its Takeoff GRAND TOTAL, its Materials
+ * TOTAL) that prints no money because the cells above it come to less than
+ * nothing: what they come to, and why the total is empty ('' for any other
+ * total).
+ */
+export function creditTotalSaid(v) {
+  if (!(v < -0.004)) return '';
+  return `The Total cells above come to ${money(v)}, a credit: a total of nothing or less `
+    + 'prints no money, as on the reports.';
+}
+
+/**
+ * The words under the GRAND TOTAL when a section's credit is in it but not
+ * printed above it (the web's GRAND TOTAL; the desktop has none). A section
+ * that comes to nothing or less prints no money (the estimator's decision
+ * 2026-12-05, as the desktop prints it), while the GRAND TOTAL adds every
+ * item and line, a credit too -- so the page reads LABOR (no money) +
+ * MATERIAL $500.00 = $250.00 unless it says why. `sections`: [[name, the
+ * money the section comes to], ...]; `grand`: the GRAND TOTAL's. '' when
+ * no section is a credit.
+ */
+export function grandCreditSaid(sections, grand) {
+  const credits = sections.filter(([, mv]) => mv < -0.004);
+  if (!credits.length) return '';
+  const shown = sections.filter(([, mv]) => mv > 0.004);
+  const names = credits.map(([n]) => `${n} TOTAL`).join(' and the ');
+  const come = credits.map(([n, mv]) => `the ${n} items and lines come to ${money(mv)}, a credit`).join(', and ');
+  const off = pyFloatSum(credits.map(([, mv]) => -mv));
+  const kept = pyFloatSum(shown.map(([, mv]) => mv));
+  const sum = `${shown.length ? money(kept) : '$0.00'} less ${money(off)} is ${money(grand)}`;
+  return `${come[0].toUpperCase()}${come.slice(1)}. A total of nothing or less prints no money, so the `
+    + `${names} above ${credits.length > 1 ? 'show' : 'shows'} none; `
+    + (grand > 0.004
+      ? `this GRAND TOTAL takes the credit off: ${sum}.`
+      : `this GRAND TOTAL takes the credit off and so shows none either: ${sum}.`);
 }
 
 /**
@@ -413,6 +503,8 @@ export function groupedHtml(items, options) {
   // ksub: the Sub-group band printed last under the current trade (or floor)
   let ct = null, k1 = null, k2 = null, ksub = null;
   let sectAcc = [], acc1 = [], acc2 = [];
+  // each section's money, before it is printed: [LABOR|MATERIAL, money]
+  const sectMoney = [];
   const opts = { costs: options.costs, materials: options.materials };
   const incMats = !!options.materials;
 
@@ -421,18 +513,11 @@ export function groupedHtml(items, options) {
   // own cost type (a nail is MATERIAL), or where it sits when the report has
   // no such section -- pooled per section, a labor item's nails were boxed
   // in the LABOR total AND the MATERIAL total.
-  const sections = ['labor', 'material'].filter(c => sorted.some(r => r.costType === c));
-  const boxHome = { labor: [], material: [] };
+  const { boxHome } = boxHomeOf(items, incMats);
   // ...and the box lines of items that buy their own whole boxes (framed
   // before the count), by product, to say beside the counted boxes
   const olderBoxes = {};
-  // (in the rows' own order, as the desktop fills box_home before it sorts:
-  // a sentence listing the box prices of one nail names them in that order)
   for (const r of items) {
-    for (const a of countedIn([r], incMats)) {
-      const own = a.costType || 'material';
-      boxHome[sections.includes(own) ? own : r.costType].push(a);
-    }
     for (const e of (r.standaloneMat || !incMats) ? [r] : [r, ...(r.materials || [])]) {
       if (String(e.unit || '').trim().toUpperCase() === 'BOX' && !e.boxOf) {
         // by the nail it is (desktop 3.10), as the counted boxes are
@@ -486,6 +571,7 @@ export function groupedHtml(items, options) {
       // The section total is always printed, subtotals switch or not: it is
       // the number the reader came for.
       const ctv = costClass(ct);
+      sectMoney.push([SECT[ctv], totalMoney(sectAcc, opts, true, boxOf(ctv))]);
       out.push(`<tr class="sect ${ctv}"><td colspan="${nCols}">` +
         `${ctv === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: &nbsp;` +
         // a section's total: counted nails and screws as the report's
@@ -544,15 +630,16 @@ export function groupedHtml(items, options) {
   // The grand total is the whole selection, per unit, and the money -- and,
   // a job's total too, counted nails and screws as the job's boxes.
   // Each section's boxes, charged once: the sections' sets added up.
-  const grandBox = {
-    lines: [...boxHome.labor, ...boxHome.material],
-    groups: [boxHome.labor, boxHome.material].filter(g => g.length),
-    money: boxOf('labor').money + boxOf('material').money,
-    awayTo: '',
-    plan,
-  };
+  const grandBox = grandBoxOf(boxHome, plan);
   out.push(`<tr class="grand"><td colspan="${nCols}">GRAND TOTAL: &nbsp;` +
     `${esc(totalString(sorted, opts, true, grandBox))}</td></tr>`);
+  // ...and, when a section's credit is in it but its total printed no
+  // money, says so: the page must add up as printed
+  const creditSaid = options.costs ? grandCreditSaid(sectMoney, totalMoney(sorted, opts, true, grandBox)) : '';
+  if (creditSaid) {
+    out.push(`<tr class="grandsaid"><td colspan="${nCols}" style="text-align:right;font-size:10.5px;`
+      + `font-style:italic;color:#6a7480">${esc(creditSaid)}</td></tr>`);
+  }
   out.push('</tbody></table></div>');
   return out.join('');
 }
@@ -860,7 +947,7 @@ export function matListHtml(md, items, options, takeoffName = null, filtered = [
     for (const l of grp.lines) {
       out.push(`<tr><td>${esc(rowName(l))}</td><td>${esc(l.purpose || '')}</td>` +
         `<td class="n">${fmtQty(l.qty)}</td><td>${esc(l.unit)}</td>` +
-        `<td class="note">${esc(l.notes || '')}</td></tr>`);
+        `<td class="note">${esc((l.ownNotes ?? l.notes) || '')}</td></tr>`);
     }
     // no Subtotal row under a room: the desktop's list has none (the
     // estimator's decision 2026-12-05) -- a yard sheet adds nothing up

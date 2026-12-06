@@ -10,7 +10,7 @@
 // item sits is exactly how items go missing from an estimate.
 
 import {
-  valueString, notesWithPurpose, displayName, itemUnit, expandAssembly,
+  valueString, notesWithPurpose, displayName, itemUnit,
 } from '../core/measure.js';
 import { GROUP_HUES, mix, itemColor, hex } from '../render/theme.js';
 import { unitTotals } from './report-html.js';
@@ -32,8 +32,8 @@ import {
   inTakeoffList, WEB_TAKEOFF, hasOtherTakeoffs, takeoffListLabel, takeoffsSaid,
 } from '../core/takeoff-lists.js';
 import { pyFixed } from '../core/pyformat.js';
-import { itemCost } from '../core/measure.js';
 import { isApplied, isLaborCost } from '../core/framing-lines.js';
+import { footMoney } from './reports.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
 const EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
@@ -1295,18 +1295,15 @@ export class ItemsPanel extends EventTarget {
     // — only `value` — so passing them straight in totalled nothing but the
     // hand-added standalone items.
     const totals = unitTotals(items.map(m => reportQty(m)).filter(Boolean));
-    // The money is what the reports add (collectItems, the desktop Report
-    // Center's _collect): each item's own line by their rule (itemCost: a
-    // count by its points, an array by its whole dots, every pin -- a
-    // partition and a header too -- as one, an item on no sheet by its typed
-    // quantity) and its materials -- none of either for a kind the reports do
-    // not list (no quantity: a pitch).
-    let cost = 0;
-    for (const m of items) {
-      if (!reportQty(m)) continue;
-      cost += itemCost(m);
-      for (const line of expandAssembly(m)) cost += line.cost;
-    }
+    // The money is the Estimate Summary's GRAND TOTAL over these items
+    // (reports.js footMoney, over the job's nail plan): each item's own line by the
+    // reports' rule (itemCost: a count by its points, an array by its whole
+    // dots, every pin -- a partition and a header too -- as one, an item on
+    // no sheet by its typed quantity) and its materials, counted nails and
+    // screws as the whole boxes the job buys -- none of either for a kind the
+    // reports do not list (no quantity: a pitch). Adding each counted line's
+    // share of a box said $770 where the Estimate said $813.00.
+    const cost = footMoney(this.project, items);
     const nc = left ? `   ·   ${left} not counted` : '';
     this.footEl.textContent = lead + (cost > 0
       ? `${items.length} items   ·   ${totals}   ·   ${money(cost)}${nc}`

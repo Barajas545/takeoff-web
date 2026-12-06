@@ -29,7 +29,7 @@ import { writeWorkbook, cell } from '../core/xlsx.js';
 import { CountingModel, valueLine } from '../core/counting.js';
 import * as H from './report-html.js';
 import { pyG, pyIntStr, pyRound, pyStrFloat } from '../core/pyformat.js';
-import { itemCost, itemRate, finiteOrZero } from '../core/measure.js';
+import { itemCost, itemRate, rateForReport, finiteOrZero } from '../core/measure.js';
 import {
   countedBoxOf, countedBoxPrice, boxPriceWords, nailIdentity, jobPoolPlan, isLaborCost,
 } from '../core/framing-lines.js';
@@ -488,10 +488,19 @@ export function collectItems(project, pageLabel, filters = {}) {
       const sc = String(m.scale || '').trim();
       if (sc) parts.push(`${sc} scale`);
 
+      // desktop _collect asks rate_for_report where the rate turns into
+      // money, and puts its why-not in the row's notes: a price per sheet on
+      // an area is no money, and the row says so ('not priced: $30.00 is per
+      // SHT and this is measured in sq ft')
+      const [rate, whyNot] = rateForReport(m);
+      const ownNotes = notesWithPurpose(m);
       const entry = {
         kind: 'item',
         name: m.name || m.label || '',
-        notes: notesWithPurpose(m),
+        notes: whyNot ? (ownNotes ? `${ownNotes}; ${whyNot}` : whyNot) : ownNotes,
+        // ...its own notes alone, for the Material List (the desktop's has no
+        // Notes and no money; a yard sheet is not told what is not priced)
+        ownNotes,
         purpose: String(m.purpose || '').trim(),
         // stripped, as the desktop's _collect strips them: a floor of
         // spaces is no floor ("(No Floor Level)"), and 'Level 1 ' is Level 1
@@ -503,9 +512,10 @@ export function collectItems(project, pageLabel, filters = {}) {
         typeLabel: TYPE_LABEL[m.type] || '',
         qty: q.qty,
         unit: q.unit,
-        // desktop rate_for_report: a negative or zero price is no rate (its
-        // Rate and Total blank); a line keeps its own, a credit when negative
-        rate: itemRate(m),
+        // desktop rate_for_report: a negative or zero price, or a price per
+        // something this item is not measured in, is no rate (its Rate and
+        // Total blank); a line keeps its own, a credit when negative
+        rate,
         // its report quantity × rate (desktop _collect: qty * rate): a count
         // by its points, an array by its whole dots, a pin as one, a
         // standalone item by its typed quantity -- measure.js itemCost, which
@@ -520,37 +530,7 @@ export function collectItems(project, pageLabel, filters = {}) {
         materials: [],
       };
 
-      for (const line of expandAssembly(m)) {
-        entry.materials.push({
-          kind: 'material',
-          name: line.name || '',
-          notes: notesWithPurpose(line),
-          purpose: String(line.purpose || '').trim(),
-          floor: String(line.floor_level || entry.floor || '').trim(),
-          category: String(line.category || entry.category || '').trim(),
-          sub: String(line.sub_category || entry.sub || '').trim(),
-          costType: costTypeOf(line.cost_type),
-          qty: line.total,
-          unit: line.unit || 'each',
-          rate: Number(line.unit_cost) || 0,
-          cost: line.cost,
-          sheet,
-          parent: entry.name,
-          // a COUNT of nails or screws (desktop round 4): the job's totals
-          // buy it as boxes; its own row and every export keep the count
-          boxOf: countedBoxOf(line),
-          // ...and its price is the price of ONE BOX (desktop 3.09); `rate`
-          // stays per nail, so qty x rate is the item's share of a box
-          boxPrice: countedBoxPrice(line),
-          // ...and what nail it is, whatever its name (desktop 3.10: the
-          // job's boxes are pooled by it), on a counted line and on an older
-          // item's own box line
-          nail: (countedBoxOf(line) || String(line.unit || '').trim().toUpperCase() === 'BOX')
-            ? nailIdentity(line) : '',
-          // ...and its cost type as the file holds it, as the pool reads it
-          poolCt: 'cost_type' in line ? line.cost_type : 'material',
-        });
-      }
+      entry.materials = lineEntries(m, entry, sheet);
       if (linesOnly) {
         for (const mat of entry.materials) {
           if (!passes({ floor_level: mat.floor, category: mat.category },
@@ -568,6 +548,67 @@ export function collectItems(project, pageLabel, filters = {}) {
     }
   }
   return out;
+}
+
+/**
+ * An item's lines as the reports' entries (collectItems' `materials`), under
+ * `entry`, its own entry (its name, floor, trade and Sub-group), on `sheet`.
+ */
+function lineEntries(m, entry, sheet) {
+  return expandAssembly(m).map(line => ({
+    kind: 'material',
+    name: line.name || '',
+    notes: notesWithPurpose(line),
+    purpose: String(line.purpose || '').trim(),
+    floor: String(line.floor_level || entry.floor || '').trim(),
+    category: String(line.category || entry.category || '').trim(),
+    sub: String(line.sub_category || entry.sub || '').trim(),
+    costType: costTypeOf(line.cost_type),
+    qty: line.total,
+    unit: line.unit || 'each',
+    rate: Number(line.unit_cost) || 0,
+    cost: line.cost,
+    sheet,
+    parent: entry.name,
+    // a COUNT of nails or screws (desktop round 4): the job's totals
+    // buy it as boxes; its own row and every export keep the count
+    boxOf: countedBoxOf(line),
+    // ...and its price is the price of ONE BOX (desktop 3.09); `rate`
+    // stays per nail, so qty x rate is the item's share of a box
+    boxPrice: countedBoxPrice(line),
+    // ...and what nail it is, whatever its name (desktop 3.10: the
+    // job's boxes are pooled by it), on a counted line and on an older
+    // item's own box line
+    nail: (countedBoxOf(line) || String(line.unit || '').trim().toUpperCase() === 'BOX')
+      ? nailIdentity(line) : '',
+    // ...and its cost type as the file holds it, as the pool reads it
+    poolCt: 'cost_type' in line ? line.cost_type : 'material',
+  }));
+}
+
+/**
+ * The Items list's footer money (ItemsPanel._updateFoot):
+ * the Estimate Summary's GRAND TOTAL over `items` -- each item's own line
+ * (itemCost) and its lines, a counted nail or screw line charged as the
+ * whole boxes at the box price, pooled as the job pools them (poolPlanOf),
+ * never its share of a box. The footer used to add the shares: $770 where
+ * the Estimate said $813.00 for 100 nails out of a $45 box. `items`:
+ * the measurements the list totals, as the totals see them (counted).
+ */
+export function footMoney(project, items) {
+  const entries = [];
+  for (const m of items) {
+    if (!reportQty(m)) continue;
+    const entry = {
+      kind: 'item', name: m.name || m.label || '',
+      floor: String(m.floor_level || '').trim(), category: String(m.category || '').trim(),
+      sub: String(m.sub_category || '').trim(), costType: costTypeOf(m.cost_type),
+      cost: itemCost(m), materials: [],
+    };
+    entry.materials = lineEntries(m, entry, '');
+    entries.push(entry);
+  }
+  return H.grandMoney(entries, poolPlanOf(project));
 }
 
 // ── the job's nail boxes: which names share them ───────────────────────────
@@ -731,10 +772,15 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
     grand += restRow.money;
   }
   s1.push([]);
+  // A total of nothing or less prints no money (the estimator's decision
+  // 2026-12-05), here as on the Estimate Summary, whose GRAND TOTAL this is:
+  // a job of credits printed $-450.00 here and no money there. The Notes
+  // cell says what the cells above come to, so the empty total is not read
+  // as a sum nobody made.
   s1.push([
     cell('GRAND TOTAL', 'grand'), cell('', 'grand'), cell('', 'grand'),
     cell('', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
-    cell('', 'grand'), cell(grand || null, 'moneyGrand'), cell('', 'grand'),
+    cell('', 'grand'), cell(grand > 0.004 ? grand : null, 'moneyGrand'), cell(H.creditTotalSaid(grand), 'grand'),
   ]);
 
   // Sheet 2 — Materials: one row per associated material.
@@ -768,7 +814,7 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
     s2.push([
       cell('TOTAL', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
       cell('', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
-      cell(matTotal || null, 'moneyGrand'), cell('', 'grand'),
+      cell(matTotal > 0.004 ? matTotal : null, 'moneyGrand'), cell(H.creditTotalSaid(matTotal), 'grand'),
     ]);
   }
 

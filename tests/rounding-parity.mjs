@@ -198,16 +198,14 @@ const TILE_NAME = (() => {
 })();
 const ARRAY_NAME = templateOf(lineWith(CONTROLLER, 'items @ ${pyG(spacingIn)}"'), ['count', 'spacingIn'], { pyG: P.pyG });
 
-// The Items list's footer money: its loop, lifted by text from
-// ItemsPanel._updateFoot, over the items the panel lists (its EXCLUDED set,
-// lifted too).
+// The Items list's footer money: ItemsPanel._updateFoot asks reports.js
+// footMoney over its job (read here by text, so a footer that went back to
+// a sum of its own is seen), over the items the panel lists (its EXCLUDED
+// set, lifted too).
 const FOOTER_COST = (() => {
-  const a = ITEMS.indexOf('    let cost = 0;\n    for (const m of items) {');
-  const b = ITEMS.indexOf('\n    }\n', a);
-  if (a < 0 || b < 0) throw new Error('the footer\'s money loop moved');
-  // eslint-disable-next-line no-new-func
-  return new Function('reportQty', 'itemCost', 'expandAssembly', 'items',
-    `${ITEMS.slice(a, b + 6)}\nreturn cost;`).bind(null, M.reportQty, M.itemCost, M.expandAssembly);
+  if (!ITEMS.includes('    const cost = footMoney(this.project, items);\n')
+    || !ITEMS.includes("import { footMoney } from './reports.js';\n")) throw new Error('the footer\'s money moved');
+  return (project, items) => Reports.footMoney(project, items);
 })();
 const PANEL_EXCLUDED = (() => {
   const line = lineWith(ITEMS, 'const EXCLUDED = new Set([');
@@ -622,7 +620,7 @@ async function checkCases(truth, label) {
             JSON.stringify(dmats.map(d => [d[0], num(d[1]), num(d[2]), num(d[3])])));
         }
         const listed = Object.values(project.measurements).flat().filter(m => !PANEL_EXCLUDED.has(m.type));
-        const foot = FOOTER_COST(listed);
+        const foot = FOOTER_COST(project, listed);
         one(`${tag}: the Items footer adds the desktop report's money`, Math.abs(foot - desk) < 1e-9, true);
         one(`${tag}: ...and so reads its whole dollars`, PANEL.money(foot), PANEL.money(desk));
         break;
@@ -876,8 +874,8 @@ await checkWorkbook(SNAP, 'snapshot');
     report += it.cost;
     for (const mat of it.materials) report += mat.cost;
   }
-  eq('the Items footer\'s money is the reports\' (the same sum)', FOOTER_COST(all), report);
-  eq('...and so reads the same whole dollars', PANEL.money(FOOTER_COST(all)), PANEL.money(report));
+  eq('the Items footer\'s money is the reports\' (the same sum)', FOOTER_COST(project, all), report);
+  eq('...and so reads the same whole dollars', PANEL.money(FOOTER_COST(project, all)), PANEL.money(report));
   eq('...with the item on no sheet in it: $0.625 + $120 of the CSV job\'s', all.filter(m => m.type === 'standalone')
     .reduce((s, m) => s + M.itemCost(m), 0), 120.625);
   eq('...and the header pin and its hanger in it: $85 + $0.25', all.filter(m => m.type === 'header')

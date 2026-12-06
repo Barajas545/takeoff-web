@@ -3,7 +3,8 @@
     python report-center-python-truth.py <pdf_fast_viewer.py>   (job + cases on stdin)
 
 stdin is JSON {"job": {page: [items]}, "cases": [{id, key, floor, trade,
-materials, groupBy, costs, subtotals}], "rows": optional true}. Prints JSON
+materials, groupBy, costs, subtotals, notes (optional, off)}], "rows":
+optional true}. Prints JSON
 {"floors": [...], "trades": [...], "html": {id: the report's HTML, or null
 when the combo has no such choice}, "rule": whether the source reads cost
 types by the one rule, "rows": with "rows" asked, the CSV's rows} -- what
@@ -84,7 +85,7 @@ def main():
         d._cb_mats.setChecked(case["materials"])
         d._cb_costs.setChecked(case["costs"])
         d._cb_subs.setChecked(case["subtotals"])
-        d._cb_notes.setChecked(False)
+        d._cb_notes.setChecked(bool(case.get("notes")))
         d._cb_sheets.setChecked(False)
         d._cb_totals.setChecked(False)
         d._list.setCurrentRow(keys.index(case["key"]))
