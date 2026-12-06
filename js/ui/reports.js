@@ -594,8 +594,11 @@ function lineEntries(m, entry, sheet) {
  * never its share of a box. The footer used to add the shares: $770 where
  * the Estimate said $813.00 for 100 nails out of a $45 box. `items`:
  * the measurements the list totals, as the totals see them (counted).
+ * `model`: the counting model the list was built with, when it has one
+ * (the Items panel's own, made in the same rebuild from this project), so
+ * the footer does not make a second; without one, countingOf(project).
  */
-export function footMoney(project, items) {
+export function footMoney(project, items, model = null) {
   const entries = [];
   for (const m of items) {
     if (!reportQty(m)) continue;
@@ -608,7 +611,7 @@ export function footMoney(project, items) {
     entry.materials = lineEntries(m, entry, '');
     entries.push(entry);
   }
-  return H.grandMoney(entries, poolPlanOf(project));
+  return H.grandMoney(entries, poolPlanOf(project, model));
 }
 
 // ── the job's nail boxes: which names share them ───────────────────────────
@@ -617,10 +620,11 @@ export function footMoney(project, items) {
  * Every counted nail and screw line of the takeoff the reports are of, as
  * the reports read them (desktop _job_lines): the pool's entries [name, box
  * size, count, box price, its own money, nail, cost type], over every
- * counted item whatever a report is filtered to.
+ * counted item whatever a report is filtered to. `model`: a counting model
+ * of THIS project as it stands (see footMoney); countingOf(project) if none.
  */
-export function jobLines(project) {
-  const model = countingOf(project);
+export function jobLines(project, model = null) {
+  model = model || countingOf(project);
   const keep = mainKeep(model.countedFilter());
   const out = [];
   const keys = Object.keys(project.measurements).map(Number).filter(Number.isInteger)
@@ -650,10 +654,10 @@ export function jobLines(project) {
  * counted lines (desktop 3.10 _job_pool_plan): every report passes it, so
  * the Estimate, the Material Takeoff, the Material List, the Quantity
  * Summary and the workbook share the same boxes on the whole job and on
- * every floor.
+ * every floor. `model`: as jobLines.
  */
-export function poolPlanOf(project) {
-  return jobPoolPlan(jobLines(project));
+export function poolPlanOf(project, model = null) {
+  return jobPoolPlan(jobLines(project, model));
 }
 
 // ── CSV ───────────────────────────────────────────────────────────────────

@@ -594,9 +594,23 @@ const PANEL_EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 're
 {
   const ITEMS_SRC = (await readFile(path.join(here, '..', 'js/ui/items-panel.js'), 'utf-8')).replace(/\r\n/g, '\n');
   ok('the Items footer\'s money is reports.js footMoney over its job',
-    ITEMS_SRC.includes('    const cost = footMoney(this.project, items);\n')
+    ITEMS_SRC.includes('    const cost = footMoney(this.project, items, this._model);\n')
     && ITEMS_SRC.includes("import { footMoney } from './reports.js';\n")
     && ITEMS_SRC.includes(`const EXCLUDED = new Set([${[...PANEL_EXCLUDED].map(t => `'${t}'`).join(', ')}]);`));
+  // The model the footer is handed is never stale: a model reads the store
+  // and metadata it was made with, so one made before undo / open replaced
+  // project.measurements or project.metadata would price the job as it WAS
+  // (a sheet booked to a revision, its nails still sharing boxes: $474 where
+  // the job is $429). So: this._model is made in refresh() only, before its
+  // first _updateFoot call, refresh() never waits (no await), and the footer
+  // is built from refresh() alone -- the model and the footer of one rebuild.
+  const refresh = (ITEMS_SRC.match(/\n {2}refresh\(\) \{\n[\s\S]*?\n {2}\}\n/) || [''])[0];
+  const madeAt = refresh.indexOf('    this._model = ');
+  ok('the Items footer is handed the counting model of its own rebuild, never a stale one',
+    madeAt > 0 && madeAt < refresh.indexOf('this._updateFoot(') && !/\bawait\b/.test(refresh)
+    && (ITEMS_SRC.match(/this\._model = /g) || []).length === 1
+    && (ITEMS_SRC.match(/this\._updateFoot\(/g) || []).length
+      === (refresh.match(/this\._updateFoot\(/g) || []).length);
 }
 // The money a printed total names: its dollars, a credit's minus sign too
 const moneyOf = s => { const d = (s.match(/\$-?[\d,]+\.\d\d(?!\d)/g) || [])[0]; return d === undefined ? null : Number(d.replace(/[$,]/g, '')); };
@@ -671,6 +685,12 @@ async function grandChecks(job, deskEstimateHtml, tag, { boxes = true } = {}) {
   const foot = R.footMoney(pj, listed);
   ok(`${tag}the Items list's footer money == the Estimate's GRAND TOTAL`,
     (foot > 0.004 ? money(foot) : undefined) === estGrand, `${foot} vs ${estGrand}`);
+  // ...and the same money to the cent when the panel hands in its own
+  // counting model (items-panel.js passes this._model, made in its rebuild)
+  const panelModel = R.countingOf(pj);
+  const footM = R.footMoney(pj, listed, panelModel);
+  ok(`${tag}...the same footer money with the Items panel's own counting model handed in`,
+    footM === foot, `${footM} vs ${foot}`);
   let restRow = null;
   if (boxes) {
     restRow = tkBody.find(r => r[0] && /rest of the whole boxes/.test(r[0].v));

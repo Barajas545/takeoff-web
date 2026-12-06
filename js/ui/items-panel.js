@@ -1303,7 +1303,11 @@ export class ItemsPanel extends EventTarget {
     // screws as the whole boxes the job buys -- none of either for a kind the
     // reports do not list (no quantity: a pitch). Adding each counted line's
     // share of a box said $770 where the Estimate said $813.00.
-    const cost = footMoney(this.project, items);
+    // The pool plan is asked of this rebuild's own counting model (made at
+    // the top of refresh(), in the same synchronous call, from this project's
+    // store as it stands -- and the model holds the store, it caches nothing),
+    // not of a second model made for the footer.
+    const cost = footMoney(this.project, items, this._model);
     const nc = left ? `   ·   ${left} not counted` : '';
     this.footEl.textContent = lead + (cost > 0
       ? `${items.length} items   ·   ${totals}   ·   ${money(cost)}${nc}`
