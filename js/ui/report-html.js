@@ -266,7 +266,10 @@ export function countedPriceNote(e) {
  * many boxes), and when two sections each name the other part of their
  * boxes, a last sentence names the row's own money -- each section's part
  * is rounded to the cent on its own, so the two can add up to a cent more
- * or less than the row.
+ * or less than the row. Counted lines priced below zero beside priced boxes
+ * are a part of the row too: the boxes leave their money out, so the row
+ * takes it back out of the lines above, and the last sentence says so
+ * (3.11 review, second pass).
  */
 export function wholeBoxRest(items, plan = null) {
   const sections = ['labor', 'material'].filter(c => items.some(r => r.costType === c));
@@ -304,25 +307,40 @@ export function wholeBoxRest(items, plan = null) {
   const saidOlder = new Set();
   const parts = [];
   const others = [];
-  for (const recs of bySection) {
+  const backs = [];
+  for (const [i, recs] of bySection.entries()) {
     const older = {};
     for (const [k, n] of Object.entries(olderBoxes)) if (!saidOlder.has(k)) older[k] = n;
-    const s = jobBoxSaid(recs, 0, '', older);
+    // (its counted lines priced below zero said apart, as the Estimate says them)
+    const credit = pyFloatSum(home[['labor', 'material'][i]].map(a => a.cost || 0).filter(c => c < 0));
+    const s = jobBoxSaid(recs, 0, '', older, credit);
     if (!s) continue;
     parts.push(s);
     // the keys jobBoxSaid named the older boxes under (its own rule)
     for (const r of recs) saidOlder.add(r.older_key || poolKey(r.name, null));
-    // ...and the other part of its boxes, as it said it
-    const rest = pyRound(pyFloatSum(recs.map(r => r.money)) - pyFloatSum(recs.map(r => r.share)), 2);
+    // ...and the other part of its boxes, as it said it -- and, beside
+    // priced boxes, the money of its lines priced below zero, which the
+    // boxes leave out, taken back out of the lines above (a section whose
+    // boxes cost nothing: that money is the whole of its part)
+    const sMoney = pyFloatSum(recs.map(r => r.money));
+    const sShare = pyFloatSum(recs.map(r => r.share));
+    const cr = Math.min(0, credit);
+    const rest = pyRound(sMoney - (sMoney > 0 && cr ? sShare - cr : sShare), 2);
     if (rest > 0.004) others.push(rest);
+    const back = sMoney > 0 ? pyRound(-cr, 2) : 0;
+    if (back > 0.004) backs.push(back);
   }
   const rowMoney = whole - share;
-  if (others.length > 1) {
+  if (others.length + backs.length > 1) {
     const row = pyRound(rowMoney, 2);
-    const apart = Math.abs(pyFloatSum(others) - row) > 0.004;
-    parts.push(`This row is the two together, ${money(row)}`
-      + (apart ? ' (each part above is rounded to the cent on its own, so the two add up to '
-        + `${money(pyFloatSum(others))})` : '') + '.');
+    const all = [...others, ...backs];
+    const apart = Math.abs(pyFloatSum(all) - row) > 0.004;
+    const n = ['', '', 'two', 'three', 'four'][all.length];
+    parts.push(`This row is the ${n} together, ${money(row)}`
+      + (backs.length ? `: ${[...others.map(money), ...backs.map(b => `${money(b)} that takes the `
+        + `${money(-b)} on the lines priced below zero back out`)].join(', and ')}` : '')
+      + (apart ? ` (each part above is rounded to the cent on its own, so the ${n} add up to `
+        + `${money(pyFloatSum(all))})` : '') + '.');
   }
   return { money: rowMoney, said: parts.join(' ') };
 }
@@ -588,16 +606,23 @@ export function groupedHtml(items, options) {
     const home = boxHome[ctv];
     const sits = countedIn(sect, incMats);
     // (Python's sum(), as the desktop adds them: a running + can say a
-    // cent more here than the share beside it in the same sentence)
-    const away = pyFloatSum(home.filter(a => !sits.includes(a)).map(a => a.cost || 0));
+    // cent more here than the share beside it in the same sentence). A
+    // line priced below zero is said apart: its boxes are bought at no
+    // price, so its money is charged nowhere -- netted in, it read as part
+    // of the boxes' money (desktop 3.11 review, second pass)
+    const away = pyFloatSum(home.filter(a => !sits.includes(a)).map(a => a.cost || 0).filter(c => c > 0));
+    const credit = pyFloatSum(home.map(a => a.cost || 0).filter(c => c < 0));
     const other = otherOf(ctv);
-    let said = jobBoxSaid(boxesMoney(home, plan), away, SECT[other], olderBoxes);
-    const gone = pyFloatSum(sits.filter(a => !home.includes(a)).map(a => a.cost || 0));
+    let said = jobBoxSaid(boxesMoney(home, plan), away, SECT[other], olderBoxes, credit);
+    const goneOut = sits.filter(a => !home.includes(a)).map(a => a.cost || 0);
+    let gone = pyFloatSum(goneOut.filter(c => c > 0));
     if (gone > 0.004) {
       said = `${said ? `${said} ` : ''}The ${money(gone)} that the counted nails and screws of these `
         + `items carry is charged in the ${SECT[other]} total, with `
         + 'the boxes, so this total is that much less than its items add up to.';
-    } else if (gone < -0.004) {
+    }
+    gone = pyFloatSum(goneOut.filter(c => c < 0));
+    if (gone < -0.004) {
       // priced below zero (desktop 3.11 review): its boxes are bought in the
       // other total, where the money is not charged
       said = `${said ? `${said} ` : ''}The ${money(gone)} that the counted nails and screws of these `

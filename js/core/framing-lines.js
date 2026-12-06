@@ -918,11 +918,16 @@ export function apartSentences(recs) {
  * the two differ. `away`: the part of the items' share sitting under items
  * of another section (`awayName`, 'LABOR'), charged here instead. `older`:
  * {poolKey(name, nail): boxes} that items not counting their nails buy on
- * their own box lines on the same report. '' when no money.
+ * their own box lines on the same report. `credit`: what the counted lines
+ * among them priced below zero carry -- a box has no price below zero, so
+ * the boxes leave it out; said apart, not netted into what the lines carry
+ * of the boxes' money (desktop 3.11 review, second pass: beside a priced
+ * 16d box an 8d line of $-9.00 read "the items' own lines carry $0.00 of
+ * it"). '' when no money.
  */
-export function jobBoxSaid(recs, away = 0, awayName = '', older = null) {
+export function jobBoxSaid(recs, away = 0, awayName = '', older = null, credit = 0) {
   const money = pyFloatSum(recs.map(r => r.money));
-  const share = pyFloatSum(recs.map(r => r.share));
+  let share = pyFloatSum(recs.map(r => r.share));
   if (money <= 0) {
     // The only counted lines here are priced below zero (desktop 3.11
     // review: a credit shows in the subtotals now). A box has no price below
@@ -937,6 +942,8 @@ export function jobBoxSaid(recs, away = 0, awayName = '', older = null) {
     }
     return '';
   }
+  const cr = Math.min(0, Number(credit) || 0);
+  if (cr) share -= cr;   // what the lines priced above zero carry
   const boxes = recs.reduce((s, r) => s + (r.money > 0 ? r.boxes : 0), 0);
   let s = `Nails and screws: ${pyG(boxes)} box${boxes !== 1 ? 'es' : ''} for the counted `
     + `nails and screws on this report, ${$2(money)} at the box price. The items' `
@@ -953,6 +960,11 @@ export function jobBoxSaid(recs, away = 0, awayName = '', older = null) {
       + (recs.some(r => r.unpriced) ? ' and the nails on lines with no price' : '');
   }
   s += '.';
+  if (pyRound(cr, 2) < 0) {
+    s += ` The counted nails and screws priced below zero carry ${$2(cr)} on `
+      + 'their own lines. A box of nails or screws has no price below zero, so '
+      + `this total leaves that ${$2(cr)} out.`;
+  }
   // each nail once: two products of one nail priced differently are one nail
   let more = 0;
   const seenK = new Set();

@@ -589,7 +589,17 @@ for (const c of cases) {
     ok(`${tag}: each section's TOTAL`, J(wt) === J(dt), `${J(wt)}\n         vs ${J(dt)}`);
     const ws = [...w.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
     const ds = [...d.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)].map(m => strip(m[1]));
-    ok(`${tag}: the sentence under each total, word for word`, J(ws) === J(ds), `${J(ws)}\n         vs ${J(ds)}`);
+    if (!CREDITS && J(ws) !== J(ds)
+        && /priced below zero carry|carry goes to the (?:LABOR|MATERIAL) total/.test(strip(webHtml(c, c.materials, pj)))) {
+      // KNOWN (3.10): a counted line priced below zero beside counted lines
+      // priced above it is said apart (3.11 review, second pass) -- its
+      // money is not netted into what the lines carry of the boxes', and a
+      // labor item's lines above and below zero are each said; 3.10 netted
+      // them. NOT CHECKED here (said at the end)
+      knownCredit.add(tag);
+    } else {
+      ok(`${tag}: the sentence under each total, word for word`, J(ws) === J(ds), `${J(ws)}\n         vs ${J(ds)}`);
+    }
   }
 }
 return compared;
@@ -818,10 +828,12 @@ async function grandChecks(job, deskEstimateHtml, tag, { boxes = true } = {}) {
     const restNote = restRow ? strip((restRow[9] || {}).v || '') : '';
     const parts = [...restNote.matchAll(/the other (\$[\d,]+\.\d\d) is the part/g)].map(m => m[1]);
     const together = (restNote.match(/This row is the two together, (\$[\d,]+\.\d\d)/) || [])[1];
-    const rowSaid = parts.length > 1 ? together : parts[0];
+    // (with counted lines priced below zero beside priced boxes, the last
+    // sentence names the row even when one part is said above: 3.11 review)
+    const rowSaid = together || parts[0];
     ok(`${tag}...its money, rounded as Python rounds it, is the money its Notes name for the row`,
       !!restRow && !!rowSaid && money(pyRound(num(restRow[8]), 2)) === rowSaid
-      && (parts.length > 1) === !!together,
+      && (parts.length + [...restNote.matchAll(/priced below zero carry \$-/g)].length > 1) === !!together,
       `${restRow && num(restRow[8])} vs ${J(parts)} / ${together}`);
     ok(`${tag}Materials: the rest of the whole boxes among its rows`,
       msBody.some(r => r[1] && /rest of the whole boxes/.test(r[1].v)));
@@ -1748,6 +1760,75 @@ const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 
     const g = tk.filter(Boolean).find(x => x[0] && x[0].v === 'GRAND TOTAL');
     ok(`${t}the workbook's GRAND TOTAL is the raw sum of its cells, ${10.006 + amt} (his rule: a number stays raw)`,
       !!g && Math.abs((g[8] || {}).v - (10.006 + amt)) < 1e-9, J(g));
+  }
+}
+
+// (second pass) A counted line priced below zero BESIDE counted lines priced
+// above it -- another nail, the same nail, under a labor item -- is said
+// apart: netted in, a $-9.00 8d line beside a $9.00 16d share read "the
+// items' own lines carry $0.00 of it" and "the other $45.00 is the part of
+// the last box no item uses" (the 16d line carries $9.00; $36.00 is the
+// rest; the $-9.00 is left out), and a labor item carrying both said
+// nothing of either. Every report x floor x trade against the desktop's
+// (word for word), and the workbook's rest-of-the-boxes Notes the same.
+{
+  const CARRY9 = '1 box for the counted nails and screws on this report, $45.00 at the box price. The items\' '
+    + 'own lines carry $9.00 of it, each its own count\'s share of a box; the other $36.00 is the part of the '
+    + 'last box no item on this report uses';
+  const LEFT9 = 'The counted nails and screws priced below zero carry $-9.00 on their own lines. A box of nails or '
+    + 'screws has no price below zero, so this total leaves that $-9.00 out.';
+  const MIX_JOBS = [
+    ['a counted line below zero beside another nail: ', { 0: [
+      item('Wall', 'Level 1', 'Framing', [nails('16d nails', 1000, 5000, 45.0), nails('8d nails', 1000, 5000, -45.0)]),
+    ] }],
+    ['a counted line below zero beside the same nail: ', { 0: [
+      item('Wall', 'Level 1', 'Framing', [nails('16d nails', 1000, 5000, 45.0), nails('16d nails', 1000, 5000, -45.0)]),
+    ] }],
+    ['a counted line below zero under a labor item: ', { 0: [
+      item('Wall', 'Level 1', 'Framing', [nails('16d nails', 1000, 5000, 45.0)]),
+      item('Crew', 'Level 2', 'Decking', [nails('8d nails', 1000, 5000, -45.0)], 'labor', 1.0),
+    ] }],
+    ['a counted line below zero and one above on a labor item: ', { 0: [
+      item('Lumber', 'Level 1', 'Framing', [line('Joist', 10, 'EA', 50.0)]),
+      item('Crew', 'Level 2', 'Decking', [nails('16d nails', 1000, 5000, 45.0), nails('8d nails', 1000, 5000, -45.0)],
+        'labor', 1.0),
+    ] }],
+  ];
+  for (const [t, job] of MIX_JOBS) {
+    const dk = await deskRun(job, CASES);
+    const pj = project(job);
+    const n = compareJob(dk, pj, t, CASES, { boxRows: false });
+    ok(`${t}every case its floors and trades allow was compared`, n > 20, `${n}`);
+    const est = R.buildReportHtml(pj, label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
+      materials: true, subtotals: true, costs: true, totalsOnly: false });
+    const said = [...est.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
+    const both = t.includes('one above');
+    ok(`${t}the lines carry ${both ? '' : '$9.00 of the $45.00 box, its rest $36.00, and '}the $-9.00 is said to be left out`,
+      said.some(x => x.includes(LEFT9) && (both || x.includes(CARRY9)))
+      && !said.some(x => /carry \$0\.00 of it|the other \$45\.00/.test(x)), J(said));
+    if (t.includes('labor')) {
+      ok(`${t}the LABOR total says the $-9.00 goes to the MATERIAL total${both ? ', and the $9.00 is charged there' : ''}`,
+        said.some(x => x.includes('The $-9.00 that the counted nails and screws of these items carry goes to the '
+          + 'MATERIAL total, with the boxes, so this total is $9.00 more than its items add up to.')
+          && (!both || x.includes('The $9.00 that the counted nails and screws of these items carry is charged in '
+            + 'the MATERIAL total'))), J(said));
+    }
+    if (both) {
+      ok(`${t}the MATERIAL total says the $9.00 under LABOR items, not netted to $0.00`,
+        said.some(x => x.includes('carry $9.00 of it ($9.00 of it under LABOR items, charged here and not in the LABOR total)')),
+        J(said));
+    }
+    const r = await grandChecks(job, dk.html.c0, t, { boxes: false });
+    const rest = r.tkBody.find(x => x[0] && /rest of the whole boxes/.test(x[0].v));
+    // (the workbook has no LABOR total for the "under LABOR items" clause to
+    // name: left out there, as in 16b; and its last sentence names the row)
+    const rowWords = 'This row is the two together, $45.00: $36.00, and $9.00 that takes the $-9.00 on the lines '
+      + 'priced below zero back out.';
+    ok(`${t}the workbook's rest of the whole boxes ($45.00): its Notes the Estimate's sentences, and what the row is`,
+      !!rest && Math.abs(num(rest[8]) - 45) < 1e-9 && strip((rest[9] || {}).v || '') === [...said
+        .filter(x => x.startsWith('Nails and screws:'))
+        .map(x => x.replace(/ \(\$[\d,]+\.\d\d of it under LABOR items, charged here and not in the LABOR total\)/, '')),
+      rowWords].join(' '), `${J(rest && rest.slice(8))} vs ${J(said)}`);
   }
 }
 
