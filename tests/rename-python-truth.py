@@ -168,7 +168,14 @@ GL_STUBS = {"_measurements", "all_group_items", "_main_window", "_push_undo",
             "measurement_changed", "update", "tag_undo_top",
             "_follow_classification_clip", "_class_clip_again",
             "_last_category", "_current_page", "on_this_version",
-            "_takeoff_list_active"}
+            "_takeoff_list_active",
+            # 3.11: the work area he is in, and whether an item is in the
+            # Items list he is looking at -- the web has no work areas: he is
+            # in none ("") and the list is his takeoff's (in_listing ==
+            # in_active_list, as the desktop's in_listing answers in none:
+            # work_area_shows(m, "", painted=False) is True for an item).
+            # 3.10 reads neither.
+            "active_work_area", "in_listing"}
 # ClassificationDialog: what its OK and its sentence do, lifted; the form
 # itself (Qt widgets) is a stand-in that records what it was given.
 DLG_MEMBERS = ["chosen_name", "chosen_option", "what_text", "_update_what",
@@ -184,7 +191,11 @@ DECLARED_IMPORTS = {("PyQt5.QtWidgets", "QMenu")}
 # fixture's all have one).
 FRAMING_SEED = ["extra_lines", "material", "refresh_materials", "extras_of",
                 "EXTRAS_KEY"]
-FRAMING_IMPORTS = {("re", None), ("uuid", None)}
+FRAMING_IMPORTS = {("re", None), ("uuid", None),
+                   # 3.11: refresh_materials reaches price_at_length (a
+                   # price follows its board), which works on exact
+                   # fractions; the real module answers it
+                   ("fractions", "Fraction")}
 # ...and the module framing.py imports at its top that a lifted body reads:
 # math (since the floor rounds, refresh_materials' extras round with it).
 FRAMING_PROVIDED = {"math": __import__("math")}
@@ -540,6 +551,9 @@ exec(compile(_cls_src("GLBase", _class("GLPageWidget"), GL_MEMBERS),
 # 3.08: the web is in Main, and (until it learns more) a job of one takeoff
 NS["GLBase"]._takeoff_list_active = ""
 NS["PanelBase"]._takeoff_fn = None
+# 3.11: in no work area (the web has none): the list is his takeoff's
+NS["GLBase"].active_work_area = lambda self: ""
+NS["GLBase"].in_listing = lambda self, m: self.in_active_list(m)
 exec(compile(_cls_src("DlgBase", _class("ClassificationDialog"), DLG_MEMBERS),
              "<ClassificationDialog.lifted>", "exec"), NS)
 FR = dict(FRAMING_PROVIDED)

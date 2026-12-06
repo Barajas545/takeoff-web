@@ -100,6 +100,11 @@ GL_STUBS = {
     # ...and what the page turns ask of the canvas.
     "page_count", "_overlay_page", "_overlay_shown",
     "_measurement_group", "select_measurement", "version_items",
+    # 3.11: a work area's outline in progress, which a turn onto another
+    # sheet puts down (set_page), and the area he is in -- the web has no
+    # work areas: no outline in progress, in none (""). 3.10 reads none.
+    "_wa_box", "_wa_corners", "_wa_press", "_wa_turn_dropped",
+    "_work_area_tool_reset", "active_work_area",
 }
 WIN_METHODS = [
     "_apply_default_zoom", "_turn_zoom_settle", "zoom_in", "zoom_out",
@@ -137,6 +142,9 @@ WIN_STUBS = {
     # the takeoff he is in on it. The web is in Main; version_items is
     # [] here, so the words are never reached by a scenario.
     "_other_takeoffs_here", "active_takeoff_list", "takeoff_list_label",
+    # 3.11: a work area by its id (none here: the web has none) and going
+    # into the one an Items-list row is filed in (it is filed in none)
+    "work_area", "_enter_area_of",
 }
 SET_METHODS = ["_zoom_floor_words"]
 REF_METHODS = ["wheelEvent"]
@@ -423,6 +431,15 @@ class GL(NS["GLBase"]):
         self._pre_drag_committed = False
         self.annotations_changed = _Signal()
         self.sheet_shown = _Signal()
+        # 3.11: no work area's outline in progress
+        self._wa_corners, self._wa_press, self._wa_box = [], None, None
+        self._wa_turn_dropped = False
+
+    def _work_area_tool_reset(self):     # 3.11, as the desktop's resets it
+        self._wa_corners, self._wa_press, self._wa_box = [], None, None
+
+    def active_work_area(self):          # 3.11: in none (the web has none)
+        return ""
 
     def width(self):
         return self._w
@@ -505,6 +522,13 @@ class Win(NS["WinBase"]):
 
     def is_focus_mode(self):
         return False
+
+    # 3.11: no work areas -- none by any id, and no row is filed in one
+    def work_area(self, area_id):
+        return None
+
+    def _enter_area_of(self, m):
+        pass
 
     def focus_layout(self, animate=True):
         pass

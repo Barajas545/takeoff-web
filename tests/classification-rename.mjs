@@ -1481,6 +1481,37 @@ log('\n-- 11. the wiring --');
     && !/'classification-rename',[^\n]*\n\];?$/.test(portable.trim()));
 }
 
+// The committed snapshot is 3.10's answer. Every ANSWER must be it exactly;
+// and the names lifted the same -- but a 3.11 source reaches its work-area
+// helpers from the panel (work_area_of, WORK_AREA_KEY, work_area_may_carry)
+// and, from framing.py's refresh_materials, its price-follows-the-board
+// round (price_at_length and the names it reads). Those, and only those,
+// may be extra, in any order; every name the snapshot lifted must still be
+// lifted, and every answer they help make is still the snapshot's.
+const ELEVEN_LIFTED = new Set(['work_area_of', 'WORK_AREA_KEY', 'work_area_may_carry',
+  '_GOES_WITH_PRICE', '_board_of_key', '_price_of', 'move_board_prices', 'cost_kind',
+  'board_without_length', '_note_is_engines', '_ITEM_UNIT_WORDS', '_carry_his_settings',
+  '_his_fields_left', '_his_note', '_his_settings', '_length_of_key', '_qty_of', '_total_of',
+  'price_at_length', 'is_labor_cost', '_HIS_FIELD_WORDS', '_engine_cost_type_of_key',
+  'board_length_in', '_value_of']);
+function snapshotHolds(truth, snap) {
+  const noLift = t => JSON.stringify({ ...t, lifted: null, rename: { ...t.rename, lifted: null } });
+  const extra = [];
+  const lists = t => ({ ...t.lifted, ...Object.fromEntries(Object.entries(t.rename.lifted).map(([k, v]) => [`rename.${k}`, v])) });
+  const now = lists(truth);
+  const was = lists(snap);
+  let same = JSON.stringify(Object.keys(now).sort()) === JSON.stringify(Object.keys(was).sort());
+  for (const k of Object.keys(was)) {
+    const n = now[k] || [];
+    const w = new Set(was[k]);
+    if (JSON.stringify(n) === JSON.stringify(was[k])) continue;
+    const more = n.filter(x => !w.has(x));
+    extra.push(...more);
+    same = same && was[k].every(x => n.includes(x)) && more.every(x => ELEVEN_LIFTED.has(x));
+  }
+  return { ok: noLift(truth) === noLift(snap) && same, extra };
+}
+
 // ═══ 12. live ════════════════════════════════════════════════════════════
 let live = 'skipped: no PTT_DESKTOP_SRC';
 if (!(await haveDesktopSource())) {
@@ -1503,9 +1534,11 @@ if (!(await haveDesktopSource())) {
     await checkFlows(truth, 'live');
     await checkChains(truth, 'live');
     checkPageOrder(truth, 'live');
+    const held = snapshotHolds(truth, SNAP);
+    if (held.ok && held.extra.length) log(`   (a 3.11 source: also lifted ${held.extra.join(', ')}; every answer the snapshot's)`);
     ok('the committed tests/data/rename-truth.json is the desktop\'s answer as it is now '
       + `(regenerate: python -B tests/rename-python-truth.py "${DESKTOP_SRC}" --write)`,
-    JSON.stringify(truth) === JSON.stringify(SNAP));
+    held.ok, `extra lifted: ${held.extra.join(', ')}`);
     live = 'live differential run';
   }
 }
