@@ -7,7 +7,8 @@ materials, groupBy, costs, subtotals, notes (optional, off)}], "rows":
 optional true}. Prints JSON
 {"floors": [...], "trades": [...], "html": {id: the report's HTML, or null
 when the combo has no such choice}, "rule": whether the source reads cost
-types by the one rule, "rows": with "rows" asked, the CSV's rows} -- what
+types by the one rule, "credits": whether it shows a credit in a total,
+"rows": with "rows" asked, the CSV's rows} -- what
 ReportCenterDialog._build_html makes with its own combos and ticks set, and
 what TakeoffReportDialog._collect_items gives the CSV, nothing lifted or
 copied.
@@ -43,7 +44,11 @@ def main():
            # does this source read cost types by the one rule ('labor' in any
            # capitals is LABOR, anything else MATERIAL)? 3.11 has _is_labor;
            # 3.10 compares with 'labor' alone
-           "rule": callable(getattr(V, "_is_labor", None))}
+           "rule": callable(getattr(V, "_is_labor", None)),
+           # does it show a credit in a total ("$-250.00": the estimator's
+           # decision 2026-12-05)? 3.11 has _money_shows; 3.10 printed no
+           # money in a total of zero or less
+           "credits": callable(getattr(V, "_money_shows", None))}
     if req.get("rows"):
         # the CSV's rows (and the workbook's All Items): the desktop's own
         # TakeoffReportDialog._collect_items and _iter_measurements, on a

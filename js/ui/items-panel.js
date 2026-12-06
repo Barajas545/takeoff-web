@@ -13,7 +13,7 @@ import {
   valueString, notesWithPurpose, displayName, itemUnit,
 } from '../core/measure.js';
 import { GROUP_HUES, mix, itemColor, hex } from '../render/theme.js';
-import { unitTotals } from './report-html.js';
+import { unitTotals, moneyShows } from './report-html.js';
 import { reportQty } from '../core/measure.js';
 import { STANDALONE_PAGE } from '../core/takeoff-file.js';
 import {
@@ -1309,7 +1309,10 @@ export class ItemsPanel extends EventTarget {
     // not of a second model made for the footer.
     const cost = footMoney(this.project, items, this._model);
     const nc = left ? `   ·   ${left} not counted` : '';
-    this.footEl.textContent = lead + (cost > 0
+    // ...and printed when the Estimate's GRAND TOTAL prints it: whenever it
+    // is not zero to the cent, a credit too (the estimator's decision
+    // 2026-12-05) -- "$-250"
+    this.footEl.textContent = lead + (moneyShows(cost)
       ? `${items.length} items   ·   ${totals}   ·   ${money(cost)}${nc}`
       : `${items.length} items   ·   ${totals}${nc}`);
     const why = left

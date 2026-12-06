@@ -693,8 +693,11 @@ ok('the live read-out is previewLabel\'s', /_drawPreviewLabel\(ctx, pv, ppf\) \{
   .test(await src('js/render/renderer.js')));
 ok('the zoom readout is the zoom floor\'s label() (main.js drawFrame)',
   /\$\('zoomLabel'\)\.textContent = zoomFloor\.label\(\);/.test(MAIN));
+// (and whether its money prints is report-html's moneyShows, the GRAND
+// TOTAL's rule: a credit prints, exactly zero does not)
 ok('the footer\'s totals are report-html\'s unitTotals, its money the panel\'s own',
-  /import \{ unitTotals \} from '\.\/report-html\.js';/.test(ITEMS) && /\$\{money\(cost\)\}/.test(ITEMS));
+  /import \{ unitTotals, moneyShows \} from '\.\/report-html\.js';/.test(ITEMS) && /\$\{money\(cost\)\}/.test(ITEMS)
+  && /\(moneyShows\(cost\)\n/.test(ITEMS));
 // A rounded text never feeds back into a stored figure: the Custom… scale
 // box shows the sheet's scale to 2 places, and OK on that text as shown
 // changes nothing (16.125 px/ft stays 16.125, not the 16.12 on screen).

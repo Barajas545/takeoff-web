@@ -776,15 +776,14 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
     grand += restRow.money;
   }
   s1.push([]);
-  // A total of nothing or less prints no money (the estimator's decision
-  // 2026-12-05), here as on the Estimate Summary, whose GRAND TOTAL this is:
-  // a job of credits printed $-450.00 here and no money there. The Notes
-  // cell says what the cells above come to, so the empty total is not read
-  // as a sum nobody made.
+  // A total prints its money whenever it is not zero to the cent, a credit
+  // too (the estimator's decision 2026-12-05, "show the credit everywhere"),
+  // here as on the Estimate Summary, whose GRAND TOTAL this is; a total of
+  // exactly zero prints none.
   s1.push([
     cell('GRAND TOTAL', 'grand'), cell('', 'grand'), cell('', 'grand'),
     cell('', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
-    cell('', 'grand'), cell(grand > 0.004 ? grand : null, 'moneyGrand'), cell(H.creditTotalSaid(grand), 'grand'),
+    cell('', 'grand'), cell(H.moneyShows(grand) ? grand : null, 'moneyGrand'), cell('', 'grand'),
   ]);
 
   // Sheet 2 — Materials: one row per associated material.
@@ -818,7 +817,7 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
     s2.push([
       cell('TOTAL', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
       cell('', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
-      cell(matTotal > 0.004 ? matTotal : null, 'moneyGrand'), cell(H.creditTotalSaid(matTotal), 'grand'),
+      cell(H.moneyShows(matTotal) ? matTotal : null, 'moneyGrand'), cell('', 'grand'),
     ]);
   }
 

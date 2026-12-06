@@ -321,9 +321,36 @@ export function totalString(entries, { costs, materials }, boxed = false, box = 
     box ? box.groups || null : null, box ? box.plan || null : null);
   if (costs) {
     const mv = totalMoney(entries, { materials }, boxed, box);
-    if (mv > 0.004) s += `${s ? '   ·   ' : ''}${money(mv)}`;
+    // a credit shows, "$-250.00" (the estimator's decision 2026-12-05, "show
+    // the credit everywhere"); a total of exactly zero prints no money
+    if (moneyShows(mv)) s += `${s ? '   ·   ' : ''}${money(mv)}`;
   }
   return s || '—';
+}
+
+/**
+ * Whether a report TOTAL prints its money (desktop _money_shows, 3.11):
+ * whenever it is not zero to the cent. A material line priced below zero is
+ * a credit, and a subtotal, a section total, the GRAND TOTAL or a workbook
+ * total it brings below zero prints it, "$-250.00", the way a line always
+ * has (the estimator's decision 2026-12-05, "show the credit everywhere").
+ * Until then a total of zero OR LESS printed no money. A total of exactly
+ * zero -- nothing priced, or prices that cancel to the cent -- prints none,
+ * never "$0.00" or "$-0.00". (An ITEM priced below zero is still no price:
+ * measure.js rateForReport.)
+ */
+export function moneyShows(v) {
+  return pyRound(Number(v) || 0, 2) !== 0;
+}
+
+/**
+ * Whether a line or a Quantity Summary row carries money, for the Rate and
+ * Total columns (desktop _carries_money, 3.11): anything not zero, a credit
+ * too -- a report whose only money is a credit gets its columns. Float noise
+ * from adding lines that cancel is not money.
+ */
+export function carriesMoney(v) {
+  return Math.abs(Number(v) || 0) > 1e-9;
 }
 
 /**
@@ -371,7 +398,7 @@ export function grandMoney(items, plan = null) {
 
 /**
  * The money a total over `entries` comes to, before it is printed (a total
- * of nothing or less prints none): totalString's, the same arguments.
+ * of exactly zero prints none: moneyShows): totalString's, the same arguments.
  */
 export function totalMoney(entries, { materials }, boxed = false, box = null) {
   // (Python's sum(), as the desktop adds them)
@@ -382,44 +409,6 @@ export function totalMoney(entries, { materials }, boxed = false, box = null) {
     mv += box.money;
   }
   return mv;
-}
-
-/**
- * The Notes of a workbook total (its Takeoff GRAND TOTAL, its Materials
- * TOTAL) that prints no money because the cells above it come to less than
- * nothing: what they come to, and why the total is empty ('' for any other
- * total).
- */
-export function creditTotalSaid(v) {
-  if (!(v < -0.004)) return '';
-  return `The Total cells above come to ${money(v)}, a credit: a total of nothing or less `
-    + 'prints no money, as on the reports.';
-}
-
-/**
- * The words under the GRAND TOTAL when a section's credit is in it but not
- * printed above it (the web's GRAND TOTAL; the desktop has none). A section
- * that comes to nothing or less prints no money (the estimator's decision
- * 2026-12-05, as the desktop prints it), while the GRAND TOTAL adds every
- * item and line, a credit too -- so the page reads LABOR (no money) +
- * MATERIAL $500.00 = $250.00 unless it says why. `sections`: [[name, the
- * money the section comes to], ...]; `grand`: the GRAND TOTAL's. '' when
- * no section is a credit.
- */
-export function grandCreditSaid(sections, grand) {
-  const credits = sections.filter(([, mv]) => mv < -0.004);
-  if (!credits.length) return '';
-  const shown = sections.filter(([, mv]) => mv > 0.004);
-  const names = credits.map(([n]) => `${n} TOTAL`).join(' and the ');
-  const come = credits.map(([n, mv]) => `the ${n} items and lines come to ${money(mv)}, a credit`).join(', and ');
-  const off = pyFloatSum(credits.map(([, mv]) => -mv));
-  const kept = pyFloatSum(shown.map(([, mv]) => mv));
-  const sum = `${shown.length ? money(kept) : '$0.00'} less ${money(off)} is ${money(grand)}`;
-  return `${come[0].toUpperCase()}${come.slice(1)}. A total of nothing or less prints no money, so the `
-    + `${names} above ${credits.length > 1 ? 'show' : 'shows'} none; `
-    + (grand > 0.004
-      ? `this GRAND TOTAL takes the credit off: ${sum}.`
-      : `this GRAND TOTAL takes the credit off and so shows none either: ${sum}.`);
 }
 
 /**
@@ -458,11 +447,11 @@ export function docHeader(md, title, subtitle, takeoffName = null) {
  */
 export function groupedHtml(items, options) {
   // The money columns, and money in any total, only when the costs are
-  // asked for AND something on the report is priced above nothing (desktop
-  // _grouped_html's inc_costs): a report whose items are priced at nothing
-  // or less -- a credit line and no more -- shows no Rate and Total columns.
+  // asked for AND something on the report carries money (desktop
+  // _grouped_html's inc_costs, 3.11): a credit too -- a report whose only
+  // money is a credit line gets its Rate and Total columns and its totals.
   // (An item's lines count whether or not they are listed under it.)
-  const priced = e => (e.cost || 0) > 0;
+  const priced = e => carriesMoney(e.cost);
   options = {
     ...options,
     costs: !!options.costs && items.some(e => priced(e) || (e.materials || []).some(priced)),
@@ -503,8 +492,6 @@ export function groupedHtml(items, options) {
   // ksub: the Sub-group band printed last under the current trade (or floor)
   let ct = null, k1 = null, k2 = null, ksub = null;
   let sectAcc = [], acc1 = [], acc2 = [];
-  // each section's money, before it is printed: [LABOR|MATERIAL, money]
-  const sectMoney = [];
   const opts = { costs: options.costs, materials: options.materials };
   const incMats = !!options.materials;
 
@@ -571,7 +558,6 @@ export function groupedHtml(items, options) {
       // The section total is always printed, subtotals switch or not: it is
       // the number the reader came for.
       const ctv = costClass(ct);
-      sectMoney.push([SECT[ctv], totalMoney(sectAcc, opts, true, boxOf(ctv))]);
       out.push(`<tr class="sect ${ctv}"><td colspan="${nCols}">` +
         `${ctv === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: &nbsp;` +
         // a section's total: counted nails and screws as the report's
@@ -629,17 +615,12 @@ export function groupedHtml(items, options) {
 
   // The grand total is the whole selection, per unit, and the money -- and,
   // a job's total too, counted nails and screws as the job's boxes.
-  // Each section's boxes, charged once: the sections' sets added up.
+  // Each section's boxes, charged once: the sections' sets added up. Its
+  // money is the section totals above it added up, a credit too (a section
+  // that comes to $-250.00 prints it: the page adds up as printed).
   const grandBox = grandBoxOf(boxHome, plan);
   out.push(`<tr class="grand"><td colspan="${nCols}">GRAND TOTAL: &nbsp;` +
     `${esc(totalString(sorted, opts, true, grandBox))}</td></tr>`);
-  // ...and, when a section's credit is in it but its total printed no
-  // money, says so: the page must add up as printed
-  const creditSaid = options.costs ? grandCreditSaid(sectMoney, totalMoney(sorted, opts, true, grandBox)) : '';
-  if (creditSaid) {
-    out.push(`<tr class="grandsaid"><td colspan="${nCols}" style="text-align:right;font-size:10.5px;`
-      + `font-style:italic;color:#6a7480">${esc(creditSaid)}</td></tr>`);
-  }
   out.push('</tbody></table></div>');
   return out.join('');
 }
@@ -825,7 +806,9 @@ export function rollupHtml(items, options, plan = null) {
     delete b.counted;
     delete b.recs;
   }
-  const showCost = options.costs && list.some(b => b.cost > 0);
+  // the money column when anything carries money, a credit too (desktop
+  // _rollup_html, 3.11: a credit-only summary gets its column)
+  const showCost = options.costs && list.some(b => carriesMoney(b.cost));
   const nCols = showCost ? 5 : 4;
   const out = [`<table><thead><tr><th>Item</th><th class="n">Qty</th><th>Unit</th>` +
     `<th class="n">Lines</th>${showCost ? '<th class="n">Total</th>' : ''}</tr></thead><tbody>`];
@@ -847,10 +830,12 @@ export function rollupHtml(items, options, plan = null) {
     // shown (desktop _rollup_html): "MATERIAL TOTAL: $1,234.50". Its rows
     // are of every unit, so no sum of their quantities is a quantity; and
     // a section with no priced row says $0.00 when the other section is
-    // priced. (Python's sum(), as the desktop adds the rows' money.)
+    // priced. (Python's sum(), as the desktop adds the rows' money -- and
+    // rounded as printed, as the desktop 3.11 rounds it: rows that cancel to
+    // the cent read $0.00, never "$-0.00"; a credit reads "$-250.00".)
     if (showCost) {
       out.push(`<tr class="sect ${ct}"><td colspan="${nCols}">` +
-        `${ct === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: ${money(pyFloatSum(sec.map(b => b.cost)))}` +
+        `${ct === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: ${money(pyRound(pyFloatSum(sec.map(b => b.cost)), 2) + 0)}` +
         `</td></tr>`);
     }
   }

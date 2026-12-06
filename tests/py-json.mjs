@@ -65,7 +65,7 @@ import { parsePyJson, stringifyPyJson, pyJsonWord } from '../js/core/py-json.js'
 import { openProject, readHeader, readProjectSummary, writeProject, MAGIC } from '../js/core/takeoff-file.js';
 import { Project, copySharingStrings } from '../js/core/project.js';
 import * as M from '../js/core/measure.js';
-import { unitTotals } from '../js/ui/report-html.js';
+import { unitTotals, moneyShows } from '../js/ui/report-html.js';
 import { pyFixed } from '../js/core/pyformat.js';
 import { Renderer } from '../js/render/renderer.js';
 import { draftTwins } from '../js/core/save-route.js';
@@ -433,9 +433,9 @@ if (opened) {
   const m0 = ITEMS.indexOf('\nfunction money(v) {');
   const m1 = ITEMS.indexOf('\n}\n', m0);
   // eslint-disable-next-line no-new-func
-  const updateFoot = new Function('reportQty', 'unitTotals', 'footMoney', 'pyFixed',
+  const updateFoot = new Function('reportQty', 'unitTotals', 'footMoney', 'pyFixed', 'moneyShows',
     `${ITEMS.slice(m0 + 1, m1 + 2)}\nreturn function ${ITEMS.slice(a + 2, b + 4)};`)(
-    M.reportQty, unitTotals, Reports.footMoney, pyFixed);
+    M.reportQty, unitTotals, Reports.footMoney, pyFixed, moneyShows);
   // (its money: reports.js footMoney over its job, this.project)
   const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m, _filtering: () => false,
     project: p };
