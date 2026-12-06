@@ -1662,6 +1662,8 @@ const ARM = [
   { what: 'a new item', target: null, spec: { name: 'Outlets', floor_level: 'Level 1', color: [1, 0, 0, 1] } },
   { what: 'carried on', target: { type: 'count', name: 'Doors', points: [[1, 1]] }, spec: null },
   { what: 'a name with spaces', target: null, spec: { name: '  Switches ' } },
+  // read by the desktop's code as UTF-8 ('Ã©crou' in the Windows code page)
+  { what: 'a name that is not ASCII', target: null, spec: { name: 'écrou à béton', floor_level: 'Niveau 1' } },
   { what: 'no name', target: { type: 'count', points: [] }, spec: null },
 ];
 
@@ -1826,7 +1828,14 @@ const SESSION_DIRECTED = [
   [['arm', 'Outlets', 'Level 1'], ['tap'], ['tap'], ['pan'], ['arm', 'Outlets', 'Level 2'], ['tap'], ['tap'],
     ['ver', 'r1'], ['tap', 'Outlets', 'Level 2'], ['tap'], ['ver', ''], ['tap'], ['ver', 'r1'], ['tap'],
     ['undo'], ['undo'], ['undo'], ['tap'], ['ver', ''], ['tap']],
+  // a name that is not ASCII, armed, typed and answered: the sessions reach
+  // the desktop's code as UTF-8 (read in the Windows code page, 'écrou'
+  // was 'Ã©crou' there, and every row of it differed)
+  [['arm', 'écrou', 'Level 1'], ['tap'], ['tap'], ['go', 1], ['tap', 'Écrou à béton', 'Level 2'], ['tap'],
+    ['type', 'écrou'], ['tap'], ['go', 0], ['undo'], ['tap'], ['rename', 0, 'écrou à béton']],
 ];
+/** The directed session above whose names are not ASCII. */
+const SESSION_ACCENTS = SESSION_DIRECTED.length - 1;
 // ...and since 3.08 the same counts with another takeoff's namesakes on
 // both sheets, ahead of Main's (desktop 3.08: the takeoff he is in --
 // version_items): the name join, a held count and Carry on with never go
@@ -1946,6 +1955,11 @@ async function tapRulesDifferential() {
   }
   eq(`${list.length} random count sessions: the web's taps land where the desktop's own code puts them`,
     differ, 0);
+  // the session of names that are not ASCII is the case: the desktop's own
+  // rows carry them as typed
+  const accents = new Set(truth.steps[SESSION_ACCENTS].flatMap(st => st.rows.map(r => r[1])));
+  eq('...the desktop\'s rows of the session with \'écrou\' are named as typed (its sessions read as UTF-8)',
+    ['écrou', 'Écrou à béton'].every(n => accents.has(n)) && ![...accents].some(n => /Ã/.test(String(n))), true);
   return true;
 }
 

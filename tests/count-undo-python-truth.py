@@ -42,6 +42,7 @@ Usage: python -B count-undo-python-truth.py [pdf_fast_viewer.py] < cases.json
 import ast
 import builtins
 import copy
+import io
 import json
 import os
 import sys
@@ -273,7 +274,10 @@ def state(g, target=None, spec=None):
     }
 
 
-cases = json.loads(sys.stdin.read() or "{}")
+# node writes the cases as UTF-8; read in the Windows code page, a count
+# named 'écrou' reached the desktop's arm_count as mojibake (the answer
+# goes back as ASCII: json.dumps escapes the rest)
+cases = json.loads(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8").read() or "{}")
 out = {"COUNT_TEMPLATE": list(attrs["_COUNT_TEMPLATE"]),
        "CLASS_FIELDS": list(attrs["CLASS_FIELDS"]),
        "lifted": METHODS + ATTRS + list(funcs), "rearm": [], "arm": [], "forget": None,

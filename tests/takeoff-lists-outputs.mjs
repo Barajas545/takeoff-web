@@ -428,8 +428,21 @@ try {
     + 'reports and files with v31\'s; it needs the commit (git fetch --unshallow)', false, String(err.message || err).split('\n')[0]);
 }
 if (v31) {
-  const p = await fresh({ edit: mainOnly });
-  const pOld = await fresh({ mods: v31, edit: mainOnly });
+  // ...with one MATERIAL item and one of its lines priced (the fixture is
+  // priced nowhere): without them no grouped report had a money column, and
+  // a report that never showed its Unit Cost and Total columns still
+  // matched v31's with the costs unticked
+  const pricedMain = o => {
+    mainOnly(o);
+    const it = Object.values(o.measurements).flat().find(m => m && m.type === 'area' && !m.group_child
+      && String(m.cost_type || 'material').trim().toLowerCase() !== 'labor'
+      && !String(m.rate_unit || '').trim() && !m.catalog_unit);
+    it.unit_cost = 2.5;
+    (it.associated_items = it.associated_items || []).push({ name: 'Priced line', qty: 3, qty_mode: 'total',
+      unit: 'EA', unit_cost: 4.0, cost_type: 'material' });
+  };
+  const p = await fresh({ edit: pricedMain });
+  const pOld = await fresh({ mods: v31, edit: pricedMain });
   // The estimator's decision of 2026-12-05 (match the desktop) changed three
   // things v31 printed, and nothing else: a blank floor or trade now has
   // its band, its Subtotal and its Total ("(No Floor Level)",
@@ -498,15 +511,22 @@ if (v31) {
   decided.subBands = 0;
   decided.listSubtotals = 0;
   decided.noCostColumns = 0;
+  decided.priced = 0;
   let same = 0;
   for (const filters of FILTERS) {
     for (const key of KEYS7) {
       let now = fixed(key, noSubBands(undecide(M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS))));
       const grouped = ['estimate', 'mto', 'labor'].includes(key);
-      const noCosts = grouped && !/<th class="n">Unit Cost<\/th>/.test(now);
+      // 'nothing priced above nothing' decided by v31's own report of the
+      // job (no money above $0.00 in it), never by this version's output:
+      // read off the output, a report that dropped its money columns
+      // would have decided its own comparison
+      const v31Costs = v31.buildReportHtml(pOld, labelOf(pOld), key, filters, OPTIONS);
+      const noCosts = grouped && !/\$(?!0\.00(?!\d))[\d,]+\.\d\d/.test(v31Costs.replace(/<[^>]*>/g, ' '));
       if (noCosts) decided.noCostColumns += 1;
-      let then = fixed(key, v31.buildReportHtml(pOld, labelOf(pOld), key, filters,
-        noCosts ? { ...OPTIONS, costs: false } : OPTIONS));
+      else if (grouped) decided.priced += 1;
+      let then = fixed(key, noCosts ? v31.buildReportHtml(pOld, labelOf(pOld), key, filters, { ...OPTIONS, costs: false })
+        : v31Costs);
       if (key === 'matlist') then = noListSubtotals(then);
       if (key === 'rollup') { now = noRollupTotals(now); then = noRollupTotals(then); }
       if (eq(`Main-only ${key}${filters.includeDims ? ', dimensions included' : ''}: v31's report, character for character `
@@ -521,6 +541,8 @@ if (v31) {
   // decision's bands, rows and headings were there to take out
   ok('...this job prints the decision\'s blank bands, Subtotal and Total rows and Material List headings',
     decided.bands > 0 && decided.rows > 0 && decided.headings > 0, JSON.stringify(decided));
+  ok('...and grouped reports with money in them, compared with v31\'s money columns and cells',
+    decided.priced > 0, JSON.stringify(decided));
   const csv = await exported(M, p, 'csv');
   const csvOld = await exported(v31, pOld, 'csv');
   eq('Main-only: the CSV\'s name and text are v31\'s', [csv.name, text(csv.bytes)], [csvOld.name, text(csvOld.bytes)]);
