@@ -367,6 +367,16 @@ export function docHeader(md, title, subtitle, takeoffName = null) {
  * the section total but in no floor's.
  */
 export function groupedHtml(items, options) {
+  // The money columns, and money in any total, only when the costs are
+  // asked for AND something on the report is priced above nothing (desktop
+  // _grouped_html's inc_costs): a report whose items are priced at nothing
+  // or less -- a credit line and no more -- shows no Rate and Total columns.
+  // (An item's lines count whether or not they are listed under it.)
+  const priced = e => (e.cost || 0) > 0;
+  options = {
+    ...options,
+    costs: !!options.costs && items.some(e => priced(e) || (e.materials || []).some(priced)),
+  };
   const byFloorFirst = options.groupBy !== 'tf';
   const g1 = e => (byFloorFirst ? e.floor : e.category) || '';
   const g2 = e => (byFloorFirst ? e.category : e.floor) || '';
@@ -852,8 +862,8 @@ export function matListHtml(md, items, options, takeoffName = null, filtered = [
         `<td class="n">${fmtQty(l.qty)}</td><td>${esc(l.unit)}</td>` +
         `<td class="note">${esc(l.notes || '')}</td></tr>`);
     }
-    out.push(`<tr class="sub2"><td colspan="5"><i>Subtotal: &nbsp;` +
-      `${esc(unitTotals(grp.lines))}</i></td></tr>`);
+    // no Subtotal row under a room: the desktop's list has none (the
+    // estimator's decision 2026-12-05) -- a yard sheet adds nothing up
     out.push('</tbody></table>');
   }
   if (counted.length) {

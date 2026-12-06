@@ -77,6 +77,20 @@
 //  15. the Quantity Summary on every job: every row in its section, its
 //      quantity, unit, money, count of lines and words == the desktop's.
 //
+// And the estimator's decisions of 2026-12-05, the second pass:
+//  16. an ITEM priced negative or zero is no money (desktop rate_for_report:
+//      blank Rate and Total, nothing added), a LINE priced negative is a
+//      credit as the desktop's _collect prices it ($-40.00, taken off its
+//      totals; a counted one has no box price and its nails are boxed as
+//      unpriced), and a report priced at nothing or less has no Rate and
+//      Total columns -- every report x floor x trade x tick x grouping, the
+//      workbook, and the CSV's rows and text against the desktop's own
+//      TakeoffReportDialog._collect_items and csv.writer;
+//  on every job, every grouped report's rows and the lines under them --
+//  name, quantity, unit, Rate and Total cells as printed -- and the
+//  Material List: no Subtotal row under a room (the desktop has none),
+//  nothing but its bands, column heads and lines.
+//
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5: SKIPS without the
 // source. PTT_DESKTOP_SRC names any pdf_fast_viewer.py -- the published 3.10
 // or a 3.11 build's (its framing.py beside it): one that reads cost types by
@@ -217,14 +231,14 @@ const SPLIT_JOB = { 0: [
   item('Crew', 'Level 1', 'Framing', [], 'labor', 1.0),
 ] };
 
-async function deskRun(job, cases) {
+async function deskRun(job, cases, { rows = false } = {}) {
   const out = await new Promise((resolve, reject) => {
     const p = execFile('python', ['-B', path.join(here, 'report-center-python-truth.py'), DESKTOP_SRC],
       { maxBuffer: 1 << 28, windowsHide: true }, (err, o, errText) => {
         if (!String(o || '').trim()) { reject(new Error(errText || (err && err.message) || 'no output')); return; }
         resolve(JSON.parse(o));
       });
-    p.stdin.end(JSON.stringify({ job, cases }));
+    p.stdin.end(JSON.stringify({ job, cases, rows }));
   });
   if (out.error) {
     console.log(`    FAIL the desktop's Report Center could not be run:\n    ${out.error}`);
@@ -233,7 +247,7 @@ async function deskRun(job, cases) {
   }
   return out;
 }
-const desk = await deskRun(JOB, CASES);
+const desk = await deskRun(JOB, CASES, { rows: true });
 const deskLaborNails = await deskRun(LABOR_NAILS_JOB, [CASES[0]]);
 const desk310 = await deskRun(NAIL_310_JOB, CASES);
 const deskPenny = await deskRun(PENNY_JOB, [CASES[0]]);
@@ -392,6 +406,33 @@ function webListHeads(html) {
   return out;
 }
 
+// Each row of a grouped report and each line printed under it, in print
+// order: ['row' or 'line', name, qty, unit, Rate, Total] -- Rate and Total
+// as printed ('' for a blank cell), none at all where the report has no
+// money columns (the desktop shows them only when something is priced above
+// nothing). A row's name without the words after it ('(material of X)' on
+// the desktop, 'for X' on the web: each program's own).
+function deskCells(html) {
+  const re = /<tr(?: bgcolor="[^"]*")?><td>(?:&nbsp;){6}(?!&nbsp;)([^<]*)(?: <font[^>]*>[^<]*<\/font>)?<\/td><td align="right">([^<]*)<\/td><td>([^<]*)<\/td>(?:<td align="right">([^<]*)<\/td><td align="right"><b>([^<]*)<\/b><\/td>)?|<tr><td>(?:&nbsp;){9}↳ <font[^>]*>([^<]*)<\/font><\/td><td align="right"><font[^>]*>([^<]*)<\/font><\/td><td><font[^>]*>([^<]*)<\/font><\/td>(?:<td align="right"><font[^>]*>([^<]*)<\/font><\/td><td align="right"><font[^>]*>([^<]*)<\/font><\/td>)?/g;
+  return [...html.matchAll(re)].map(m => (m[1] !== undefined
+    ? ['row', strip(m[1]), strip(m[2]), strip(m[3]), ...(m[4] !== undefined ? [strip(m[4]), strip(m[5])] : [])]
+    : ['line', strip(m[6]), strip(m[7]), strip(m[8]), ...(m[9] !== undefined ? [strip(m[9]), strip(m[10])] : [])]));
+}
+function webCells(html) {
+  const re = /<tr class="(mat)?"><td>([^<]*)(?: <span class="dim">[^<]*<\/span>)?(?: <span class="warn">[^<]*<\/span>)?<\/td><td class="n">([^<]*)<\/td><td>([^<]*)<\/td>(?:<td class="n">([^<]*)<\/td><td class="n">([^<]*)<\/td>)?<\/tr>/g;
+  return [...html.matchAll(re)].map(m => [m[1] ? 'line' : 'row', strip(m[2]), strip(m[3]), strip(m[4]),
+    ...(m[5] !== undefined ? [strip(m[5]), strip(m[6])] : [])]);
+}
+// The Material List's rows that are neither a band, the column heads nor a
+// line (a Subtotal row was one)
+function webListOddRows(html) {
+  return [...html.matchAll(/<tr[^>]*>(?:(?!<\/tr>).)*<\/tr>/gs)].map(m => m[0])
+    .filter(t => !/^<tr><th colspan="5" style="background:#005580">[^<]*<\/th><\/tr>$/.test(t)
+      && !/^<tr><th>Item<\/th><th>Purpose<\/th><th class="n">Qty<\/th><th>Unit<\/th><th>Notes<\/th><\/tr>$/.test(t)
+      && !/^<tr><td>[^<]*<\/td><td>[^<]*<\/td><td class="n">[^<]*<\/td><td>[^<]*<\/td><td class="note">[^<]*<\/td><\/tr>$/.test(t))
+    .map(strip);
+}
+
 /** The groups of every grouped report and the Material List's bands ==
  *  the desktop's, on every case of `cases`. */
 function compareBands(deskOut, pj, jobTag, cases) {
@@ -407,10 +448,18 @@ function compareBands(deskOut, pj, jobTag, cases) {
         `${J(webListLines(w))}\n         vs ${J(deskListLines(d))}`);
       ok(`${tag}: each floor's rooms together, in the order first seen`, J(webListHeads(w)) === J(deskListHeads(d)),
         `${J(webListHeads(w))}\n         vs ${J(deskListHeads(d))}`);
+      // the desktop's list has no Subtotal row under a room's table (the
+      // decision of 2026-12-05): every row the web prints is a band, the
+      // column heads, or a line
+      const odd = webListOddRows(w);
+      ok(`${tag}: no row but the bands, the column heads and the lines (no Subtotal under a room)`,
+        odd.length === 0 && !/Subtotal/.test(strip(d)), J(odd));
     } else if (['estimate', 'mto', 'labor'].includes(c.key)) {
       n += 1;
       ok(`${tag}: each group heading, Sub-group band, item row, Subtotal and Total row, and each section's TOTAL`,
         J(webGroups(w)) === J(deskGroups(d)), `${J(webGroups(w))}\n         vs ${J(deskGroups(d))}`);
+      ok(`${tag}: each row and each line under it -- its name, quantity, unit, Rate and Total`,
+        J(webCells(w)) === J(deskCells(d)), `${J(webCells(w))}\n         vs ${J(deskCells(d))}`);
     }
   }
   return n;
@@ -546,8 +595,10 @@ async function grandChecks(job, deskEstimateHtml, tag) {
   const est = R.buildReportHtml(project(job), label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
     materials: true, subtotals: true, costs: true, totalsOnly: false });
   const estGrand = (dollars(strip((est.match(/GRAND TOTAL: &nbsp;(.*?)<\/td>/) || ['', ''])[1])))[0];
+  // (a section whose total comes to nothing or less prints no money: $0 here,
+  // a failed check below rather than a crash)
   const deskSum = [...deskEstimateHtml.matchAll(/(?:LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)]
-    .reduce((n, m) => n + Number(dollars(strip(m[1]))[0].replace(/[$,]/g, '')), 0);
+    .reduce((n, m) => n + Number((dollars(strip(m[1]))[0] || '$0').replace(/[$,]/g, '')), 0);
   const grandRow = tk.filter(Boolean).find(r => r[0] && r[0].v === 'GRAND TOTAL');
   ok(`${tag}Takeoff: GRAND TOTAL == the Estimate Summary's GRAND TOTAL (whole boxes at the box price)`,
     grandRow && money(num(grandRow[8])) === estGrand, `${grandRow && num(grandRow[8])} vs ${estGrand}`);
@@ -831,7 +882,7 @@ for (const key of ['estimate', 'mto', 'labor', 'matlist', 'rollup']) {
     }
   }
 }
-const deskBlank = await deskRun(BLANK_JOB, BAND_CASES);
+const deskBlank = await deskRun(BLANK_JOB, BAND_CASES, { rows: true });
 const PB = project(BLANK_JOB);
 {
   const nMoney = compareJob(deskBlank, PB, 'blank floors: ', BAND_CASES, { boxRows: false });
@@ -1139,6 +1190,99 @@ const deskNameless = await deskRun(NAMELESS_JOB, NAMELESS_CASES);
     .filter(r => r[0] === 'row').map(r => r[1]);
   ok('no names: under the Hardware trade a nameless line stands on a row of its own, "(material)"',
     est.includes('(material)'), J(est));
+}
+
+console.log('-- 16. a negative or zero price: an item\'s is no money, a line\'s a credit, as the desktop prices them --');
+// His decision of 2026-12-05: an ITEM priced negative (or zero) is priced as
+// no money -- the desktop's rate_for_report gives it no rate, so its Rate and
+// Total cells are blank and it adds nothing. A LINE keeps its own price: the
+// desktop's _collect multiplies a line's Unit Cost as it is, so a line
+// priced negative is a credit ($-40.00), taken off every subtotal and total
+// it is in -- and a total that comes to nothing or less prints no money. A
+// counted nail line priced negative has no box price (desktop
+// _counted_box_price: none unless above nothing), so its Rate is its price
+// per nail, its share a credit, and its nails are boxed as unpriced. The
+// CSV (desktop TakeoffReportDialog._collect_items) the same: the item's
+// ItemUnitCost and ItemTotalCost empty, the line's negative.
+const STANDALONE = -1000;   // the page key of the items on no sheet (takeoff-file.js)
+const NEG_JOB = { 0: [
+  item('Credit floor', 'Level 1', 'Framing', [
+    line('2x10 joist', 100, 'LF', 2.0),
+    line('Returned joists', 20, 'LF', -2.0),
+    line('Zero line', 5, 'EA', 0),
+    nails('16d Common nails', 3841, 2500, 45.0, 'material', { framing_key: K16 }),
+    nails('16d Common nails', 600, 2500, -45.0, 'material', { framing_key: K16 }),
+    line('Labor credit', 10, 'hr', -25.0, 'labor'),
+  ], 'material', -0.5),
+  item('Zero floor', 'Level 2', 'Framing', [line('Plywood', 10, 'EA', 30.0)], 'material', 0),
+  item('Crew', 'Level 1', 'Framing', [line('Crew hours', 8, 'hr', 50.0, 'labor')], 'labor', -3.0),
+  { type: 'count', name: 'Posts', label: 'Posts', floor_level: 'Level 2', category: 'Decking', cost_type: 'material',
+    points: [[1, 1], [2, 2], [3, 3]], value: 3, unit_cost: -4.0, visible: true,
+    associated_items: [line('Post credit', 3, 'EA', -10.0, 'material', { category: 'Hardware' }), line('Post base', 3, 'EA', 12.0)] },
+], [STANDALONE]: [
+  { type: 'standalone', name: 'Dumpster', label: 'Dumpster', qty: 2, unit: 'each', floor_level: 'Level 1', category: 'Framing',
+    cost_type: 'material', unit_cost: -150.0, value: 0, visible: true, associated_items: [line('Haul fee', 1, 'EA', 80.0)] },
+] };
+// ...and a job priced at nothing or less everywhere: the desktop shows no
+// Rate and Total columns at all (nothing is priced above nothing) and no
+// money in any total
+const NEG_ONLY_JOB = { 0: [
+  item('Credit floor', 'Level 1', 'Framing', [line('Returned joists', 20, 'LF', -2.0), line('Zero line', 5, 'EA', 0)], 'material', -0.5),
+  item('Crew', 'Level 1', 'Framing', [line('Labor credit', 10, 'hr', -25.0, 'labor')], 'labor', -3.0),
+  item('Zero floor', 'Level 2', 'Decking', [], 'material', 0),
+] };
+const deskNeg = await deskRun(NEG_JOB, CASES, { rows: true });
+const deskNegOnly = await deskRun(NEG_ONLY_JOB, CASES, { rows: true });
+{
+  const PN = project(NEG_JOB);
+  const n = compareJob(deskNeg, PN, 'negative prices: ', CASES, { boxRows: false });
+  const nb = compareBands(deskNeg, PN, 'negative prices: ', CASES);
+  ok('negative prices: every case its floors and trades allow was compared',
+    n >= CASES.length - 20 && nb === CASES.filter(c => c.key !== 'rollup' && deskNeg.html[c.id] !== null).length, `${n} / ${nb}`);
+  await grandChecks(NEG_JOB, deskNeg.html.c0, 'negative prices: ');
+  const PO = project(NEG_ONLY_JOB);
+  const n2 = compareJob(deskNegOnly, PO, 'priced at nothing or less: ', CASES, { boxRows: false });
+  compareBands(deskNegOnly, PO, 'priced at nothing or less: ', CASES);
+  ok('priced at nothing or less: cases compared', n2 > 0, `${n2}`);
+  // the CSV's rows (and the workbook's All Items) == the desktop's
+  // _collect_items', every column
+  const COLS = ['ItemName', 'ParentItemName', 'ItemDescription', 'ItemFloorLevel', 'ItemLocation', 'ItemCategory',
+    'ItemSubCategory', 'ItemCostType', 'ItemType', 'ItemArea', 'ItemDistance', 'ItemCount', 'ItemUnitCost', 'ItemTotalCost'];
+  const pick = r => COLS.map(k => (r[k] === undefined ? null : r[k]));
+  for (const [tag, job, dk] of [['negative prices', NEG_JOB, deskNeg], ['priced at nothing or less', NEG_ONLY_JOB, deskNegOnly],
+    ['the first job', JOB, desk], ['blank floors', BLANK_JOB, deskBlank]]) {
+    const web = R.collectRows(project(job), label, {}).map(pick);
+    const dsk = (dk.rows || []).map(pick);
+    ok(`${tag}: the CSV's rows, every column, == the desktop's`, dsk.length > 0 && J(web) === J(dsk),
+      `${J(web)}\n         vs ${J(dsk)}`);
+    // ...and the text the CSV writes of them (the desktop's csv.writer)
+    const webCsv = R.buildCsv(R.collectRows(project(job), label, {})).replace(/^﻿/, '').split('\r\n').slice(1, -1);
+    ok(`${tag}: the CSV's text, line by line`, (dk.csv || []).length > 0 && J(webCsv) === J(dk.csv),
+      `${J(webCsv)}\n         vs ${J(dk.csv)}`);
+  }
+  // the job is the case: the desktop prints the negative item with no Rate
+  // or Total and the negative line as a credit, and its CSV says the same
+  const est = deskCells(deskNeg.html.c0);
+  const row = nm => est.find(r => r[1] === nm) || [];
+  ok('negative prices: the desktop prints a negative item with blank Rate and Total cells',
+    J(row('Credit floor').slice(4)) === J(['', '']) && J(row('Posts').slice(4)) === J(['', ''])
+    && J(row('Dumpster').slice(4)) === J(['', '']) && J(row('Crew').slice(4)) === J(['', '']), J(est));
+  ok('negative prices: ...and a negative line as a credit, $-40.00, and its counted nails at -$0.02 a nail',
+    J(row('Returned joists').slice(4)) === J(['$-2.00', '$-40.00'])
+    && est.some(r => r[1] === '16d Common nails' && r[4] === '$-0.02' && r[5] === '$-10.80'), J(est));
+  const dr = deskNeg.rows || [];
+  const dRow = nm => dr.find(r => r.ItemName === nm) || {};
+  ok('negative prices: the desktop\'s CSV leaves the item\'s money empty and the line\'s negative',
+    dRow('Credit floor').ItemUnitCost === null && dRow('Credit floor').ItemTotalCost === null
+    && dRow('Returned joists').ItemTotalCost === -40 && dRow('Dumpster').ItemTotalCost === null, J(dr));
+  ok('priced at nothing or less: the desktop shows no Rate or Total column, and no money in a total',
+    deskCells(deskNegOnly.html.c0).every(r => r.length === 4) && deskCells(deskNegOnly.html.c0).length > 0
+    && !/\$/.test(strip(deskNegOnly.html.c0).replace(/Generated by[\s\S]*$/, '')), J(deskCells(deskNegOnly.html.c0)));
+  // the Items list's footer adds what the reports add (itemCost): the
+  // negative items add nothing
+  const { itemCost } = await import('../js/core/measure.js');
+  ok('negative prices: an item\'s own money (the reports\' and the Items list\'s) is none, never a credit',
+    [...NEG_JOB[0], ...NEG_JOB[STANDALONE]].every(m => itemCost(m) === 0));
 }
 
 console.log(fails ? `\n${fails} of ${checks} checks FAILED` : `\nAll ${checks} checks pass -- the reports' money == the desktop ${desk.rule ? '(3.11, the cost type rule)' : '3.10'} Report Center's (${DESKTOP_SRC})`);

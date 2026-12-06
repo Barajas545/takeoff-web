@@ -34,7 +34,9 @@
 //   T12c a job with only Main is v31's: all 7 reports (apart from what the
 //        estimator's decision of 2026-12-05 changed: a blank floor's and a
 //        blank trade's bands and totals, the Material List's blank
-//        headings, the Quantity Summary's section totals), the CSV text, the
+//        headings, the Quantity Summary's section totals; the Material
+//        List's Subtotal rows, and the money columns of a report with
+//        nothing priced above nothing), the CSV text, the
 //        workbook bytes (no docProps part), the file names, the Report
 //        Center's title and the print title (v31's own modules, read out of
 //        this repository's history).
@@ -485,20 +487,36 @@ if (v31) {
   };
   const noSubBands = html => html.replace(/<tr class="band sub"><td colspan="\d+">(?:&nbsp;)+[^<]*<\/td><\/tr>/g,
     () => { decided.subBands += 1; return ''; });
+  // ...and its second round (v36, matching the desktop again): the Material
+  // List prints no Subtotal row under a room (taken out of v31's), and a
+  // grouped report with nothing priced above nothing prints no Unit Cost and
+  // Total columns (desktop inc_costs) -- v31's with the costs unticked,
+  // which on such a job is v31's report without those two columns
+  const noListSubtotals = html => html.replace(/<tr class="sub2"><td colspan="5"><i>Subtotal: &nbsp;[^<]*<\/i><\/td><\/tr>/g,
+    () => { decided.listSubtotals += 1; return ''; });
   decided.reordered = 0;
   decided.subBands = 0;
+  decided.listSubtotals = 0;
+  decided.noCostColumns = 0;
   let same = 0;
   for (const filters of FILTERS) {
     for (const key of KEYS7) {
       let now = fixed(key, noSubBands(undecide(M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS))));
-      let then = fixed(key, v31.buildReportHtml(pOld, labelOf(pOld), key, filters, OPTIONS));
+      const grouped = ['estimate', 'mto', 'labor'].includes(key);
+      const noCosts = grouped && !/<th class="n">Unit Cost<\/th>/.test(now);
+      if (noCosts) decided.noCostColumns += 1;
+      let then = fixed(key, v31.buildReportHtml(pOld, labelOf(pOld), key, filters,
+        noCosts ? { ...OPTIONS, costs: false } : OPTIONS));
+      if (key === 'matlist') then = noListSubtotals(then);
       if (key === 'rollup') { now = noRollupTotals(now); then = noRollupTotals(then); }
       if (eq(`Main-only ${key}${filters.includeDims ? ', dimensions included' : ''}: v31's report, character for character `
         + '(apart from the decision of 2026-12-05)', now, then)) same += 1;
     }
   }
   log(`   (${same} of ${KEYS7.length * FILTERS.length} reports equal v31's, apart from the decision of 2026-12-05;`
-    + ` ${decided.reordered} runs of rows or tables put in one order, ${decided.subBands} Sub-group bands taken out)`);
+    + ` ${decided.reordered} runs of rows or tables put in one order, ${decided.subBands} Sub-group bands taken out,`
+    + ` ${decided.listSubtotals} Material List Subtotal rows taken out of v31's, ${decided.noCostColumns} reports`
+    + ' with nothing priced compared with v31\'s without the money columns)');
   // the job is the case: it has items on no floor and no trade, so the
   // decision's bands, rows and headings were there to take out
   ok('...this job prints the decision\'s blank bands, Subtotal and Total rows and Material List headings',

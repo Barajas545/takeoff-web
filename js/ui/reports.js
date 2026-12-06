@@ -29,7 +29,7 @@ import { writeWorkbook, cell } from '../core/xlsx.js';
 import { CountingModel, valueLine } from '../core/counting.js';
 import * as H from './report-html.js';
 import { pyG, pyIntStr, pyRound, pyStrFloat } from '../core/pyformat.js';
-import { itemCost, finiteOrZero } from '../core/measure.js';
+import { itemCost, itemRate, finiteOrZero } from '../core/measure.js';
 import {
   countedBoxOf, countedBoxPrice, boxPriceWords, nailIdentity, jobPoolPlan, isLaborCost,
 } from '../core/framing-lines.js';
@@ -275,7 +275,9 @@ export function collectRows(project, pageLabel, filters = {}) {
           ItemCostType: isLaborCost(m.cost_type) ? 'Labor' : 'Material',
           ItemType: TYPE_LABEL[m.type] || '',
           ItemArea: null, ItemDistance: null, ItemCount: null,
-          _rate: finiteOrZero(m.unit_cost),
+          // an item priced negative or zero is no money (desktop
+          // rate_for_report): its Unit Cost and Total Cost cells empty
+          _rate: itemRate(m),
         };
         // Which numbers are Python floats in the desktop's export: every count
         // here (float(len(points)), float(qty), float(int(value)), 1.0); an
@@ -501,7 +503,9 @@ export function collectItems(project, pageLabel, filters = {}) {
         typeLabel: TYPE_LABEL[m.type] || '',
         qty: q.qty,
         unit: q.unit,
-        rate: finiteOrZero(m.unit_cost),
+        // desktop rate_for_report: a negative or zero price is no rate (its
+        // Rate and Total blank); a line keeps its own, a credit when negative
+        rate: itemRate(m),
         // its report quantity × rate (desktop _collect: qty * rate): a count
         // by its points, an array by its whole dots, a pin as one, a
         // standalone item by its typed quantity -- measure.js itemCost, which

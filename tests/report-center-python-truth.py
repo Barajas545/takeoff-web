@@ -3,11 +3,13 @@
     python report-center-python-truth.py <pdf_fast_viewer.py>   (job + cases on stdin)
 
 stdin is JSON {"job": {page: [items]}, "cases": [{id, key, floor, trade,
-materials, groupBy, costs, subtotals}]}. Prints JSON {"floors": [...],
-"trades": [...], "html": {id: the report's HTML, or null when the combo has
-no such choice}, "rule": whether the source reads cost types by the one
-rule} -- what ReportCenterDialog._build_html makes with its own
-combos and ticks set, nothing lifted or copied.
+materials, groupBy, costs, subtotals}], "rows": optional true}. Prints JSON
+{"floors": [...], "trades": [...], "html": {id: the report's HTML, or null
+when the combo has no such choice}, "rule": whether the source reads cost
+types by the one rule, "rows": with "rows" asked, the CSV's rows} -- what
+ReportCenterDialog._build_html makes with its own combos and ticks set, and
+what TakeoffReportDialog._collect_items gives the CSV, nothing lifted or
+copied.
 """
 import io
 import json
@@ -41,6 +43,33 @@ def main():
            # capitals is LABOR, anything else MATERIAL)? 3.11 has _is_labor;
            # 3.10 compares with 'labor' alone
            "rule": callable(getattr(V, "_is_labor", None))}
+    if req.get("rows"):
+        # the CSV's rows (and the workbook's All Items): the desktop's own
+        # TakeoffReportDialog._collect_items and _iter_measurements, on a
+        # bare object holding what they read -- every sheet, no filter,
+        # rulers listed, nothing counted apart
+        class _Rows:
+            _iter_measurements = V.TakeoffReportDialog._iter_measurements
+            _collect_items = V.TakeoffReportDialog._collect_items
+
+            def _sheet_disp(self, page_idx, m):
+                return "—" if page_idx < 0 else "X1.0"
+        t = _Rows()
+        t._measurements = meas
+        t._filter_rev, t._counted, t._include_dims = "__counted__", None, True
+        t._filter_floor, t._filter_cat, t._filter_ctype = "All Floors", "All Categories", "all"
+        out["rows"] = t._collect_items()
+        # ...and the lines csv.writer makes of them, as _export_csv writes
+        # them (its columns: rounding-parity checks the list is the web's)
+        import csv
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        for row in out["rows"]:
+            w.writerow([row.get(k, "") for k in (
+                "ItemName", "ItemDescription", "ItemFloorLevel", "ItemLocation",
+                "ItemCategory", "ItemSubCategory", "ItemCostType", "ItemType",
+                "ItemArea", "ItemDistance", "ItemCount", "ItemUnitCost", "ItemTotalCost")])
+        out["csv"] = buf.getvalue().split("\r\n")[:-1]
     for case in req["cases"]:
         d._applying = True
         fl, tr = case["floor"], case["trade"]

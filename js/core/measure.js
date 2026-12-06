@@ -547,16 +547,29 @@ export function expandAssembly(m) {
 }
 
 /**
+ * An ITEM's own rate as every report and export prices it (desktop
+ * rate_for_report): its Unit Cost when that is above nothing, else 0 -- an
+ * item priced negative or zero is no money, its Rate and Total cells blank,
+ * never a credit (the estimator's decision 2026-12-05, as the desktop
+ * does). An item's LINES keep their own price: a line priced negative is a
+ * credit, on the desktop and here (assemblyCost).
+ */
+export function itemRate(m) {
+  const rate = finiteOrZero(m.unit_cost);
+  return rate > 0 ? rate : 0;
+}
+
+/**
  * The item's own cost line, before its associated materials, as the reports
  * price it (reports.js collectItems; desktop _collect: qty * rate): its
  * report quantity × rate -- a count by its points, an array by its whole
  * dots, a pin as one, an item on no sheet by its typed quantity, whose
  * `value` is not its quantity. A kind with no report quantity (a pitch line)
  * is value × rate, and no report lists it. The Items list's footer adds the
- * same.
+ * same. The rate is itemRate's: a negative or zero price is no money.
  */
 export function itemCost(m) {
-  const rate = finiteOrZero(m.unit_cost);
+  const rate = itemRate(m);
   const q = reportQty(m);
   return (q ? q.qty : finiteOrZero(m.value)) * rate;
 }
