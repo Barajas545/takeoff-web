@@ -143,7 +143,10 @@ RC_STUBS = {"_cb_costs", "_cb_mats", "_metadata", "_takeoff_name", "_matlist_hea
             "ML_ROOM", "ML_RULE", "ML_QTY",
             # the report's own ticks and boxes, answered by a scenario
             "_floor_combo", "_trade_combo", "_groupby_combo", "_cb_notes", "_cb_sheets",
-            "_cb_subs", "_cb_totals", "C_ACCENT"}
+            "_cb_subs", "_cb_totals", "C_ACCENT",
+            # 3.11: the job's work areas, {area id: name} (a report may be
+            # grouped by them); the web has none -- {} (3.10 never reads it)
+            "_wa_names"}
 # the CSV / workbook rows (3.09: a counted line's price per nail to 6
 # places, and the words saying so)
 TRD = ["_collect_items"]
@@ -628,6 +631,8 @@ def dialog_of(costs, floor=None):
     d._trade_combo = _Combo(None, "All Trades")
     d._metadata, d._takeoff_name = {"project_name": "Job"}, ""
     d._matlist_header = lambda: ""
+    # no work areas (3.11's Report Center of a job with none)
+    d._wa_names = {}
     for c in ("C_MUTED", "C_LABOR", "C_MATL", "C_DARK", "C_ROW", "ML_BLACK", "ML_FLOOR",
               "ML_ROOM", "ML_RULE", "ML_QTY", "C_ACCENT"):
         setattr(d, c, "#000000")

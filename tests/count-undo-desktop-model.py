@@ -124,6 +124,17 @@ def _free_of(node):
 
 
 MODULE_SEED = ["in_takeoff_list", "takeoff_list_of", "_set_takeoff_list"]
+# 3.11: version_items keeps the work of the work area he is in
+# (work_area_shows), _count_found_again reads an item's area (work_area_of),
+# and _add_count_point writes a catalog pick's kind in any capitals
+# (_cost_kind) -- lifted from the source itself when it has them (3.10 has
+# none of the three, and reads none of them)
+MODULE_SEED += [n for n in ("work_area_shows", "work_area_of", "_cost_kind") if n in TOP]
+# ...and the one module name they reach that is no function or assignment:
+# the framing engine, imported in a try (the web has none: _is_labor then
+# reads 'labor' in any capitals by its own rule, as the program does
+# without the engine)
+MODULE_GIVEN = {"_framing": None}
 _queue, _nodes = list(MODULE_SEED), {}
 while _queue:
     _nm = _queue.pop(0)
@@ -136,12 +147,12 @@ if _mod_missing:
     raise SystemExit("not found in %s: %s" % (SRC, ", ".join(_mod_missing)))
 _mod_problems = []
 for _nm, node in _nodes.items():
-    for f in sorted(_free_of(node) - set(_nodes)):
+    for f in sorted(_free_of(node) - set(_nodes) - set(MODULE_GIVEN)):
         if not hasattr(builtins, f):
             _mod_problems.append("%s reads %s, which is not lifted" % (_nm, f))
 if _mod_problems:
     raise SystemExit("the module closure is not whole:\n  " + "\n  ".join(_mod_problems))
-MODULE_NS = {}
+MODULE_NS = dict(MODULE_GIVEN)
 exec(compile("\n".join("".join(lines[n.lineno - 1:n.end_lineno])
                        for n in sorted(_nodes.values(), key=lambda n: n.lineno)),
              "<module.lifted>", "exec"), MODULE_NS)
@@ -259,7 +270,9 @@ DATA = {"_measurements", "_current_page", "_preview_key", "_palette_index",
         "_undo", "_redo", "measurement_changed", "_last_dialog_purpose",
         "_last_dialog_catalog", "_last_dialog_rate_unit",
         # 3.08: the takeoff he is in ("" = Main: the web's, always)
-        "_takeoff_list_active"}
+        "_takeoff_list_active",
+        # 3.11: the work area he is in ("" = none: the web has none)
+        "_work_area_active"}
 
 # ── the closure check ─────────────────────────────────────────────────────
 allowed_self = (set(METHODS) | set(ATTRS) | DATA
@@ -311,6 +324,7 @@ class Canvas(Stubs, Lifted):
         self._current_page = 0
         self._preview_key = None
         self._takeoff_list_active = ""      # Main, as the web always is
+        self._work_area_active = ""         # in no work area (3.11), as the web always is
         self._palette_index = 0
         self._pending_item_name = ""
         self._pending_catalog = None

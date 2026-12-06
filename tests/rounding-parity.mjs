@@ -1027,9 +1027,22 @@ if (!(await haveDesktopSource())) {
     checkHelpers(truth, 'live');
     await checkCases(truth, 'live');
     await checkWorkbook(truth, 'live');
+    // Every answer exactly; and the module names lifted exactly too -- but a
+    // 3.11 source's _collect also reaches its work-area and cost-type
+    // helpers (work_area_of, _cost_kind and their closure), which the 3.10
+    // snapshot never lifted. Those, and only those, may be extra; every
+    // answer they help make is still the snapshot's.
+    const ELEVEN = new Set(['WORK_AREA_KEY', '_cost_kind', '_is_labor', 'work_area_may_carry', 'work_area_of']);
+    const noMod = t => JSON.stringify({ ...t, lifted: { ...t.lifted, module: null } });
+    const snapMods = new Set(SNAP.lifted.module);
+    const extra = truth.lifted.module.filter(n => !snapMods.has(n));
+    const modsOk = JSON.stringify(truth.lifted.module) === JSON.stringify(SNAP.lifted.module)
+      || (SNAP.lifted.module.every(n => truth.lifted.module.includes(n)) && extra.every(n => ELEVEN.has(n))
+        && JSON.stringify(truth.lifted.module.filter(n => snapMods.has(n))) === JSON.stringify(SNAP.lifted.module));
+    if (modsOk && extra.length) log(`   (a 3.11 source: also lifted ${extra.join(', ')}; every answer the snapshot's)`);
     ok('the committed tests/data/rounding-truth.json is the desktop\'s answer as it is now '
       + `(regenerate: python -B tests/rounding-python-truth.py "${DESKTOP_SRC}" --write)`,
-    JSON.stringify(truth) === JSON.stringify(SNAP));
+    noMod(truth) === noMod(SNAP) && modsOk, `extra lifted: ${extra.join(', ')}`);
     live = 'live differential run';
   }
 }

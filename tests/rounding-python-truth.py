@@ -149,7 +149,11 @@ STUBS = {
                            "NON_ITEM_TYPES", "DIMENSION_TYPE",
                            # written by _collect (3.10: which names share nail
                            # boxes, decided once over the job), read by no row
-                           "_pool_plan"},
+                           "_pool_plan",
+                           # 3.11: the job's work areas, {area id: name},
+                           # a row's area label; the web has none -- {}
+                           # (3.10 never reads it)
+                           "_wa_names"},
 }
 
 # Class-level constants a lifted method reads off `self`, taken from the
@@ -720,6 +724,8 @@ class Center(NS["ReportCenterDialogBase"]):
         self._trade_combo = Combo(None)
         self._cb_dims = Box(True)
         self._label_fn = lambda i: "X%d.0" % (i + 1)
+        # no work areas (3.11's Report Center of a job with none)
+        self._wa_names = {}
 
     def _rev_suffix(self, m):
         return ""
