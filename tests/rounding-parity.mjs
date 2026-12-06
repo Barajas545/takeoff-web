@@ -201,11 +201,16 @@ const ARRAY_NAME = templateOf(lineWith(CONTROLLER, 'items @ ${pyG(spacingIn)}"')
 // The Items list's footer money: ItemsPanel._updateFoot asks reports.js
 // footMoney over its job (read here by text, so a footer that went back to
 // a sum of its own is seen), over the items the panel lists (its EXCLUDED
-// set, lifted too).
+// set, lifted too), with the counting model the panel's refresh() made --
+// made here as the panel makes it when its host lends none, which the
+// app's never does (report-center.mjs guards that the model is fresh).
 const FOOTER_COST = (() => {
-  if (!ITEMS.includes('    const cost = footMoney(this.project, items);\n')
+  if (!ITEMS.includes('    const cost = footMoney(this.project, items, this._model);\n')
+    || !ITEMS.includes('    this._model = this.host.counting?.() || new CountingModel({\n'
+      + '      metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount });\n')
     || !ITEMS.includes("import { footMoney } from './reports.js';\n")) throw new Error('the footer\'s money moved');
-  return (project, items) => Reports.footMoney(project, items);
+  return (project, items) => Reports.footMoney(project, items, new C.CountingModel({
+    metadata: project.metadata, measurements: project.measurements, pageCount: project.pageCount }));
 })();
 const PANEL_EXCLUDED = (() => {
   const line = lineWith(ITEMS, 'const EXCLUDED = new Set([');
