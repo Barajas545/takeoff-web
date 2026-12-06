@@ -42,6 +42,7 @@ after every step as JSON.
 import ast
 import builtins
 import copy
+import io
 import json
 import os
 import sys
@@ -452,7 +453,10 @@ def run(ops, sheets, items=None):
     return out
 
 
-sessions = json.load(sys.stdin)
+# node writes the sessions as UTF-8; read in the Windows code page, a name
+# typed as 'écrou' reached the desktop as 'Ã©crou' (the answer goes back as
+# ASCII: json.dump escapes the rest)
+sessions = json.load(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"))
 json.dump({"lifted": METHODS + ATTRS + MODULE_LIFTED,
            "steps": [run(s["ops"], s.get("sheets", 2), s.get("items")) for s in sessions]},
           sys.stdout)
