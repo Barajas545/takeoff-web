@@ -1752,14 +1752,15 @@ const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 
     const listed = Object.values(pj.measurements).flat().filter(m => m && !PANEL_EXCLUDED.has(m.type));
     ok(`${t}the Items footer's money is the same ${grand}`, money(R.footMoney(pj, listed)) === grand,
       `${R.footMoney(pj, listed)}`);
-    // The workbook's GRAND TOTAL stays the raw sum of the cells above it
-    // (his rule: a number written as a number stays raw), so on a job of
-    // parts of a cent it can show a cent off the Estimate's -- for his
-    // decision (3.11 review); held here to what it is
+    // The workbook's GRAND TOTAL is the Estimate's own figure, to the cent
+    // (his decision 2026-12-06): the raw cells above it add up to
+    // 10.006 + amt, a cent off on a job of parts of a cent ($15.63 in
+    // Excel where the Estimate printed $15.62)
     const { tk } = await workbook(job);
     const g = tk.filter(Boolean).find(x => x[0] && x[0].v === 'GRAND TOTAL');
-    ok(`${t}the workbook's GRAND TOTAL is the raw sum of its cells, ${10.006 + amt} (his rule: a number stays raw)`,
-      !!g && Math.abs((g[8] || {}).v - (10.006 + amt)) < 1e-9, J(g));
+    const want = Number(grand.replace(/[$,]/g, ''));
+    ok(`${t}the workbook's GRAND TOTAL is the Estimate's ${grand}, not the raw ${10.006 + amt} of its cells`,
+      !!g && (g[8] || {}).v === want, J(g));
   }
 }
 

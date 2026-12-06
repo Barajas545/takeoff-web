@@ -736,18 +736,18 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
   // sheet rounds the same quantity (takeoffQtyCell; a material's total
   // f"{x:g}"), so Excel shows the desktop's digits: a 3.125 ft run reads
   // 3.12 and 243.51724 sq ft reads 243.52, never Excel's own rounding of a
-  // tie. A rate, a line's cost and the totals are written as they are (the
-  // user's rule: a number written as a number stays a raw number), and the
-  // GRAND TOTAL is the sum of the very cells above it, so =SUM of the column
-  // equals it.
-  let grand = 0;
+  // tie. A rate and a line's cost are written as they are (the user's rule:
+  // a number written as a number stays a raw number). The GRAND TOTAL is the
+  // Estimate Summary's own figure, to the cent (the estimator's decision
+  // 2026-12-06): on a job priced in parts of a cent the raw cells above it
+  // can add up to a cent more or less, and Excel showed $15.63 where the
+  // Estimate printed $15.62.
   for (const it of items) {
     s1.push([
       it.name, it.typeLabel, it.floor, it.category, it.sheet,
       takeoffQtyCell(it), it.unit,
       cell(it.rate || null, 'money'), cell(it.cost || null, 'money'), it.notes,
     ]);
-    grand += it.cost;
     for (const mat of it.materials) {
       s1.push([
         cell(`    ${mat.name}`, 'indent'), cell('Material', 'indent'),
@@ -759,13 +759,12 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
         cell(mat.cost || null, 'money'),
         cell(H.countedPriceNote(mat), 'indent'),
       ]);
-      grand += mat.cost;
     }
   }
   // The job buys counted nails and screws by the WHOLE box (desktop 3.09):
   // the lines above carry each its count's share of a box, and this row the
-  // rest of the boxes, so GRAND TOTAL is the Estimate Summary's -- and still
-  // the sum of the Total cells above it.
+  // rest of the boxes, so the Total cells above add up to the Estimate
+  // Summary's GRAND TOTAL (to within a cent on a job of parts of a cent).
   const BOX_REST_NAME = 'Counted nails and screws: the rest of the whole boxes';
   const rest = H.wholeBoxRest(items, poolPlanOf(project));
   const restRow = rest && Math.abs(rest.money) > 0.004 ? rest : null;
@@ -773,13 +772,14 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
     s1.push([
       BOX_REST_NAME, '', '', '', '', '', '', '', cell(restRow.money, 'money'), restRow.said,
     ]);
-    grand += restRow.money;
   }
   s1.push([]);
   // A total prints its money whenever it is not zero to the cent, a credit
   // too (the estimator's decision 2026-12-05, "show the credit everywhere"),
   // here as on the Estimate Summary, whose GRAND TOTAL this is; a total of
-  // exactly zero prints none.
+  // exactly zero prints none. Its money is the Estimate's (H.grandMoney: the
+  // LABOR and MATERIAL TOTALs as they print, added up -- the Items footer's).
+  const grand = H.grandMoney(items, poolPlanOf(project));
   s1.push([
     cell('GRAND TOTAL', 'grand'), cell('', 'grand'), cell('', 'grand'),
     cell('', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),

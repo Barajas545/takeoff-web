@@ -153,6 +153,11 @@ WIN_STUBS = {
     # stops the run instead of failing quietly inside the desktop's own
     # `except Exception: pass`.
     "_resync_relisted_moves", "_list_moves",
+    # 3.11 Work Areas: a job switch drops the area view and its banner, and
+    # a row's activation of an area's item would go into that area. The web
+    # is never in a work area (it keeps the tags, shows area work as
+    # ordinary), so none of it moves a number: recorded, or nothing.
+    "_sync_work_area_banner", "_work_area_view", "_enter_area_of",
 }
 
 # GLPageWidget: the item's drawing, and the multi-shape arithmetic.
@@ -217,7 +222,13 @@ GL_STUBS = {"_measurements", "_current_page", "_main_window", "_undo_stack",
             # shape goes names its unnamed pieces and notes after it first.
             # That is not stood in for: Canvas runs the desktop's OWN
             # method, lifted, against the desktop's own framing.py.
-            "_pin_floor_room_edits"}
+            "_pin_floor_room_edits",
+            # 3.11 Work Areas: the area he is in (none: the web is never in
+            # one), the outlines a job switch clears, the tool it resets --
+            # and in_listing, which outside an area IS in_active_list (an
+            # area's items are in their takeoff's list, desktop 3.11)
+            "set_active_work_area", "_work_area_tool_reset",
+            "set_work_area_records", "in_listing"}
 
 # TakeoffItemsPanel: the SHEET chip (3.06) -- which rows a list on one sheet
 # shows, what it says is left out, its title, a row's words (this sheet's
@@ -957,6 +968,21 @@ class Canvas(NS["GL"]):
     def update(self):
         pass
 
+    # 3.11 Work Areas: never in one (the web shows area work as ordinary)
+    def set_active_work_area(self, area_id):
+        assert not area_id, "the web is never in a work area"
+
+    def _work_area_tool_reset(self):
+        pass
+
+    def set_work_area_records(self, records):
+        pass
+
+    def in_listing(self, m):
+        # the desktop's: in_active_list(m) and work_area_shows(m, active,
+        # False) -- with no area active, every item of the takeoff shows
+        return self.in_active_list(m)
+
     def __getattr__(self, name):        # a stub nobody declared
         raise AttributeError("GLPageWidget stand-in has no %r -- declare it "
                              "or lift it" % name)
@@ -1050,6 +1076,13 @@ class Win(NS["WinBase"]):
         raise NotStoodIn("_resync_group_totals found a framed item's list "
                          "changed by _sync_group, so _list_moves -- stood in "
                          "for, not lifted -- would answer: lift it")
+
+    # 3.11 Work Areas (see WIN_STUBS): no banner to sync, no area to enter
+    def _sync_work_area_banner(self):
+        pass
+
+    def _enter_area_of(self, m):
+        pass
 
     def __getattr__(self, name):
         raise AttributeError("PDFCacheViewer stand-in has no %r -- declare "

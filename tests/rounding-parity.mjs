@@ -806,7 +806,9 @@ async function checkWorkbook(truth, label) {
   }
 
   // the Takeoff sheet: each line's rate and cost the report's own numbers, raw,
-  // and GRAND TOTAL the sum of the Total cells above it
+  // and GRAND TOTAL the Estimate Summary's own figure, to the cent (his
+  // decision 2026-12-06: Excel showed $15.63 where the Estimate printed
+  // $15.62), within a cent of the Total cells above it
   const items = Reports.collectItems(project, i => `X${i + 1}.0`);
   const lines = [];
   for (const it of items) {
@@ -823,7 +825,10 @@ async function checkWorkbook(truth, label) {
   let sum = 0;
   for (const row of tk ? tk.rows.slice(4, -1) : []) if (isNum(row[8])) sum += row[8].v;
   const grandRow = tk ? tk.rows[tk.rows.length - 1] : [];
-  one('Takeoff: GRAND TOTAL is the sum of the Total cells above it (=SUM of the column equals it)', held(grandRow[8]), sum);
+  one("Takeoff: GRAND TOTAL is the Estimate's own figure (H.grandMoney, the Items footer's), to the cent",
+    held(grandRow[8]), H.grandMoney(items, Reports.poolPlanOf(project)));
+  one('...within a cent of the Total cells above it (a section of parts of a cent rounds as it prints)',
+    Math.abs(held(grandRow[8]) - sum) <= 0.01 + 1e-9, true);
   const rest = H.wholeBoxRest(items);
   one('...and so is the report\'s total (with the rest of the whole boxes), to the cent',
     H.money(held(grandRow[8])),
