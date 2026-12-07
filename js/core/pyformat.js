@@ -93,6 +93,20 @@ export function pyFixed(x, nd, commas = false) {
 }
 
 /** Python round(x, nd) -- the double nearest the half-even decimal. */
+/**
+ * A number to the cent as a Qt QDoubleSpinBox of 2 decimals holds it (the
+ * desktop's every price box): the nearest cent of the number's exact value,
+ * an exact half going AWAY from zero (0.125 -> 0.13, -0.625 -> -0.63) --
+ * where Python's round() and '%.2f' go to the even cent (0.12). JS toFixed
+ * reads the exact value and sends a half up in size: the same, checked
+ * against a real QDoubleSpinBox on 200,000 numbers (tests/dialogs-price).
+ */
+export function qtCents(x) {
+  const n = Number(x);
+  if (!Number.isFinite(n)) return 0;
+  return Number(n.toFixed(2));
+}
+
 export function pyRound(x, nd = 0) {
   x = Number(x);
   if (!Number.isFinite(x)) return x;

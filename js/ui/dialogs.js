@@ -10,7 +10,7 @@ import { FLOOR_LEVEL_PRESETS, CATEGORY_PRESETS } from './items-panel.js';
 import { UNIT_CODES, UNITS, parseFeet, formatFtIn, DISTANCE_PRECISIONS } from '../core/units.js';
 import { TILE_PATTERNS, TILE_SIZE_PRESETS, tilePatternWaste } from '../tools/controller.js';
 import { classChoicesFrom, classClean, classNameProblem } from '../core/classify.js';
-import { pyFixed, pyIntStr } from '../core/pyformat.js';
+import { pyFixed, pyIntStr, qtCents } from '../core/pyformat.js';
 import { isLaborCost } from '../core/framing-lines.js';
 
 const host = () => document.getElementById('modal');
@@ -148,6 +148,87 @@ function input(value = '', type = 'text', attrs = {}) {
   i.value = value;
   for (const [k, v] of Object.entries(attrs)) i.setAttribute(k, v);
   return i;
+}
+
+// ── an item's own price ───────────────────────────────────────────────────
+//
+// The price box on every item form (area, roof, tile, count, measurement,
+// item not on a sheet) holds what the desktop's holds: to the cent, $0.00 to
+// $999,999.00 (ItemPropertiesDialog's QDoubleSpinBox, 0..999999, 2 places).
+// Two things the web does on top, his decision of 2026-12-07:
+//   · a price typed below zero is REFUSED, with a line under the box saying
+//     where a credit goes -- the desktop's box cannot take a minus at all,
+//     and a minus item price left the item unpriced in every report without
+//     a word;
+//   · a box left as it opened keeps the stored price exactly, so renaming an
+//     item never rewrites its money (a -3 or a 12.345 another reader wrote).
+
+/** The most an item's own price may be (the desktop's box). */
+export const ITEM_PRICE_MAX = 999999;
+
+/** What the line under the price box says when a minus price is typed. */
+export const ITEM_PRICE_BELOW_ZERO =
+  "An item's own price stops at $0.00; put a credit on a line in its materials instead.";
+
+/** The price box of an item form, remembering what it opened with. */
+function priceBox(form, stored) {
+  const box = field(form, 'Unit cost',
+    input(String(stored ?? 0), 'number', { step: '0.01', min: '0' }));
+  // what the box SHOWS, after the browser's own reading of the text: the
+  // test of "left as it opened"
+  box.dataset.shown = box.value;
+  const why = el('div', 'hint');
+  why.dataset.role = 'price-refused';
+  why.style.color = 'var(--warn)';
+  why.hidden = true;
+  form.appendChild(why);
+  box.addEventListener('input', () => { why.hidden = true; });
+  box.why = why;
+  return box;
+}
+
+/** Was the box left as it opened? */
+function priceUntouched(box) {
+  const shown = box.dataset ? box.dataset.shown : undefined;
+  return shown !== undefined && String(box.value ?? '') === shown;
+}
+
+/** Is a price below zero typed in the box? (A box left as it opened is
+ *  never refused: it keeps what is stored.) */
+export function itemPriceBelowZero(box) {
+  if (priceUntouched(box)) return false;
+  const n = Number(String(box.value ?? '').trim());
+  return Number.isFinite(n) && n < 0;
+}
+
+/**
+ * The price an item form keeps for its box: the stored price exactly when
+ * the box was left as it opened; else the typed number to the cent, $0.00 to
+ * $999,999.00, as the desktop's box holds it (a typed 1.239 is 1.24, 0.125
+ * is 0.13 -- Qt's half, not Python's -- a typed 5000000 is 999999; nothing
+ * typed is 0).
+ */
+export function itemPriceOut(box, stored) {
+  if (priceUntouched(box)) {
+    if (typeof stored === 'number') return stored;
+    const s = Number(stored ?? 0);
+    return Number.isFinite(s) ? s : 0;
+  }
+  const v = qtCents(String(box.value ?? '').trim() || 0);
+  return Math.min(Math.max(v, 0), ITEM_PRICE_MAX);
+}
+
+/** The third check on OK (beside the name's): a minus price keeps the form
+ *  open, says why under the box and puts the finger back in it. */
+function priceTaken(box) {
+  if (!itemPriceBelowZero(box)) return true;
+  if (box.why) {
+    box.why.textContent = ITEM_PRICE_BELOW_ZERO;
+    box.why.hidden = false;
+  }
+  box.focus?.();
+  box.select?.();
+  return false;
 }
 
 function select(options, value) {
@@ -291,8 +372,7 @@ export function askItem(opts = {}) {
     }
 
     const costType = field(form, 'Type', costRadios(ex.cost_type));
-    const unitCost = field(form, 'Unit cost',
-      input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, ex.unit_cost);
     const colorPick = field(form, 'Colour', swatches(ex.color || color));
 
     const notes = document.createElement('textarea');
@@ -300,6 +380,7 @@ export function askItem(opts = {}) {
     field(form, 'Notes', notes);
 
     const accept = () => {
+      if (!priceTaken(unitCost)) return;
       const out = {
         name: name.value.trim(),
         purpose: purpose.value.trim(),
@@ -307,7 +388,7 @@ export function askItem(opts = {}) {
         category: cat.value_().trim(),
         sub_category: sub.value.trim(),
         cost_type: costType.value_(),
-        unit_cost: Number(unitCost.value) || 0,
+        unit_cost: itemPriceOut(unitCost, ex.unit_cost),
         color: colorPick.value_(),
         notes: notes.value,
       };
@@ -373,21 +454,20 @@ export function askSlopeRoof({ flatArea, suggestedName = '', color, existing = n
       combo(ex.category || 'Roofing', classChoices('category'), 'catPresets2'));
     const sub = field(form, 'Sub-group', input(ex.sub_category || ''));
     const costType = field(form, 'Type', costRadios(ex.cost_type));
-    const unitCost = field(form, 'Unit cost',
-      input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, ex.unit_cost);
     const colorPick = field(form, 'Colour', swatches(ex.color || color));
     const notes = document.createElement('textarea');
     notes.value = ex.notes || '';
     field(form, 'Notes', notes);
 
-    const accept = () => close({
+    const accept = () => priceTaken(unitCost) && close({
       name: name.value.trim(),
       pitch: Number(pitch.value) || 0,
       floor_level: floor.value_().trim(),
       category: cat.value_().trim(),
       sub_category: sub.value.trim(),
       cost_type: costType.value_(),
-      unit_cost: Number(unitCost.value) || 0,
+      unit_cost: itemPriceOut(unitCost, ex.unit_cost),
       color: colorPick.value_(),
       notes: notes.value,
     });
@@ -481,11 +561,10 @@ export function askTile(setup) {
     const cat = field(form, 'Group / Trade',
       combo(ex.category || 'Flooring', classChoices('category'), 'catPresets3'));
     const costType = field(form, 'Type', costRadios(ex.cost_type));
-    const unitCost = field(form, 'Unit cost',
-      input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, ex.unit_cost);
     const colorPick = field(form, 'Colour', swatches(ex.color || setup.color));
 
-    const accept = () => close({
+    const accept = () => priceTaken(unitCost) && close({
       name: name.value.trim(),
       tileWIn: Number(tw.value) || 12,
       tileHIn: Number(th.value) || 12,
@@ -496,7 +575,7 @@ export function askTile(setup) {
       floor_level: floor.value_().trim(),
       category: cat.value_().trim(),
       cost_type: costType.value_(),
-      unit_cost: Number(unitCost.value) || 0,
+      unit_cost: itemPriceOut(unitCost, ex.unit_cost),
       color: colorPick.value_(),
     });
 
@@ -548,20 +627,21 @@ export function askCountItem({ existing = [], note = '' }) {
     const cat = field(form, 'Group / Trade', combo('', classChoices('category'), 'catPresets4'));
     const floor = field(form, 'Floor / Level', combo('', classChoices('floor_level'), 'floorPresets4'));
     const costType = field(form, 'Type', costRadios('material'));
-    const unitCost = field(form, 'Unit cost', input('0', 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, 0);
     const colorPick = field(form, 'Colour', swatches(null));
     body.appendChild(form);
 
     const accept = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
+      if (!priceTaken(unitCost)) return;
       close({
         spec: {
           name: n, label: n,
           category: cat.value_().trim(),
           floor_level: floor.value_().trim(),
           cost_type: costType.value_(),
-          unit_cost: Number(unitCost.value) || 0,
+          unit_cost: itemPriceOut(unitCost, 0),
           color: colorPick.value_(),
         },
       });
@@ -632,8 +712,7 @@ export function askStandalone(existing = null) {
       combo(ex.category || '', classChoices('category'), 'catPresets5'));
     const sub = field(form, 'Sub-group', input(ex.sub_category || ''));
     const costType = field(form, 'Type', costRadios(ex.cost_type));
-    const unitCost = field(form, 'Unit cost',
-      input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, ex.unit_cost);
     const colorPick = field(form, 'Colour', swatches(ex.color || null));
     const notes = document.createElement('textarea');
     notes.value = ex.notes || '';
@@ -642,6 +721,7 @@ export function askStandalone(existing = null) {
     const accept = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
+      if (!priceTaken(unitCost)) return;
       const q = Number(qty.value) || 0;
       close({
         type: 'standalone',
@@ -652,7 +732,7 @@ export function askStandalone(existing = null) {
         category: cat.value_().trim(),
         sub_category: sub.value.trim(),
         cost_type: costType.value_(),
-        unit_cost: Number(unitCost.value) || 0,
+        unit_cost: itemPriceOut(unitCost, ex.unit_cost),
         color: colorPick.value_(),
         notes: notes.value,
         points: [],
