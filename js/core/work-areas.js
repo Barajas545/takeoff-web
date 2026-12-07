@@ -217,7 +217,10 @@ export function workAreaEvidence(measurements, annotations, pageCount) {
  *     it; found nowhere (step 5: the proof keeps it on this sheet to be
  *     checked, or drops it), it goes, as it would on the desktop;
  *   * the record of another sheet: it goes only when the proof places it
- *     on the deleted sheet; else 'keep' (the funnel moves it as ever).
+ *     on the deleted sheet; when the deleted sheet has its number and the
+ *     proof places it on a third sheet, {page} -- it moves there (with its
+ *     twin gone, step 1 would take its own out-of-date page as proven);
+ *     else 'keep' (the funnel moves it as ever).
  *
  * A size the proof needs and could not be read proves nothing: the record
  * is kept ('keep': the deleted sheet's with its page untouched, for the
@@ -257,10 +260,21 @@ function deleteVerdict(rec, ctx) {
   const labels = ctx.labels || [];
   const maybe = (on.size === 1 && on.has(d))
     || (labels[d] === lab && (on.size === 0 || on.has(d)));
-  if (!maybe) return 'keep';
+  // ...and when the deleted sheet has its number (not blank), the delete
+  // changes what that number proves: with the other sheet of its number
+  // and size gone, the proof's step 1 takes the record's OWN page as proven
+  // -- an out-of-date page, when the proof run now places the area
+  // elsewhere by its work (its sheet renumbered by 3.10 or v36), and the
+  // heal then takes the tags off that work.
+  const twin = !!lab && labels[d] === lab;
+  if (!maybe && !twin) return 'keep';
   const v = proofPlace(rec, ctx, page, on);
   if (v.need) return v;
-  return typeof v === 'object' && v.page === d ? 'goes' : 'keep';
+  if (typeof v !== 'object') return 'keep';
+  if (v.page === d) return 'goes';
+  // So it moves where the proof puts it now, as the desktop's open-time
+  // proof would have moved it before the delete.
+  return twin && v.page !== page ? { page: v.page } : 'keep';
 }
 
 /**

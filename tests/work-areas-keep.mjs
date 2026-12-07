@@ -716,6 +716,40 @@ console.log('-- 9. the delete judge: the desktop proof\'s order --');
   k.p.notePageRemoved(1, { sizes: { 1: null } });
   eq('J10n: a size that could not be read keeps the record, its page untouched', pages(recs(k.p)), [['wa-g', 1]]);
 }
+// J12 (R1 pass 2) another sheet's record, one sheet out of date, naming an
+// A3 when its own sheet was renumbered A5 by 3.10; a second A3 of its size
+// exists. Before the delete its number proves nothing (two A3s) and the
+// proof finds it by its work on A5. He deletes the OTHER A3: with it gone,
+// the record's own A3 is the only sheet of its number, so step 1 would keep
+// it there and the heal would take the Stringer out of the area -- it must
+// move to A5 now, as the proof would have moved it.
+{
+  const r = await judgedDelete("stale J12 the other sheet of a stale record's number deleted", job9({
+    labels: ['A1', 'A3', 'A3', 'A5'], sheets: ['big', 'big', 'big', 'big'],
+    areas: [area('wa-s1', 'Stairs', 1, 'A3', 'big')],
+    measurements: { 3: [line('Stringer', 'wa-s1')] },
+  }), 2, { silent: true });
+  eq('J12: Stairs moves to A5 (now sheet 2), the sheet its work is on', pages(r.after), [['wa-s1', 2]]);
+  eq('J12: ...the Stringer keeps its area', r.tags, ['M 2 Stringer wa-s1']);
+  eq('J12: ...and the question names no area', r.words, '');
+  // J12b the same with the record AFTER the deleted sheet
+  const r2 = await judgedDelete('stale J12b the same, the record after the deleted sheet', job9({
+    labels: ['A1', 'A3', 'A5', 'A3'], sheets: ['big', 'big', 'big', 'big'],
+    areas: [area('wa-s1', 'Stairs', 3, 'A3', 'big')],
+    measurements: { 2: [line('Stringer', 'wa-s1')] },
+  }), 1, { silent: true });
+  eq('J12b: Stairs moves to A5 (now sheet 1)', [pages(r2.after), r2.tags, r2.words],
+    [[['wa-s1', 1]], ['M 1 Stringer wa-s1'], '']);
+  // J12c a twin number, the record's own page proven by its work there:
+  // nothing moves (the funnel's move only)
+  const r3 = await judgedDelete("J12c a twin number, the area's work on its own sheet", job9({
+    labels: ['A1', 'A3', 'A3', 'A5'], sheets: ['big', 'big', 'big', 'big'],
+    areas: [area('wa-s1', 'Stairs', 1, 'A3', 'big')],
+    measurements: { 1: [line('Stringer', 'wa-s1')] },
+  }), 2, { silent: true });
+  eq('J12c: Stairs stays on its A3', [pages(r3.after), r3.tags, r3.words],
+    [[['wa-s1', 1]], ['M 1 Stringer wa-s1'], '']);
+}
 // J11 how much a delete reads: only the sheets the proof reaches
 {
   const many = job9({
