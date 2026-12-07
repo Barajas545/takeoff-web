@@ -192,6 +192,8 @@ async function modules(root) {
 const M = await modules(ROOT);
 const TL = await import(pathToFileURL(path.join(ROOT, 'js/core/takeoff-lists.js')).href);
 const PY = await import(pathToFileURL(path.join(ROOT, 'js/core/py-json.js')).href);
+// the work-area words, sizes and judge main.js's deleteCurrentPage imports: the real ones
+const WAM = await import(pathToFileURL(path.join(ROOT, 'js/core/work-areas.js')).href);
 const REV = await import(pathToFileURL(path.join(ROOT, 'js/core/revisions.js')).href);
 const MAIN = await readFile(path.join(ROOT, 'js/main.js'), 'utf-8');
 
@@ -596,6 +598,8 @@ if (!(await haveDesktopSource())) {
     itemRevId: REV.itemRevId, takeoffFingerprint: M.takeoffFingerprint,
     isTakeoffItem: M.isTakeoffItem, takeoffQuantityWords: M.takeoffQuantityWords, takeoffMoveWords: M.takeoffMoveWords,
     hiddenTakeoffsWords: M.hiddenTakeoffsWords, takeoffNaming: M.takeoffNaming,
+    workAreaPageWords: WAM.workAreaPageWords, sheetDeleteJudge: WAM.sheetDeleteJudge,
+    workAreaDeleteSizes: WAM.workAreaDeleteSizes,
     pageFinalLabel: i => p.pageLabel(i), leftByChoice: () => false, calloutPreview: { clearCache() {} },
     thumbs: { refresh() {} }, pageImage: null, goToPage: async () => {},
   });

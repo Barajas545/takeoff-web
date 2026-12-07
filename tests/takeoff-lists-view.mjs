@@ -185,6 +185,8 @@ async function modules(root) {
 }
 const M = await modules(ROOT);
 const TL = await import(pathToFileURL(path.join(ROOT, 'js/core/takeoff-lists.js')).href);
+// the work-area words, sizes and judge main.js's deleteCurrentPage imports: the real ones
+const WAM = await import(pathToFileURL(path.join(ROOT, 'js/core/work-areas.js')).href);
 const MAIN = await readFile(path.join(ROOT, 'js/main.js'), 'utf-8');
 
 // ── main.js's own lines, lifted by text ─────────────────────────────────
@@ -898,6 +900,8 @@ log('\n-- U9: Delete sheet names what of other takeoffs goes with it --');
       D: { alertDialog: async () => {}, confirmDialog: async (title, text) => { st.asked.push(text); if (during) during(p); return true; } },
       isTakeoffItem: CT.isTakeoffItem, takeoffQuantityWords: CT.takeoffQuantityWords, takeoffMoveWords: CT.takeoffMoveWords,
       hiddenTakeoffsWords: CT.hiddenTakeoffsWords, takeoffNaming: CT.takeoffNaming,
+      workAreaPageWords: WAM.workAreaPageWords, sheetDeleteJudge: WAM.sheetDeleteJudge,
+      workAreaDeleteSizes: WAM.workAreaDeleteSizes,
       pageFinalLabel: i => p.pageLabel(i), setStatus: t => st.said.push(t), sayPrice: t => st.priced.push(t),
       leftByChoice: () => false, calloutPreview: { clearCache() {} }, thumbs: { refresh() {} }, pageImage: null,
       goToPage: async () => {},
@@ -1317,6 +1321,7 @@ log('\n-- T13: the words a job of several takeoffs is said in --');
       countingModel: () => new Model({ metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount }),
       sayPrice: t => st.priced.push(typeof t === 'function' ? t() : t), app: { project: p },
       takeoffsOpenWords: TL.takeoffsOpenWords, statusLineShown: () => statusShown,
+      workAreasOpenWords: WAM.workAreasOpenWords,
       setTimeout: f => { st.timers.push(f); return st.timers.length; }, sayToFinger: t => st.finger.push(t),
     });
     fn();

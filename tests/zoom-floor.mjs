@@ -150,6 +150,8 @@ const { boundingBox } = await import('../js/core/geom.js');
 // deleteCurrentPage's words of other takeoffs (desktop 3.08): the real ones,
 // with no naming installed -- a job with only Main, so '' and v31's question.
 const { hiddenTakeoffsWords, takeoffNaming } = await import('../js/core/counting.js');
+// deleteCurrentPage's work-area words, sizes and judge: the real ones, as main.js imports them
+const { workAreaPageWords, sheetDeleteJudge, workAreaDeleteSizes } = await import('../js/core/work-areas.js');
 
 let fails = 0;
 let checks = 0;
@@ -2298,6 +2300,7 @@ log('\n-- 8. the app\'s wiring --');
       isTakeoffItem: () => true, takeoffQuantityWords: () => '', pageFinalLabel: i => `X${i}`,
       countingModel: () => ({ countedQuantities: () => ({}) }), takeoffMoveWords: () => '',
       sayPrice() {}, calloutPreview: { clearCache() {} }, hiddenTakeoffsWords, takeoffNaming,
+      workAreaPageWords, sheetDeleteJudge, workAreaDeleteSizes,
     });
     r.env.thumbs.refresh = () => {};
     r.env.app.pages.removePage = i => { pages.splice(i, 1); };
@@ -2808,6 +2811,7 @@ function holding(r, fn) {
       isTakeoffItem: () => true, takeoffQuantityWords: () => '',
       countingModel: () => ({ countedQuantities: () => ({}) }), takeoffMoveWords: () => '',
       sayPrice() {}, calloutPreview: { clearCache() {} }, hiddenTakeoffsWords, takeoffNaming,
+      workAreaPageWords, sheetDeleteJudge, workAreaDeleteSizes,
     });
     r.env.thumbs.refresh = () => {};
     r.env.app.pages.removePage = i => { pages.splice(i, 1); };
