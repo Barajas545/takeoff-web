@@ -64,6 +64,39 @@ if (lookBehind.length) {
   console.log(`FAIL a look-behind in a shipped file (Safari before 16.4 refuses the whole module):\n    ${lookBehind.join('\n    ')}`);
 }
 
+// A doc comment belongs to the declaration under it. Two in a row means one
+// was pushed off its function by code put in between (pyformat.js's pyRound
+// lost its comment to qtCents that way, v37 R2): the tooltip of one shows the
+// other's words, and the first has none.
+const orphanDocs = [];
+for await (const file of walk(jsDir)) {
+  const lines = (await readFile(file, 'utf8')).split(/\r?\n/);
+  for (let i = 1; i < lines.length; i += 1) {
+    if (/^\s*\/\*\*/.test(lines[i]) && /\*\/\s*$/.test(lines[i - 1])) {
+      orphanDocs.push(`js/${path.relative(jsDir, file).split(path.sep).join('/')}:${i + 1}`);
+    }
+  }
+}
+if (orphanDocs.length) {
+  fails += 1;
+  console.log(`FAIL a doc comment straight after another (one has lost its declaration):\n    ${orphanDocs.join('\n    ')}`);
+}
+
+// Every suite in tests/ is one the project's own runner runs: a suite left
+// out of tests/run-all.mjs stops being checked the day it was written for
+// (v37 R2: dialogs-price, board-price-follows, rename-stamps, work-areas-keep).
+{
+  const testsDir = path.join(appDir, 'tests');
+  const runAll = await readFile(path.join(testsDir, 'run-all.mjs'), 'utf8');
+  const HELPERS = new Set(['config', 'lib-scan', 'run-all']);
+  const unlisted = (await readdir(testsDir)).filter(f => f.endsWith('.mjs')).map(f => f.slice(0, -4))
+    .filter(n => !HELPERS.has(n) && !runAll.includes(`'${n}'`));
+  if (unlisted.length) {
+    fails += 1;
+    console.log(`FAIL suites tests/run-all.mjs never runs (add each to PORTABLE or LOCAL):\n    ${unlisted.join('\n    ')}`);
+  }
+}
+
 // The layout boot is no module: index.html loads it as a classic script in
 // its <head>, before the stylesheet. It must parse as one too.
 try {

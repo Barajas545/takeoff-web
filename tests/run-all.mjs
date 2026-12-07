@@ -68,6 +68,10 @@ const PORTABLE = [
   'framing-lines',      // a framed item's lines: keys, roles, extras, applied, room pins, nail boxes == the desktop's framing.py + viewer (skips without its source)
   'nail-pool',          // the job's nail boxes == the desktop 3.10's pool_boxes and words over its own 9,000 random jobs; never up against 3.09 (skips without its source)
   'report-center',      // every report's money, filtered or not, == the desktop's REAL Report Center; the workbook's GRAND TOTAL == the Estimate's (skips without its source)
+  'work-areas-keep',    // the desktop's work areas stay on their sheets through every iPad sheet edit; its own proof and heal say nothing (desktop part skips without its source)
+  'dialogs-price',      // an item's price box holds what the desktop's holds when the same keys are typed; a minus price is refused and said (skips without its source, PyQt5 or Chrome)
+  'rename-stamps',      // a name retyped on the iPad takes the item off its catalog row where the desktop's rename does; one undo level (skips without its source)
+  'board-price-follows', // a board the iPad priced follows the desktop's re-frame to a new length as the desktop's own line does (skips without its source)
 ];
 
 // NEEDS THE LIBRARY: these read the estimator's real projects, which is the

@@ -766,12 +766,6 @@ export async function decodeReduces(width, height) {
 }
 
 /**
- * Downscale a bitmap the decoder refused to downscale for us.
- *
- * `closeSource` says whether the input is ours to release — a thumbnail we
- * just decoded is, a page the caller still owns is not.
- */
-/**
  * A sheet decoded smaller than it really is.
  *
  * It reports the sheet's TRUE width and height, because the page rect and
@@ -833,6 +827,12 @@ export function pngSize(bytes) {
   return { width, height };
 }
 
+/**
+ * Downscale a bitmap the decoder refused to downscale for us.
+ *
+ * `closeSource` says whether the input is ours to release — a thumbnail we
+ * just decoded is, a page the caller still owns is not.
+ */
 async function shrinkBitmap(bmp, width, closeSource) {
   const scale = width / bmp.width;
   const w = Math.max(1, Math.round(bmp.width * scale));
