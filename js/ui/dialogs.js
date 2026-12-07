@@ -217,8 +217,12 @@ export const ITEM_PRICE_BELOW_ZERO =
 
 /** The price box of an item form, remembering what it opened with. */
 function priceBox(form, stored) {
-  const box = field(form, 'Unit cost',
-    input(String(stored ?? 0), 'number', { step: '0.01', min: '0' }));
+  const box = input(String(stored ?? 0), 'number', { step: '0.01', min: '0' });
+  // the box and the line that refuses a minus price share one cell of the
+  // form, so the line, appearing, sits under the box and moves no other
+  // field (as a grid cell of its own it made a column on the iPad)
+  const cell = field(form, 'Unit cost', el('div', 'price-cell'));
+  cell.appendChild(box);
   // what the box SHOWS, after the browser's own reading of the text: the
   // test of "left as it opened"
   box.dataset.shown = box.value;
@@ -229,7 +233,7 @@ function priceBox(form, stored) {
   why.dataset.role = 'price-refused';
   why.style.color = 'var(--warn)';
   why.hidden = true;
-  form.appendChild(why);
+  cell.appendChild(why);
   box.addEventListener('input', () => { why.hidden = true; });
   box.why = why;
   return box;

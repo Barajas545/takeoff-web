@@ -32,7 +32,8 @@
 //      it; the seventh digit is refused as he types it (the box shows
 //      500000, and that is kept); every form left untouched keeps a stored
 //      -3, 12.345 or 1,250,000; Enter is refused like OK; a material line's
-//      box takes the same keys
+//      box takes the same keys; the refusal line moves no other field, on
+//      the iPad's and the phone's layout and the desktop's
 //   3. the catalog editor: a 'LABOR' row shows Labor in the list, opens on
 //      Labor, and Save keeps it labor; its price box takes the desktop's keys
 //
@@ -231,6 +232,18 @@ const server = http.createServer(async (req, res) => {
     if (p === '/__blank.html') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<!doctype html><meta charset="utf-8"><title>price</title><body><div id="modal" hidden></div>');
+      return;
+    }
+    if (p === '/__styled.html') {
+      // the app's own stylesheet, for the layout check (part 4)
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<!doctype html><html><meta charset="utf-8"><title>price</title>'
+        + '<link rel="stylesheet" href="/css/app.css"><body><div id="modal" hidden></div></html>');
+      return;
+    }
+    if (p === '/css/app.css') {
+      res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'no-store' });
+      res.end(await readFile(path.join(ROOT, 'css', 'app.css')));
       return;
     }
     const f = path.normalize(path.join(ROOT, p));
@@ -506,6 +519,43 @@ try {
   const errors = await evaluate('window.__errors || []');
   eq('no page errors', errors, []);
 
+  // ═══ 4. the line under the box moves no other field ═══════════════════
+  log('-- 4. the refusal line appears under the price box and nothing else moves (the app\'s own stylesheet) --');
+  const loaded2 = new Promise(r => {
+    const h = msg => { if (msg.sessionId === sessionId && msg.method === 'Page.loadEventFired') { handlers.delete(h); r(); } };
+    handlers.add(h);
+  });
+  await call('Page.navigate', { url: `${ORIGIN}/__styled.html` });
+  await Promise.race([loaded2, sleep(15000)]);
+  await evaluate(`(async () => { window.__errors = [];
+    window.addEventListener('error', e => window.__errors.push(String(e.message)));
+    window.__D = await import('/js/ui/dialogs.js'); return true; })()`);
+  const layout = () => evaluate(`(() => { const f = ${LAYER}.querySelector('.form');
+    return [...f.children].filter(c => c.getAttribute('data-role') !== 'price-refused' && getComputedStyle(c).display !== 'none')
+      .map(c => { const r = c.getBoundingClientRect(); return [c.tagName, Math.round(r.left), Math.round(r.width)]; }); })()`);
+  const placed = () => evaluate(`(() => { const h = ${HINT}.getBoundingClientRect(); const p = (${PRICE}).getBoundingClientRect();
+    return { below: h.top >= p.bottom - 1 && h.top - p.bottom < 40, inside: h.left >= p.left - 1 && h.right <= p.right + 1 }; })()`);
+  for (const [ui, w, h] of [['touch', 820, 1180], ['touch', 1180, 820], ['touch', 375, 812], ['standard', 1100, 900]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`document.documentElement.dataset.ui = ${JSON.stringify(ui)}; true`);
+    for (const [what, opener] of STORED_FORMS) {
+      await open(opener(2.5));
+      await sleep(200);
+      const before = await layout();
+      await retype(PRICE, '-5');
+      await click(button('OK'));
+      await sleep(200);
+      const s = await hintState();
+      const after = await layout();
+      const where = await placed();
+      eq(`${ui} ${w}x${h}, ${what}: the line shows, under the price box and no wider, and no other field moves`,
+        [s.shown, where.below, where.inside, after], [true, true, true, before]);
+      await click(button('Cancel'));
+      await sleep(150);
+    }
+  }
+  await call('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+  eq('no page errors on the styled page', await evaluate('window.__errors || []'), []);
 } catch (err) {
   fails += 1;
   log(`FAIL the browser check could not run: ${err && err.stack || err}`);
@@ -513,5 +563,5 @@ try {
 
 log(fails
   ? `\n${fails} of ${checks} checks FAILED`
-  : `\nAll ${checks} checks pass -- a price box keeps what the desktop's keeps for the same keys, a minus item price is refused and said, and a LABOR catalog row stays labor (real QDoubleSpinBox by real keys; real keys in headless Chrome, synthetic: no iPad)`);
+  : `\nAll ${checks} checks pass -- a price box keeps what the desktop's keeps for the same keys, a minus item price is refused and said without moving the form, and a LABOR catalog row stays labor (real QDoubleSpinBox by real keys; real keys in headless Chrome, synthetic: no iPad)`);
 await finish(fails ? 1 : 0);
