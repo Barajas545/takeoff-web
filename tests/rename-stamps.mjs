@@ -71,6 +71,8 @@ const NAMES = [
   ['', 'Joists'],                               // named for the first time
   ['Joists', 'Joists '],                   // an em space typed after it: Python strips it too
   ['Joists\x1c', 'Joists\x1c'],                 // an odd end character, untouched (JS trim keeps \x1c)
+  ['Joists', 'Joists\x1c'],                     // ...typed after a clean name: Python strips it, JS trim does not
+  ['Joists', 'Joists\u0085'],                   // ...and NEL, the same
   ['Joists﻿', 'Joists﻿'],             // ...and one JS trim takes (U+FEFF), untouched
 ];
 const TYPES = [
@@ -149,6 +151,12 @@ function formAnswer(form, m, typed) {
 async function runOpen(p, item, answer) {
   const said = [];
   const asked = [];
+  // the Items list and the canvas redraw on the project's 'items-changed':
+  // every OK must send it once (the item-not-on-a-sheet branch sends its own
+  // since it stopped going through updateItem)
+  const changed = [];
+  const heard = e => changed.push(e.detail);
+  p.addEventListener('items-changed', heard);
   const env = {
     app: { project: p, currentPage: 0 },
     controller: { readOnly: false, readOnlyReason: '', inActiveList: () => true },
@@ -166,8 +174,12 @@ async function runOpen(p, item, answer) {
   const body = FNS.map((n, i) => `const ${n} = (${texts[i]});`).join('\n');
   // eslint-disable-next-line no-new-func
   const f = new Function('env', `with (env) { ${body}\nreturn openProperties; }`)(env);
-  await f(item);
-  return { said, asked };
+  try {
+    await f(item);
+  } finally {
+    p.removeEventListener('items-changed', heard);
+  }
+  return { said, asked, changed };
 }
 
 console.log('-- 1. OK with a name typed: the iPad keeps or drops the stamp as the desktop --');
@@ -185,9 +197,10 @@ for (let i = 0; i < cases.length; i += 1) {
   const p = jobWith([item]);
   const live = () => p.findItem('m1').item;
   const before = canon(live());
-  const { asked } = await runOpen(p, live(), ex => formAnswer(c.form, ex, c.typed));
+  const { asked, changed } = await runOpen(p, live(), ex => formAnswer(c.form, ex, c.typed));
   const label = `${c.type} ${JSON.stringify(c.m.name ?? null)} -> typed ${JSON.stringify(c.typed)}`;
   ok(`${label}: main.js opens ${c.form}`, canon(asked) === canon([c.form]), canon(asked));
+  ok(`${label}: the Items list is told once ('items-changed')`, changed.length === 1, canon(changed));
   ok(`${label}: the stamp after OK == the desktop's ${c.method}`,
     canon(stampOf(live())) === canon(want), `web ${canon(stampOf(live()))}\n         desktop ${canon(want)}`);
   if ('catalog_code' in want) kept += 1; else if ('catalog_code' in c.m) dropped += 1;
