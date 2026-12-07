@@ -8,7 +8,12 @@
 // Part 2 is the real check: a differential over the full catalog against what
 // the Python matcher actually returns, captured by catalog-python-truth.py.
 import { readFile } from 'node:fs/promises';
-import { buildIndex, search, fuseDims } from '../js/ui/catalog.js';
+import { execFile } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildIndex, search, fuseDims, parseCsv, kindValue, kindWord } from '../js/ui/catalog.js';
+import { pickKind } from '../js/ui/assemblies.js';
+import { DESKTOP_SRC, haveDesktopSource } from './config.mjs';
 
 let fails = 0;
 const check = (desc, got, want) => {
@@ -121,6 +126,65 @@ if (truth) {
   const ms = Date.now() - t0;
   if (ms > 2000) { fails++; console.log(`FAIL speed: 400 searches took ${ms}ms, budget 2000ms`); }
   console.log(`  400 searches over ${full.length} items: ${ms}ms (budget 2000ms)`);
+}
+
+// ── Part 3: Labor by the one rule (framing.is_labor_cost) ───────────────
+// A catalog row's kind is read by the desktop's one rule everywhere it is
+// read (_is_labor: 'labor' in any capitals, spaces aside, is labor; 'Labor &
+// Material' is not). The web read it three other ways: its CSV import
+// /labor/i (so 'Labor & Material' became labor), its catalog editor's
+// select (a 'LABOR' row matched no option and Save wrote it material), and
+// a catalog pick in the line form (=== 'labor' only). Now every reader asks
+// isLaborCost; a JSON import keeps the row's own word, read the same way.
+{
+  console.log('\n-- Part 3: Labor by the one rule, against framing.is_labor_cost lifted by text --');
+  const VALS = ['labor', 'Labor', 'LABOR', ' labor ', '\tlabor\n', 'labor\u00a0', '\u2003Labor', 'Labor & Material',
+    'Labor and Material', 'Subcontract labor', 'Laborer', 'labour', 'material', 'Material', '', null, 'x', 'Sub',
+    'LABOR ', ' Material '];
+  let rule = null;
+  if (await haveDesktopSource()) {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    rule = await new Promise((res, rej) => {
+      const p = execFile('python', ['-B', path.join(here, 'catalog-labor-python-truth.py'), DESKTOP_SRC],
+        (err, out, e) => (String(out || '').trim() ? res(JSON.parse(out)) : rej(new Error(e || String(err)))));
+      p.stdin.end(JSON.stringify(VALS));
+    });
+    if (rule && (rule.error || rule.skip)) {
+      if (rule.error) { fails++; console.log(`FAIL framing.is_labor_cost could not be lifted: ${rule.error}`); }
+      else console.log(`  (SKIP Part 3: ${rule.skip})`);
+      rule = null;
+    }
+  } else console.log('  (SKIP Part 3: no desktop source -- set PTT_DESKTOP_SRC)');
+  if (rule) {
+    check('the truth says labor for some and material for others', [rule.some(Boolean), rule.some(v => !v)], [true, true]);
+    VALS.forEach((v, i) => {
+      const want = rule[i] ? 'labor' : 'material';
+      check(`kindValue(${JSON.stringify(v)}) -- what the editor opens on and the CSV import stores`, kindValue(v), want);
+      check(`kindWord(${JSON.stringify(v)}) -- the catalog list's Kind column (desktop C_KIND)`, kindWord(v),
+        rule[i] ? 'Labor' : 'Material');
+      // the line form's catalog pick (desktop _mcat_fill: _is_labor(it.get("kind")))
+      const radios = [{ value: 'material', checked: false }, { value: 'labor', checked: false }];
+      pickKind({ querySelectorAll: () => radios }, v);
+      check(`a catalog pick of a row of kind ${JSON.stringify(v)} ticks ${want}`,
+        radios.filter(r => r.checked).map(r => r.value), [want]);
+    });
+    // the CSV import, through its own reader: one row per value (a value
+    // with a line break cannot be a CSV cell; quoted when it holds a space)
+    const csvVals = VALS.map((v, i) => [v, i]).filter(([v]) => v !== null && !/[\r\n]/.test(v));
+    const csv = ['name,code,kind', ...csvVals.map(([v], k) => `Row ${k},C${k},"${v}"`)].join('\n');
+    const rows = parseCsv(csv);
+    check('the CSV import reads every row', rows.length, csvVals.length);
+    csvVals.forEach(([v, i], k) => check(`the CSV import of kind ${JSON.stringify(v)} stores`,
+      (rows[k] || {}).kind, rule[i] ? 'labor' : 'material'));
+    check('a CSV with no kind column stores material', parseCsv('name,code\nPlain,P1').map(r => r.kind), ['material']);
+  }
+  // by text: no reader of a catalog row's kind compares it exactly any more
+  const A = await readFile(new URL('../js/ui/assemblies.js', import.meta.url), 'utf-8');
+  const C = await readFile(new URL('../js/ui/catalog.js', import.meta.url), 'utf-8');
+  check('assemblies.js: no catalog pick reads it.kind === \'labor\'', /it\.kind === 'labor'/.test(A), false);
+  check('catalog.js: no /labor/i, and the editor opens on kindValue(ex.kind)',
+    [/\/labor\/i/.test(C), /D\.select\(\[\['material', 'Material'\], \['labor', 'Labor'\]\], kindValue\(ex\.kind\)\)/.test(C)],
+    [false, true]);
 }
 
 console.log(fails ? `\n${fails} CATALOG CHECK(S) FAILED` : '\nAll catalog behaviours match the desktop app');

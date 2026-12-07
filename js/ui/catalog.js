@@ -16,7 +16,8 @@
 // price list overrides the generic figures without editing the shipped file.
 
 import * as D from './dialogs.js';
-import { pyRound, pyMoney, pyIntStr, pyFixed } from '../core/pyformat.js';
+import { pyRound, pyMoney, pyIntStr, pyFixed, qtCents } from '../core/pyformat.js';
+import { isLaborCost } from '../core/framing-lines.js';
 
 const CATALOG_URL = new URL('../../data/materials_catalog.json', import.meta.url);
 const USER_KEY = 'ptt.catalog.user.v1';
@@ -159,6 +160,28 @@ export function catalogPrice(v) {
   if (!s) return 0;
   const f = parseFloat(s);
   return Number.isFinite(f) ? pyRound(f, 2) : 0;
+}
+
+/**
+ * The price the catalog's own item form keeps: what its box holds, $0.00 to
+ * $999,999.00 to the cent, a half cent away from zero as Qt's box rounds it
+ * (desktop catalog_item_form: QDoubleSpinBox 0..999999, 2 places, saved as
+ * round(e_price.value(), 2)). The import keeps catalogPrice as it is
+ * (_catalog_price does not clamp).
+ */
+export function catalogFormPrice(v) {
+  return Math.min(Math.max(qtCents(String(v ?? '').trim() || 0), 0), 999999);
+}
+
+/** A catalog row's kind as stored by this app: 'labor' or 'material', read
+ *  by the one rule (isLaborCost: 'labor' in any capitals, spaces aside). */
+export function kindValue(v) {
+  return isLaborCost(v) ? 'labor' : 'material';
+}
+
+/** ...and as the catalog's Kind column says it (desktop C_KIND). */
+export function kindWord(v) {
+  return isLaborCost(v) ? 'Labor' : 'Material';
 }
 
 /** Match confidence: Low, Medium or High — anything else is blank. */
@@ -402,6 +425,9 @@ export async function openCatalog() {
           // The desktop's catalog table (MaterialsCatalogDialog._fill_row):
           // f"{price:.2f}" -- half to even, no thousands commas -- after the web's '$'.
           if (key === 'price') v = catalogPrice(v) ? `$${pyFixed(catalogPrice(v), 2)}` : '—';
+          // ...and its Kind column: "Labor" for 'labor' in any capitals (the
+          // one rule, isLaborCost), else "Material" -- never the raw word
+          if (key === 'kind') v = kindWord(v);
           const td = D.el('td', key === 'price' ? 'num' : null, String(v ?? ''));
           if (it._user) td.style.color = '#c8d98f';
           tr.appendChild(td);
@@ -450,8 +476,11 @@ async function editItem(existing, refresh) {
       D.input(String(catalogPrice(ex.price) || ''), 'number', { step: '0.01', min: '0' }));
     const trade = D.field(form, 'Trade', D.input(ex.trade || ''));
     const group = D.field(form, 'Group', D.input(ex.group || ''));
+    // 'Labor', 'LABOR' or ' labor ' opens on Labor (the one rule): a
+    // select given a value none of its options has shows nothing, and Save
+    // then wrote '' -- a material row
     const kind = D.field(form, 'Kind',
-      D.select([['material', 'Material'], ['labor', 'Labor']], ex.kind || 'material'));
+      D.select([['material', 'Material'], ['labor', 'Labor']], kindValue(ex.kind)));
     const dims = D.field(form, 'Dimensions', D.input((ex.dims || []).join(' x ')),
       'Numbers separated by x — 2 x 4 x 8. Used by the shorthand search.');
     const tags = D.field(form, 'Tags', D.input((ex.tags || []).join(', ')),
@@ -469,7 +498,7 @@ async function editItem(existing, refresh) {
             name: n,
             code: code.value.trim().toUpperCase(),
             unit: unit.value.trim().toUpperCase() || 'EA',
-            price: catalogPrice(price.value),
+            price: catalogFormPrice(price.value),
             trade: trade.value.trim(),
             group: group.value.trim(),
             kind: kind.value,
@@ -555,7 +584,7 @@ async function importUser(refresh) {
 }
 
 /** A forgiving CSV reader: any column order, header names matched loosely. */
-function parseCsv(text) {
+export function parseCsv(text) {
   const lines = text.split(/\r?\n/).filter(l => l.trim());
   if (!lines.length) return [];
   const split = line => {
@@ -595,7 +624,7 @@ function parseCsv(text) {
       price: catalogPrice(c[iPrice]),
       trade: (c[iTrade] || '').trim(),
       group: (c[iGroup] || '').trim(),
-      kind: /labor/i.test(c[iKind] || '') ? 'labor' : 'material',
+      kind: kindValue(c[iKind]),
       dims: [], tags: [],
     });
   }

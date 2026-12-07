@@ -347,6 +347,14 @@ export function priceOut(ex, typed, unit) {
   return v;
 }
 
+/** A catalog pick ticks Labor or Material by the row's kind, read by the
+ *  one rule (desktop _mcat_fill: _is_labor(it.get("kind"))): a row stored
+ *  'Labor' or 'LABOR' is labor, as every report reads it. */
+export function pickKind(radios, kind) {
+  const want = isLaborCost(kind) ? 'labor' : 'material';
+  for (const r of radios.querySelectorAll('input')) r.checked = r.value === want;
+}
+
 /** One material line. Resolves with the line, or null on cancel. */
 export function editLine(parent, existing, hint) {
   const ex = existing || {};
@@ -415,11 +423,7 @@ export function editLine(parent, existing, hint) {
         else if (price > 0 && (unitUp === 'EA' || unitUp === 'PC')) {
           unitCostRef.node.value = pyFixed(price * boxOf, 2);
         }
-        if (kindRef.node) {
-          for (const r of kindRef.node.querySelectorAll('input')) {
-            r.checked = r.value === (it.kind === 'labor' ? 'labor' : 'material');
-          }
-        }
+        if (kindRef.node) pickKind(kindRef.node, it.kind);
         updateReadout();
         qty.focus();
         qty.select();
@@ -428,11 +432,7 @@ export function editLine(parent, existing, hint) {
       const price = price0;
       if (price > 0 && unitCostRef.node) unitCostRef.node.value = String(price);
       if (unitRef.node) unitRef.node.value = String(it.unit || 'each').toLowerCase();
-      if (kindRef.node) {
-        for (const r of kindRef.node.querySelectorAll('input')) {
-          r.checked = r.value === (it.kind === 'labor' ? 'labor' : 'material');
-        }
-      }
+      if (kindRef.node) pickKind(kindRef.node, it.kind);
       qty.focus();
       qty.select();
     });
