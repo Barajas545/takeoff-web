@@ -88,7 +88,7 @@ if (orphanDocs.length) {
 {
   const testsDir = path.join(appDir, 'tests');
   const runAll = await readFile(path.join(testsDir, 'run-all.mjs'), 'utf8');
-  const HELPERS = new Set(['config', 'lib-scan', 'run-all']);
+  const HELPERS = new Set(['config', 'lib-scan', 'run-all', 'speed-v36']);
   const unlisted = (await readdir(testsDir)).filter(f => f.endsWith('.mjs')).map(f => f.slice(0, -4))
     .filter(n => !HELPERS.has(n) && !runAll.includes(`'${n}'`));
   if (unlisted.length) {
