@@ -390,3 +390,15 @@ real taps. Remake it with
 ```
 PTT_DESKTOP_SRC=<desktop>/pdf_fast_viewer.py python -B tests/desktop-round-trip.py make-r10 tests/data/box-price.takeoff
 ```
+
+## v36-speed-functions.txt
+
+The v36 web code (git `e7304b4`, live v36) of the seven functions v37 rewrote
+for speed only: framing-lines.js `pyStrip`, `pyFloat`, `poolBoxes`,
+`whyPhrases`, `apartWords`, `apartSentences`, and pyformat.js `pyRound`. It is
+our own code, no job data. `tests/speed-v36.mjs` puts each back in place of
+the new one in a temp copy of its module, so `nail-pool-scale` and
+`pyround-quick` run the old code beside the new on the same input and hold
+the output byte for byte. Made by cutting each function out of `git show
+e7304b4:<file>` (its `function` line to its closing brace at column 0);
+`nail-pool-scale` checks it against git whenever the history is there.

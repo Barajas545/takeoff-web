@@ -1,0 +1,223 @@
+# The v36 (e7304b4, live v36) text of the functions round R3 of v37 rewrote
+# for speed. tests/speed-v36.mjs puts each back in place of the new one, in a
+# copy of the module written to a temp folder, so tests/nail-pool-scale.mjs
+# and tests/pyround-quick.mjs run the old code beside the new on the same
+# input. Each section is "//// <file> <function>" then its text, cut from the
+# `function` line to the closing brace at column 0 (a "const" line before it
+# that it reads and v37 dropped is carried with it). Do not edit by hand.
+//// js/core/framing-lines.js pyStrip
+const WS_EDGE = new RegExp(`^[${PY_WS}]+|[${PY_WS}]+$`, 'gu');
+function pyStrip(s) {
+  return String(s).replace(WS_EDGE, '');
+}
+//// js/core/framing-lines.js pyFloat
+function pyFloat(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (typeof v !== 'string') return NaN;
+  const s = pyStrip(v).replace(/_/g, '');
+  if (/^[+-]?(inf|infinity)$/i.test(s)) return s.startsWith('-') ? -Infinity : Infinity;
+  if (/^[+-]?nan$/i.test(s)) return NaN;
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) return NaN;
+  return Number(s);
+}
+//// js/core/framing-lines.js poolBoxes
+export function poolBoxes(entries, plan = null) {
+  const atoms = poolAtoms(entries);
+  const groups = [];
+  const gindex = new Map();
+  atoms.forEach((a, i) => {
+    const nail = a.nails.length === 1 ? a.nails[0] : '';
+    a.nail = nail;
+    a.ctype = a.ctypes.length === 1 ? a.ctypes[0] : '';
+    let why = atomAlone(a, plan !== null);
+    let jk = null;
+    if (plan !== null) {
+      const pr = plan.get(atomKey(a.low, a.per_box));
+      if (pr === undefined) {
+        // a line the job's plan has not seen: kept alone, as 3.09 boxed it
+        if (!why.length) why = [['unseen']];
+      } else {
+        jk = pr.key ?? null;
+        for (const w of pr.why || []) {
+          if (why.every(x => w[0] !== x[0])) why.push([...w, 'job']);
+        }
+      }
+    }
+    a.why = why;
+    a._jk = jk;
+    let mk;
+    if (why.length) mk = ['alone', i];
+    else if (!a.cents.size) mk = [nail, a.per_box, 'unpriced', jk];
+    else mk = [nail, a.per_box, firstOf(a.cents), jk];
+    a._mk = mk;
+    const gk = JSON.stringify(mk);
+    let g = gindex.get(gk);
+    if (!g) {
+      g = [];
+      gindex.set(gk, g);
+      groups.push(g);
+    }
+    g.push(a);
+  });
+  const out = [];
+  for (const g of groups) {
+    const first = g[0];
+    const mk = first._mk;
+    const names = [];
+    for (const a of g) {
+      for (const x of a.names) {
+        if (names.every(y => pySplit(y).join(' ').toLowerCase() !== pySplit(x).join(' ').toLowerCase())) {
+          names.push(x);
+        }
+      }
+    }
+    const nail = first.nail;
+    const r = {
+      name: first.name, names, nail, ctype: first.ctype,
+      key: mk[0] !== 'alone'
+        ? `nail:${mk[0]}|${pyStrFloat(mk[1])}|${mk[2]}${mk[3] ? `|${mk[3][3]}` : ''}`
+        : `name:${first.low}`,
+      older_key: nail || `name:${first.low}`,
+      per_box: first.per_box,
+      count: pyFloatSum(g.map(a => a.count)),
+      lines: g.reduce((n, a) => n + a.lines, 0),
+      share: pyFloatSum(g.map(a => a.share)),
+      unpriced: g.reduce((n, a) => n + a.unpriced, 0),
+      why: [...first.why],
+      _jk: first._jk,
+      atoms: g.map(a => ({ name: a.name, names: [...a.names], per_box: a.per_box, count: a.count,
+        lines: a.lines, boxes: a.boxes, price: a.price, prices: [...a.prices], money: a.money })),
+      apart: [],
+    };
+    if (g.length === 1) {
+      Object.assign(r, { boxes: first.boxes, price: first.price, prices: [...first.prices],
+        money: first.money });
+    } else {
+      r.boxes = r.count > 0 ? ceilInt(r.count / r.per_box) : 0;
+      r.price = mk[2] !== 'unpriced' ? mk[2] / 100 : 0;
+      r.prices = r.price > 0 ? [r.price] : [];
+      r.money = pyRound(r.boxes * r.price, 2);
+    }
+    out.push(r);
+  }
+  // ...and what keeps two products of one nail apart: said by the reports
+  const r2 = ps => ps.map(p => pyRound(p, 2));
+  for (const r of out) {
+    if (!r.nail) continue;
+    for (const o of out) {
+      if (o === r || o.nail !== r.nail || Math.abs(o.per_box - r.per_box) > 1e-9) continue;
+      let pair = '';
+      if (!r.why.length && !o.why.length) {
+        const rk = r._jk;
+        const ok = o._jk;
+        const here = JSON.stringify(r2(r.prices)) !== JSON.stringify(r2(o.prices));
+        if (r.ctype !== o.ctype || (rk && ok && rk[3] !== ok[3])) pair = 'ctype';
+        else if (here && (!r.prices.length) !== (!o.prices.length)) pair = 'unpriced';
+        else if (here) pair = 'price';
+        else if (rk && ok && ((rk[2] === 'unpriced') !== (ok[2] === 'unpriced'))) pair = 'unpriced_job';
+        else pair = 'price_job';
+      }
+      r.apart.push({ names: o.names.length ? [...o.names] : [o.name], price: o.price,
+        prices: [...o.prices], unpriced_only: !o.prices.length, ctype: o.ctype,
+        why: [...o.why], pair });
+    }
+  }
+  for (const r of out) delete r._jk;
+  return out;
+}
+//// js/core/framing-lines.js whyPhrases
+function whyPhrases(named) {
+  let out = [];
+  const cents = [];
+  for (const [name, why] of named) {
+    for (const w of why || []) {
+      if (w[0] === 'cents') {
+        const p = w.length > 1 && typeof w[1] !== 'string' ? Number(w[1] || 0) : 0;
+        const job = w[w.length - 1] === 'job';
+        if (cents.every(x => x[0] !== name)) cents.push([name, p, job]);
+        continue;
+      }
+      for (const ph of aloneReasons(name, [w])) if (!out.includes(ph)) out.push(ph);
+    }
+  }
+  if (cents.length === 1) {
+    out = aloneReasons(cents[0][0], [['cents', cents[0][1], ...(cents[0][2] ? ['job'] : [])]]).concat(out);
+  } else if (cents.length) {
+    const names = cents.map(([n]) => `“${n}”`);
+    const ps = [];
+    for (const [, p] of cents) if (p > 0 && !ps.includes(boxMoneySaid(p))) ps.push(boxMoneySaid(p));
+    out = [`the box prices of ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+      + (ps.length ? `, ${ps.join(' and ')},` : '')
+      + ' are not a whole number of cents'
+      + (cents.every(([, , j]) => j) ? ' on the job' : '')].concat(out);
+  }
+  return out;
+}
+//// js/core/framing-lines.js apartWords
+export function apartWords(r) {
+  const ap = (r || {}).apart || [];
+  if (!ap.length) return '';
+  const first = o => ((o.names && o.names.length) ? o.names : ['?'])[0];
+  const bits = ap.slice(0, 3).map(o => `“${first(o)}” (${boxPriceSaid(o)})`);
+  if (ap.length > 3) bits.push(`${ap.length - 3} more`);
+  const head = `not boxed with ${bits.length > 1
+    ? `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}` : bits[0]}`;
+  const me = ((r.names && r.names.length) ? r.names : [pyTruthy(r.name) ? r.name : '?'])[0];
+  const why = whyPhrases([[me, r.why]].concat(ap.map(o => [first(o), o.why])));
+  const pairs = [];
+  for (const o of ap) {
+    if (o.pair) {
+      const p = pairReason(me, r, first(o), o, o.pair);
+      if (!pairs.includes(p)) pairs.push(p);
+    }
+  }
+  if (!why.length && pairs.length === 1 && pairs[0] === 'priced differently') {
+    return `${head}: the same nail, priced differently`;
+  }
+  return `${head}: the same nail, but ${why.concat(pairs).join('; ')}`;
+}
+//// js/core/framing-lines.js apartSentences
+export function apartSentences(recs) {
+  const seen = [];
+  const out = [];
+  const PAIR_SAID = { price: 'are priced differently', price_job: 'are priced differently on the job',
+    unpriced_job: 'are not both priced on the job' };
+  for (const r of recs || []) {
+    if (!(r.apart && r.apart.length) || !r.nail) continue;
+    const k = JSON.stringify([r.nail, Number(r.per_box)]);
+    if (seen.includes(k)) continue;
+    seen.push(k);
+    const same = recs.filter(x => x.nail === r.nail
+      && Math.abs(Number(x.per_box) - Number(r.per_box)) < 1e-9);
+    const bits = same.slice(0, 4).map(x => `“${x.name}” (${boxPriceSaid(x)})`);
+    if (same.length > 4) bits.push(`${same.length - 4} more`);
+    const why = whyPhrases(same.map(x => [x.name, x.why]));
+    const pairs = [];
+    const clean = same.filter(x => !(x.why && x.why.length));
+    clean.forEach((x, i) => {
+      for (const y of clean.slice(i + 1)) {
+        const o = (x.apart || []).find(o2 => x.name !== y.name && (o2.names || []).includes(y.name));
+        if (!o || !o.pair) continue;
+        const p = o.pair === 'ctype' ? pairReason(x.name, x, y.name, y, o.pair)
+          : `“${x.name}” and “${y.name}” ${PAIR_SAID[o.pair] || 'are not both priced'}`;
+        if (!pairs.includes(p)) pairs.push(p);
+      }
+    });
+    const list = `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}`;
+    if (!why.length && pairs.every(p => p.endsWith('are priced differently'))) {
+      out.push(`${list} are one nail priced differently, so each buys its own boxes.`);
+    } else {
+      out.push(`${list} are one nail, but ${why.concat(pairs).join('; ')}, so each buys its own boxes.`);
+    }
+  }
+  return out.join(' ');
+}
+//// js/core/pyformat.js pyRound
+export function pyRound(x, nd = 0) {
+  x = Number(x);
+  if (!Number.isFinite(x)) return x;
+  const r = Number(pyFixed(x, nd));
+  // round() keeps the sign of a zero (round(-0.4) is -0.0)
+  return r === 0 && (x < 0 || Object.is(x, -0)) ? -0 : r;
+}
