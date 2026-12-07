@@ -98,6 +98,7 @@ import {
   renameClassification, projectValues, pinFiling, PIN_KINDS, CLASS_FIELDS, unfiledItems, assignClassification,
 } from '../js/core/classify.js';
 import { takeoffListOf, inTakeoffList, takeoffNamingOf, WEB_TAKEOFF } from '../js/core/takeoff-lists.js';
+import { workAreaPageWords, sheetPxSize } from '../js/core/work-areas.js';
 import { DESKTOP_SRC, haveDesktopSource, skip } from './config.mjs';
 import * as FLL from '../js/core/framing-lines.js';
 import { mergeEdit, noteRemoved, materialsResult, framingNotes, priceShown, priceOut } from '../js/ui/assemblies.js';
@@ -597,6 +598,8 @@ try {
       applyBooking, resyncGroups, itemRevId, takeoffFingerprint, isTakeoffItem, takeoffQuantityWords, takeoffMoveWords,
       hiddenTakeoffsWords, takeoffNaming, pageFinalLabel: i => proj.pageLabel(i), leftByChoice: () => false,
       calloutPreview: { clearCache() {} }, thumbs: { refresh() {} }, pageImage: null, goToPage: async () => {},
+      // main.js's work-area imports (v37 R1): Delete Sheet's words and the sheet's true size
+      workAreaPageWords, sheetPxSize,
     };
     const body = MAIN_FNS.map((n, i) => `const ${n} = (${texts[i]});`).join('\n');
     // eslint-disable-next-line no-new-func
