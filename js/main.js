@@ -3307,7 +3307,7 @@ function syncScaleSelect() {
 function customScaleAnswer(txt, shown) {
   if (txt === null || txt === undefined) return null;
   if (String(txt).trim() === shown) return 'unchanged';
-  if (!/^\s*\+?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$/i.test(String(txt))) return null;
+  if (!/^\s*\+?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?\s*$/i.test(String(txt))) return null;
   const n = Number(txt);
   return Number.isFinite(n) && n >= CALIBRATE_MIN_PPF && n <= CALIBRATE_MAX_PPF ? n : null;
 }

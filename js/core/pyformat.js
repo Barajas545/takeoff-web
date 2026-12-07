@@ -128,7 +128,7 @@ export function qtBoxRead(text, lo, hi, places = 2) {
   }
   const dot = s.indexOf('.');
   if (dot !== -1 && s.length - dot > places + 1) return { state: 'invalid' };
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return { state: 'invalid' };
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s)) return { state: 'invalid' };
   const n = Number(s);
   if (n >= lo && n <= hi) return { state: 'acceptable', value: n };
   if ((n >= 0 && n > hi) || (n < 0 && n < lo)) return { state: 'invalid' };

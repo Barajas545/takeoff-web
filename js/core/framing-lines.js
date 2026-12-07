@@ -30,16 +30,31 @@ import { pyFixed, pyG, pyIntStr, pyRound, pyRoundInt, pyStrFloat } from './pyfor
 // U+FEFF and lacks U+001C-U+001F and U+0085.
 const PY_WS = '\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const WS_RUN = new RegExp(`[${PY_WS}]+`, 'u');
-const WS_EDGE = new RegExp(`^[${PY_WS}]+|[${PY_WS}]+$`, 'gu');
 
 /** str.split() with no argument. */
 function pySplit(s) {
   return String(s).split(WS_RUN).filter(Boolean);
 }
 
-/** str.strip() with no argument. */
+/** Is the one UTF-16 unit `c` (a char code) whitespace to Python's
+ *  str.strip()? The PY_WS set, one character at a time. */
+function isPyWs(c) {
+  return (c >= 0x09 && c <= 0x0d) || c === 0x20 || (c >= 0x1c && c <= 0x1f) || c === 0x85
+    || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028
+    || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
+}
+
+/** str.strip() with no argument -- walked in from both ends, so a long
+ *  run of spaces INSIDE a name costs one look per character (a regex
+ *  `[ws]+$` tried it again from every space of the run: 100,000 spaces
+ *  between two letters took seconds). */
 function pyStrip(s) {
-  return String(s).replace(WS_EDGE, '');
+  s = String(s);
+  let a = 0;
+  let b = s.length;
+  while (a < b && isPyWs(s.charCodeAt(a))) a += 1;
+  while (b > a && isPyWs(s.charCodeAt(b - 1))) b -= 1;
+  return a === 0 && b === s.length ? s : s.slice(a, b);
 }
 
 /** Python's truth for a stored value: '', 0, null, false, [] and {} are false. */
@@ -672,7 +687,9 @@ function pyFloat(v) {
   const s = pyStrip(v).replace(/_/g, '');
   if (/^[+-]?(inf|infinity)$/i.test(s)) return s.startsWith('-') ? -Infinity : Infinity;
   if (/^[+-]?nan$/i.test(s)) return NaN;
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) return NaN;
+  // (\d+(\.\d*)? and not \d+\.?\d*: the same numbers, but a long run of
+  // digits that is not one is refused in one pass, not tried at every split)
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(s)) return NaN;
   return Number(s);
 }
 

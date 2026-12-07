@@ -66,12 +66,25 @@ export const CLASS_FIELDS = Object.freeze(['floor_level', 'category', 'sub_categ
 // would clean differently -- spelled out instead.
 const PY_WS_CHARS = ' \\t\\n\\r\\x0b\\x0c\\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const PY_WS = new RegExp(`[${PY_WS_CHARS}]+`);
-const PY_EDGE_WS = new RegExp(`^[${PY_WS_CHARS}]+|[${PY_WS_CHARS}]+$`, 'g');
 
 /** Python's `str(x or "")`: 0, false, null and '' are all blank. */
 const pyStr = v => (v ? String(v) : '');
-/** Python's `str.strip()`. */
-const pyStrip = s => s.replace(PY_EDGE_WS, '');
+/** Is the one UTF-16 unit `c` (a char code) one of PY_WS_CHARS? */
+function isPyWs(c) {
+  return (c >= 0x09 && c <= 0x0d) || c === 0x20 || (c >= 0x1c && c <= 0x1f) || c === 0x85
+    || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028
+    || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
+}
+/** Python's `str.strip()`, walked in from both ends: one look per
+ *  character, where a regex `[ws]+$` tried a long run of spaces inside a
+ *  name again from every space of it. */
+const pyStrip = s => {
+  let a = 0;
+  let b = s.length;
+  while (a < b && isPyWs(s.charCodeAt(a))) a += 1;
+  while (b > a && isPyWs(s.charCodeAt(b - 1))) b -= 1;
+  return a === 0 && b === s.length ? s : s.slice(a, b);
+};
 const isDict = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** A name as it is kept: no leading or trailing spaces, one space where he

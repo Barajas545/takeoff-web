@@ -233,6 +233,15 @@ export function boxesMoney(lines, plan = null) {
   return lines.length ? jobBoxMoney(lines.map(poolEntry), plan) : [];
 }
 
+/** Python's s.rstrip('.'): the dots at the end of a sentence, counted off
+ *  from the end -- a regex /\.+$/ tried a long run of dots inside the text
+ *  again from every dot of it. */
+function rstripDots(s) {
+  let b = s.length;
+  while (b > 0 && s.charCodeAt(b - 1) === 46) b -= 1;
+  return s.slice(0, b);
+}
+
 /** The key an older item's own box line is said under (desktop _pool_key):
  *  the nail it is, else its name. */
 function olderKey(e) {
@@ -859,7 +868,7 @@ export function rollupHtml(items, options, plan = null) {
     }).join('; ');
     // ...and why lines of this nail are not in one set of boxes
     const ap = apartSentences(pooled);
-    if (ap) said += `. ${ap.replace(/\.+$/, '')}`;
+    if (ap) said += `. ${rstripDots(ap)}`;
     if (listed) {
       // the row's own name, and every name the counted lines carry, need no
       // saying; another name on an older box line does
