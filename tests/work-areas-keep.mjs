@@ -465,6 +465,21 @@ for (const [name, d, h] of PROMOTE) {
   webSide.promote[name] = meas[1][0];
 }
 
+// PAR-3 the open sentence counts the areas of the takeoff the iPad shows
+{
+  const lists = [{ list_id: 'tl-d', label: 'Deck' }];
+  const a = (id, lid, page) => ({ area_id: id, label: id, color: [0.5, 0.5, 0.5], list_id: lid, page,
+    sheet_label: 'A1', sheet_size: SIZE.big, points: sq(100, 100, 500) });
+  eq('the open sentence: an area of a takeoff the iPad hides is not said to show here',
+    WA.workAreasOpenWords({ takeoff_lists: lists, work_areas: [a('wa-1', 'tl-d', 0)] }), '');
+  eq('...one in Main and one in Deck: Main\'s only',
+    WA.workAreasOpenWords({ takeoff_lists: lists, work_areas: [a('wa-1', 'tl-d', 0), a('wa-2', '', 1)] }),
+    'This job has 1 work area (1 sheet), made on the desktop: here its work shows as ordinary work, and it is kept.');
+  eq('...a takeoff the job has no record of is Main (the desktop\'s heal)',
+    WA.workAreasOpenWords({ takeoff_lists: lists, work_areas: [a('wa-1', 'tl-gone', 0), a('wa-2', ' tl-d ', 1)] }),
+    'This job has 1 work area (1 sheet), made on the desktop: here its work shows as ordinary work, and it is kept.');
+}
+
 console.log('-- 7. what the web does not read passes through byte for byte --');
 {
   const keys = Object.keys(SEEN);

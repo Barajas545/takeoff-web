@@ -31,7 +31,7 @@
 
 import { isTakeoffType, pyInt } from './revisions.js';
 import { classStrip, pyCasefold } from './classify.js';
-import { cleanTakeoffName, idStr } from './takeoff-lists.js';
+import { cleanTakeoffName, idStr, takeoffLists } from './takeoff-lists.js';
 import { pyRound, pyRoundInt } from './pyformat.js';
 import { TAKEOFF_PALETTE } from '../render/theme.js';
 
@@ -298,9 +298,14 @@ export function workAreaPageWords(md, measurements, idx) {
     + `${one ? 'goes' : 'go'} with it.`;
 }
 
-/** What opening a job with work areas says of them here, or ''. */
+/** What opening a job with work areas says of them here, or ''. Only the
+ *  areas of the takeoff the iPad shows (Main: list_id '', or one the job
+ *  has no takeoff for, as the desktop's heal reads it) -- an area of a
+ *  takeoff it hides does not show here at all, and takeoffsOpenWords says
+ *  that takeoff is not shown. */
 export function workAreasOpenWords(md) {
-  const regs = areaRecords(md);
+  const others = new Set(takeoffLists(md).map(r => r.list_id));
+  const regs = areaRecords(md).filter(r => !others.has(r.list_id));
   if (!regs.length) return '';
   const sheets = new Set(regs.map(r => r.page)).size;
   const one = regs.length === 1;
