@@ -355,6 +355,15 @@ try {
   const HINT = `${LAYER}.querySelector('[data-role=price-refused]')`;
   const PRICE = `${HINT}.previousElementSibling`;
   const button = label => `[...${LAYER}.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
+  /** Tab into a box from the control before it: what is in it is selected. */
+  const tabInto = async expr => {
+    await evaluate(`(() => { const all = [...${LAYER}.querySelectorAll('input, select, textarea, button')];
+      all[all.indexOf(${expr}) - 1].focus(); return true; })()`);
+    const base = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 };
+    await call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await sleep(60);
+  };
   /** Empty a box with real keys (focused by a real click), then type. */
   const retype = async (expr, text) => {
     await click(expr);
@@ -457,6 +466,46 @@ try {
     }
   }
 
+  // typed OVER a selected price (Tab into the box, or select it): -5 and
+  // .75 begin with a key that is no number yet, and must not be undone
+  // back to the old price -- the -5 became 12.55 and the .75 12.57, kept
+  // without a word, when they were
+  log('-- 2a. a price typed over the selected one --');
+  for (const how of ['selected', 'Tab']) {
+    await open(`__D.askItem({ type: 'area', existing: { name: 'Slab', unit_cost: 12.5 } })`);
+    await sleep(200);
+    if (how === 'Tab') await tabInto(PRICE);
+    else { await click(PRICE); await evaluate(`(${PRICE}).select(); true`); }
+    await type('-5');
+    const shows = await evaluate(`(${PRICE}).value`);
+    await click(button('OK'));
+    await sleep(200);
+    eq(`${how}: 12.50 with -5 typed over it shows -5, and OK refuses it with the line`,
+      [shows, await evaluate('window.__res === undefined'), (await hintState()).shown], ['-5', true, true]);
+    if (await evaluate('window.__res === undefined')) await click(button('Cancel'));
+    await sleep(150);
+    await open(`__D.askItem({ type: 'area', existing: { name: 'Slab', unit_cost: 12.5 } })`);
+    await sleep(200);
+    if (how === 'Tab') await tabInto(PRICE);
+    else { await click(PRICE); await evaluate(`(${PRICE}).select(); true`); }
+    await type('.75');
+    const shows2 = await evaluate(`(${PRICE}).value`);
+    await click(button('OK'));
+    eq(`${how}: 12.50 with .75 typed over it shows .75, and OK keeps $0.75`,
+      [shows2, priceOfAnswer(await answer())], ['.75', 0.75]);
+  }
+  // a stray '-' after a number: the desktop refuses it (3); here the box
+  // shows no number until it is left, and OK -- with the keyboard still in
+  // the box, as a tap on the iPad may leave it -- keeps the 3 it showed
+  for (const how of ['a real click', 'a click that does not take the keyboard from the box']) {
+    await open(`__D.askItem({ type: 'area', existing: { name: 'Slab', unit_cost: 12.5 } })`);
+    await sleep(200);
+    await retype(PRICE, '3-');
+    if (how === 'a real click') await click(button('OK'));
+    else await evaluate(`(${button('OK')}).click(); true`);
+    eq(`3- typed, OK by ${how}: keeps 3, as the desktop's box`, priceOfAnswer(await answer()), 3);
+  }
+
   // ═══ 2b. a material line's price box takes the same keys ═══════════════
   log('-- 2b. a material line\'s price box takes the desktop\'s keys --');
   await evaluate(`(async () => { window.__A = await import('/js/ui/assemblies.js'); return true; })()`);
@@ -470,6 +519,38 @@ try {
     const got = await answer();
     eq(`a line's price ${typed} typed: the box shows ${shows} and OK keeps ${keeps}, as the desktop's credit box`,
       [box, got && got.unit_cost], [shows, keeps]);
+  }
+  // a credit typed over the selected price: -2 over 5 is -2 (it was 52)
+  for (const how of ['selected', 'Tab']) {
+    await open(`__A.editLine({ value: 1 }, { name: 'Credit', unit: 'each', unit_cost: 5, qty: 1 }, 'each')`);
+    await sleep(250);
+    if (how === 'Tab') await tabInto(LINE_PRICE);
+    else { await click(LINE_PRICE); await evaluate(`(${LINE_PRICE}).select(); true`); }
+    await type('-2');
+    const box = await evaluate(`(${LINE_PRICE}).value`);
+    await click(button('OK'));
+    const got = await answer();
+    eq(`${how}: a line at $5.00 with -2 typed over it: the box shows -2 and OK keeps -2`, [box, got && got.unit_cost], ['-2', -2]);
+  }
+  // a price the program put in the box (a catalog pick sets it so, with no
+  // key): a refused key goes back to THAT price, not to the one the form
+  // opened with (it went back to $5.00, kept without a word)
+  await open(`__A.editLine({ value: 1 }, { name: 'Stud', unit: 'each', unit_cost: 5, qty: 1 }, 'each')`);
+  await sleep(250);
+  await evaluate(`(${LINE_PRICE}).value = '12.55'; true`);
+  await click(LINE_PRICE);
+  {
+    const base = { key: 'End', code: 'End', windowsVirtualKeyCode: 35, nativeVirtualKeyCode: 35 };
+    await call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  }
+  await type('1');
+  {
+    const box = await evaluate(`(${LINE_PRICE}).value`);
+    await click(button('OK'));
+    const got = await answer();
+    eq('a catalog price of 12.55 in the box, 1 typed after it: refused, the box shows 12.55 and OK keeps it',
+      [box, got && got.unit_cost], ['12.55', 12.55]);
   }
 
   // ═══ 3. the catalog editor ═══════════════════════════════════════════

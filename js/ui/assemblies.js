@@ -551,6 +551,7 @@ export function editLine(parent, existing, hint) {
     const accept = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
+      unitCost.settleKeys?.();
       detach();
       close({
         name: n,

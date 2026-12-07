@@ -162,35 +162,61 @@ function input(value = '', type = 'text', attrs = {}) {
 /**
  * Hold `box` (an <input type=number>) to what a desktop price box of lo..hi
  * would take, key by key: a key that makes a text the desktop's validator
- * refuses is undone, and the box shows what it showed before. (The number
- * box reads '-' or '.' on the way as no number; after nothing that is the
- * desktop's "on the way" too, after a number it is a refused key.)
+ * refuses is undone, and the box shows the number it showed before -- the
+ * last one he typed, or the one the program put there (a catalog pick sets
+ * the box without a key, and a refused key goes back to THAT price, not to
+ * the one the form opened with).
+ *
+ * The number box cannot show what its text is when it is no number ('-',
+ * '.', '12-' all read as nothing), nor where the caret or the selection
+ * was. So a '-' or a '.' that makes no number is let stand: it is how a
+ * price typed OVER a selected one begins (Tab into the box, or select it,
+ * and type -5 or .75 -- the desktop's box takes those as on the way to a
+ * number). Any other key that makes no number is undone. Leaving the box
+ * (or Enter) with no number in it shows the last number again, as the
+ * desktop's box does when it loses the keyboard (so a stray '-' after 3 is
+ * 3, as there).
  */
 export function holdAsDesktopBox(box, lo, hi) {
-  let held = String(box.value ?? '');
+  let last = String(box.value ?? '');
+  const noNumber = () => String(box.value ?? '') === '' && !!(box.validity && box.validity.badInput);
   box.addEventListener('beforeinput', e => {
     // a letter, 'e', a space or a comma: never part of a price here; nor
     // '+' (the desktop's box takes a leading one, which means nothing; the
     // number box cannot be read with one in it)
-    if (typeof e.data === 'string' && /[^0-9.-]/.test(e.data)) e.preventDefault();
+    if (typeof e.data === 'string' && /[^0-9.-]/.test(e.data)) {
+      e.preventDefault();
+      return;
+    }
+    // what the box shows before this key -- typed, or put there by the
+    // program -- is the number a refused key goes back to
+    const v = String(box.value ?? '');
+    if (v !== '') last = v;
   });
   box.addEventListener('input', e => {
     const text = String(box.value ?? '');
-    if (text === '') {
-      const bad = !!(box.validity && box.validity.badInput);
-      if (bad && held !== '' && String(e.inputType || 'insert').startsWith('insert')) {
-        box.value = held;
-        return;
-      }
-      held = '';
+    if (text !== '') {
+      if (qtBoxRead(text, lo, hi).state === 'invalid') box.value = last;
+      else last = text;
       return;
     }
-    if (qtBoxRead(text, lo, hi).state === 'invalid') {
-      box.value = held;
+    if (!noNumber()) {
+      last = '';                     // emptied: nothing to go back to
       return;
     }
-    held = text;
+    const inserted = String(e.inputType || 'insert').startsWith('insert');
+    if (!inserted) return;           // a deletion that leaves '-' or '.'
+    if (e.data === '-' || e.data === '.') return;    // on the way (see above)
+    if (last !== '') box.value = last;
   });
+  // leaving the box, or Enter, with no number in it: the last number again
+  // (the box's own keydown runs before the form's, which reads it)
+  const settle = () => { if (noNumber()) box.value = last; };
+  box.addEventListener('blur', settle);
+  box.addEventListener('keydown', e => { if (e.key === 'Enter') settle(); });
+  // ...and the form's OK, which a tap on the iPad may reach with the
+  // keyboard still in the box
+  box.settleKeys = settle;
   return box;
 }
 
@@ -282,6 +308,7 @@ export function itemPriceOut(box, stored) {
 /** The third check on OK (beside the name's): a minus price keeps the form
  *  open, says why under the box and puts the finger back in it. */
 function priceTaken(box) {
+  box.settleKeys?.();
   if (!itemPriceBelowZero(box)) return true;
   if (box.why) {
     box.why.textContent = ITEM_PRICE_BELOW_ZERO;

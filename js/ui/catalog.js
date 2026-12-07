@@ -507,6 +507,7 @@ async function editItem(existing, refresh) {
         D.button('Save', 'primary', () => {
           const n = name.value.trim();
           if (!n) { name.focus(); return; }
+          price.settleKeys?.();
           close({
             name: n,
             code: code.value.trim().toUpperCase(),
