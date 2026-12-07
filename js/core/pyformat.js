@@ -166,11 +166,34 @@ export function qtBoxTyped(text, lo, hi, before, places = 2) {
   return r.state === 'acceptable' ? r.value + 0 : before;
 }
 
+const POW10 = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
+
+/**
+ * pyRound's quick answer, or null when only the exact digits can tell.
+ * x * 10^nd is off the true product by at most half an ulp; unless that
+ * puts it within reach of a half (where the side of the tie matters), the
+ * nearest whole number of it IS the nearest of the true product, and
+ * dividing that whole number by 10^nd (both exact doubles) is correctly
+ * rounded: the double nearest the decimal, as Number(pyFixed(...)) is.
+ */
+function quickRound(x, nd) {
+  if (!(nd >= 0 && nd <= 15 && nd === Math.trunc(nd))) return null;
+  const f = POW10[nd];
+  const s = x * f;
+  const a = Math.abs(s);
+  if (!(a < 2 ** 50)) return null;
+  const fl = Math.floor(s);
+  const d = s - fl;
+  if (Math.abs(d - 0.5) <= a * 1e-15 + 1e-12) return null;
+  return (d > 0.5 ? fl + 1 : fl) / f;
+}
+
 /** Python round(x, nd) -- the double nearest the half-even decimal. */
 export function pyRound(x, nd = 0) {
   x = Number(x);
   if (!Number.isFinite(x)) return x;
-  const r = Number(pyFixed(x, nd));
+  const q = quickRound(x, nd);
+  const r = q !== null ? q : Number(pyFixed(x, nd));
   // round() keeps the sign of a zero (round(-0.4) is -0.0)
   return r === 0 && (x < 0 || Object.is(x, -0)) ? -0 : r;
 }
