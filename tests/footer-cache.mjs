@@ -21,7 +21,15 @@
 //      opened job's; the footer after the open is the opened job's;
 //   4. at every step the footer -- its words and its money -- is the one a
 //      panel that asks every time shows, and footMoney with the plan handed
-//      in == footMoney asking it.
+//      in == footMoney asking it;
+//   5. (section 4) footMoney handed a plan that is NOT the job's (another job's, or
+//      null: boxes decided over the items alone) says THAT plan's money, and
+//      so does a panel keeping one -- the checks above hand it the plan the
+//      job would give anyway, which a footMoney ignoring the plan (asking
+//      the whole job again on every refresh) would pass.
+//
+// The nail lines carry a catalog code (GN16D), so two names of the nail at
+// one box price are one nail and pool, as the job's comments below say.
 //
 // Exit 0 when every check passes; 1 otherwise.
 import { readFile } from 'node:fs/promises';
@@ -100,7 +108,7 @@ function panel(project, cached = true) {
 // ── the job (made up): one nail under two names at one box price -- the
 // plan pools them (1,000 + 1,000 nails: one box of 2,500, not two) -- and an
 // item traced on a revision of S1 that counts once S1 is booked to it
-const nails = (name, qty, boxPrice, more = {}) => ({ name, code: 'GN16D', qty, qty_mode: 'total', unit: 'EA',
+const nails = (name, qty, boxPrice, more = {}) => ({ name, catalog_code: 'GN16D', qty, qty_mode: 'total', unit: 'EA',
   box_of: 2500, cost_type: 'material', framing_gen: true, unit_cost: boxPrice / 2500, ...more });
 const item = (name, mats, more = {}) => ({ type: 'area', name, label: name, floor_level: 'Level 1',
   category: 'Framing', cost_type: 'material', value: 768, ppf: 10, visible: true, unit_cost: 0,
@@ -221,6 +229,55 @@ ok('...which is the first job\'s too (the same file)', C.footEl.textContent === 
   E.refresh();
   return E.footEl.textContent;
 })());
+
+// ── 4. footMoney's money is the plan's it is handed ──────────────────────
+// The checks above hand footMoney the plan the job would give anyway, so a
+// footMoney that ignored opts.plan and asked poolPlanOf itself (the footer
+// back to reading the whole job on every refresh) would pass them all. Here
+// it is handed plans that are NOT the job's, and its money must follow them.
+log('\n-- 4. footMoney uses the plan it is handed, and null is a plan --');
+// a job where "Yard 16d" is priced two ways ($45 on Wall B, $50 on Wall D):
+// its plan keeps "Yard 16d" in boxes of its own, so Walls A and B buy two
+// boxes ($90); boxes decided over Walls A and B alone (plan null) pool the
+// two names of one nail at one price into one box ($45)
+const MIXED = {
+  0: [item('Wall A', [nails('16d gun nail', 1000, 45)]), item('Wall B', [nails('Yard 16d', 1000, 45)])],
+  1: [item('Wall D', [nails('Yard 16d', 1000, 50)])],
+};
+const M = new Project();
+M.loadFrom({ metadata: { project_name: 'Mixed job', page_labels: ['S1', 'S2'], dpi: 150 },
+  measurements: structuredClone(MIXED), annotations: {}, pageCount: 2 });
+const ab = M.measurements[0].slice();
+const own = R.footMoney(M, ab);
+const handedJobs = R.footMoney(M, ab, { plan: R.poolPlanOf(M) });
+const handedNull = R.footMoney(M, ab, { plan: null });
+ok('the job\'s own plan: "Yard 16d" boxed alone -- two boxes, $90', own === 90, own);
+ok('...handed the same plan: $90', handedJobs === 90, handedJobs);
+ok('handed null: boxes decided over Walls A and B alone -- one box, $45 (null is a plan, not "ask the job")',
+  handedNull === 45, handedNull);
+// the first job's Walls A and B pool (one box, $45); handed the plan of a
+// job with no takeoff, every line is one that plan has not seen: kept alone
+const AB = P.measurements[0].slice(0, 2);
+const emptyJob = new Project();
+const emptyPlan = R.poolPlanOf(emptyJob);
+ok('the first job\'s plan pools Walls A and B: one box, $45', R.footMoney(P, AB) === 45, R.footMoney(P, AB));
+ok('handed the plan of a job with no takeoff: every line unseen, kept alone -- $90',
+  emptyPlan instanceof Map && R.footMoney(P, AB, { plan: emptyPlan }) === 90,
+  R.footMoney(P, AB, { plan: emptyPlan }));
+// ...and the panel's footer says the money of the plan the panel keeps
+// (a job of Walls A and B alone: its own plan pools them, $45; the plan of
+// a job with no takeoff keeps them apart, $90)
+const W = new Project();
+W.loadFrom({ metadata: { project_name: 'Two walls', page_labels: ['S1'], dpi: 150 },
+  measurements: { 0: structuredClone(JOB[0].slice(0, 2)) }, annotations: {}, pageCount: 1 });
+const F = panel(W);
+F._footPlanNow = () => emptyPlan;
+F.refresh();
+const G = panel(W, false);
+G.refresh();
+ok('a panel keeping another plan: its footer says that plan\'s money ($90), not the job\'s ($45)',
+  F.footEl.textContent.includes('$90') && G.footEl.textContent.includes('$45'),
+  `"${F.footEl.textContent}" vs "${G.footEl.textContent}"`);
 
 if (fails) {
   console.log(`\n${fails} of ${checks} checks FAILED`);
