@@ -22,8 +22,8 @@
 // Cases: a price alone; a price with a floor, Labor and a sub-category; a
 // price with a new name, a typed quantity and a note; a floor and Labor on
 // an unpriced board; OK on an untouched form; a wall's precut stud
-// ($4.10 -> $4.63); a price of one cent; a price on a half cent (Qt's box
-// rounds it up: $0.13). Plus a scan: no web module writes framing_key or
+// ($4.10 -> $4.63); a price of one cent; a price typed on a half cent (Qt's
+// box refuses the third decimal as it is typed: $0.12). Plus a scan: no web module writes framing_key or
 // framing_gen (the engine's marks are the desktop's alone).
 //
 // Needs the desktop source (PTT_DESKTOP_SRC): it SKIPS without it.
@@ -120,7 +120,7 @@ const CASES = [
   { name: 'a wall\'s precut stud at $4.10, the wall made 9\' high', from: 'W8', to: 'W9', pick: 'stud',
     over: { typed: '4.10' } },
   { name: 'a price of one cent', from: 'L8', to: 'L16', pick: 'joist', over: { typed: '0.01' } },
-  { name: 'a price on a half cent ($0.125: the desktop\'s box holds $0.13)', from: 'L8', to: 'L16', pick: 'joist',
+  { name: 'a price on a half cent ($0.125 typed: the desktop\'s box refuses the third decimal and holds $0.12)', from: 'L8', to: 'L16', pick: 'joist',
     over: { typed: '0.125' } },
 ];
 const webOf = {};
@@ -189,10 +189,10 @@ ok('a precut stud: $4.10 on 92-5/8" is $4.63 on 104-5/8"',
   === J([['2x6 x 104-5/8" DF Stud', 4.63]]), J(after('a wall\'s precut stud at $4.10, the wall made 9\' high')));
 ok('a price of one cent: two cents on the 16\' board',
   J(after('a price of one cent').map(r => r[2])) === J([0.02]), J(after('a price of one cent')));
-ok('a price on a half cent: the box held $0.13, the 16\' board $0.26',
-  J(byName['a price on a half cent ($0.125: the desktop\'s box holds $0.13)'].before.map(r => r[2])) === J([0.13])
-  && J(after('a price on a half cent ($0.125: the desktop\'s box holds $0.13)').map(r => r[2])) === J([0.26]),
-  J(byName['a price on a half cent ($0.125: the desktop\'s box holds $0.13)']));
+ok('a price typed on a half cent: the box held $0.12, the 16\' board $0.24',
+  J(byName['a price on a half cent ($0.125 typed: the desktop\'s box refuses the third decimal and holds $0.12)'].before.map(r => r[2])) === J([0.12])
+  && J(after('a price on a half cent ($0.125 typed: the desktop\'s box refuses the third decimal and holds $0.12)').map(r => r[2])) === J([0.24]),
+  J(byName['a price on a half cent ($0.125 typed: the desktop\'s box refuses the third decimal and holds $0.12)']));
 
 console.log('-- 4. by text: the form hands over what formPatch models; no web module writes the engine\'s marks --');
 {

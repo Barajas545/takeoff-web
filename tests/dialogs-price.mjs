@@ -3,11 +3,15 @@
 // Every item form on the iPad (area, polyline, array, grid, measurement,
 // slope roof, tile, count, item not on a sheet) has a price box. The
 // desktop's is a QDoubleSpinBox of 2 places from $0.00 to $999,999.00
-// (ItemPropertiesDialog, SlopeRoofDialog, DistancePropertiesDialog): it
-// cannot hold a minus, a typed 5000000 is 999999, a typed 1.239 is 1.24 and
-// a typed 0.125 is 0.13 (Qt sends a half cent away from zero; Python's
-// round() would say 0.12). The iPad's took anything: "-250" saved -250,
-// and the reports then left the item unpriced without a word.
+// (ItemPropertiesDialog, SlopeRoofDialog, DistancePropertiesDialog), and he
+// TYPES into it: a key its validator cannot take is refused as he types it.
+// So a typed 1.239 is 1.23 and 0.125 is 0.12 (the third decimal is refused,
+// not rounded), 5000000 is 500000 (the seventh digit is refused), a minus
+// is not taken, and a box he empties keeps what it held. (setValue -- a
+// price the program puts in a box -- rounds instead: 0.125 -> 0.13. That is
+// the path of a box opening on a stored price and of a catalog pick, and
+// only those.) The iPad's took anything: "-250" saved -250, and the reports
+// then left the item unpriced without a word.
 //
 // His decision (2026-12-07): a price typed below zero is REFUSED -- the form
 // stays open with a line under the price box: "An item's own price stops at
@@ -17,16 +21,20 @@
 // item form holds its price as the desktop's does too (catalog_item_form),
 // and a catalog row stored 'LABOR' opens on Labor and is saved Labor.
 //
-//   1. itemPriceOut / catalogFormPrice / qtCents == a REAL QDoubleSpinBox
-//      set up as the desktop's own source sets each box (read by
-//      tests/dialogs-price-python-truth.py), on typed values and 200,000
+//   1. itemPriceOut / catalogFormPrice / the line form's box (qtBoxTyped,
+//      qtBoxKeys) == a REAL QDoubleSpinBox set up as the desktop's own
+//      source sets each box (read by tests/dialogs-price-python-truth.py),
+//      the same text typed into it by real keys (QTest.keyClicks): named
+//      texts and 6,000+ random ones; qtCents == setValue on 200,000
 //      numbers; untouched boxes keep the stored price
 //   2. in headless Chrome, real keys and real clicks on every item form: a
 //      minus price is refused, said under the box, the finger put back in
-//      it; then a price over the cap is held at 999,999.00; an untouched
-//      form keeps -3; Enter is refused like OK
+//      it; the seventh digit is refused as he types it (the box shows
+//      500000, and that is kept); every form left untouched keeps a stored
+//      -3, 12.345 or 1,250,000; Enter is refused like OK; a material line's
+//      box takes the same keys
 //   3. the catalog editor: a 'LABOR' row shows Labor in the list, opens on
-//      Labor, and Save keeps it labor; a price over the cap is held
+//      Labor, and Save keeps it labor; its price box takes the desktop's keys
 //
 // Needs the desktop source (PTT_DESKTOP_SRC) and PyQt5 for part 1, Chrome
 // or Edge for parts 2-3: what is missing SKIPS (exit 2) and says so.
@@ -41,7 +49,7 @@ import { fileURLToPath } from 'node:url';
 import { DESKTOP_SRC, haveDesktopSource, skip } from './config.mjs';
 import { itemPriceOut, itemPriceBelowZero, ITEM_PRICE_BELOW_ZERO, ITEM_PRICE_MAX } from '../js/ui/dialogs.js';
 import { catalogFormPrice } from '../js/ui/catalog.js';
-import { qtCents } from '../js/core/pyformat.js';
+import { qtCents, qtBoxKeys, qtBoxTyped } from '../js/core/pyformat.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.normalize(path.join(here, '..'));
@@ -61,9 +69,10 @@ const eq = (label, got, want) => ok(label, Object.is(got, want) || JSON.stringif
   `got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// ═══ 1. the desktop's boxes, real ones ══════════════════════════════════
-const TYPED = ['-5', '-0.001', '-0', '0', '', '5000000', '999999.995', '999999.994', '1.239', '0.125', '0.625',
-  '0.375', '12.345', '45', '7.60', '0.004', '0.005', '1e3', '2.675', '1000000'];
+// ═══ 1. the desktop's boxes, real ones, typed into by real keys ═══════════
+const TYPED = ['-5', '-0.001', '-0', '0', '', '5000000', '999999.995', '999999.994', '999999.99', '1.239', '0.125',
+  '0.625', '0.375', '12.345', '45', '7.60', '0.004', '0.005', '1e3', '2.675', '1000000', '-0.125', '-250.005',
+  '1,000.5', '+5', ' 12', '1.2.3', '-', '.', '-.', '.5', '00012', '1e', 'abc', '5-', '--5'];
 let seed = 7;
 const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const RANDOM = [];
@@ -74,13 +83,42 @@ for (let i = 0; i < 200000; i += 1) {
       : k === 2 ? Math.round((rnd() - 0.5) * 2000) / 8
         : (rnd() - 0.5) * 2 * 10 ** Math.floor(rnd() * 16 - 5));
 }
+// what he could type, a key at a time: digits mostly, points and minus
+// signs anywhere, and the keys that are no part of a price here (a
+// generator of their own: the one above repeats after ~10,000 draws)
+let kseed = 20261207;
+const krnd = () => {
+  kseed = (kseed + 0x6D2B79F5) | 0;
+  let x = Math.imul(kseed ^ (kseed >>> 15), 1 | kseed);
+  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+  return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+};
+const digit = () => String(Math.floor(krnd() * 10));
+const KEYSET = new Set();
+while (KEYSET.size < 6000) {
+  let s = '';
+  for (let n = 1 + Math.floor(krnd() * 10), j = 0; j < n; j += 1) {
+    const r = krnd();
+    s += r < 0.62 ? digit() : r < 0.76 ? '.' : r < 0.86 ? '-' : r < 0.89 ? ',' : r < 0.92 ? ' '
+      : r < 0.95 ? 'e' : r < 0.98 ? '+' : 'x';
+  }
+  KEYSET.add(s);
+}
+// ...and long runs of digits, where the box stops at $999,999
+while (KEYSET.size < 6600) {
+  let s = (krnd() < 0.3 ? '-' : '');
+  for (let n = 5 + Math.floor(krnd() * 5), j = 0; j < n; j += 1) s += digit();
+  if (krnd() < 0.5) { s += '.'; for (let n = 1 + Math.floor(krnd() * 3), j = 0; j < n; j += 1) s += digit(); }
+  KEYSET.add(s);
+}
+const KEYS = [...KEYSET].filter(s => !TYPED.includes(s));
 const T = await new Promise((res, rej) => {
   const p = execFile('python', ['-B', path.join(here, 'dialogs-price-python-truth.py'), DESKTOP_SRC],
     { maxBuffer: 1 << 28 }, (err, out, errText) => {
       if (!String(out || '').trim()) rej(new Error(errText || String(err)));
       else res(JSON.parse(out));
     });
-  p.stdin.end(JSON.stringify({ typed: TYPED, random: RANDOM }));
+  p.stdin.end(JSON.stringify({ typed: TYPED, keys: KEYS, random: RANDOM }));
 });
 if (T.skip) skip(T.skip);
 if (T.error) {
@@ -88,25 +126,65 @@ if (T.error) {
   log('\n1 check FAILED');
   process.exit(1);
 }
-log('-- 1. the price an item form keeps == a real QDoubleSpinBox set up as the desktop\'s --');
+log('-- 1. the price a form keeps == a real QDoubleSpinBox set up as the desktop\'s, the same keys typed into it --');
 for (const k of ['item', 'slope', 'distance', 'catalog']) {
   eq(`the desktop's ${k} price box is $0.00 to $999,999.00, 2 places (as this app holds it)`,
     [T.setups[k].lo, T.setups[k].hi, T.setups[k].dec], [0, ITEM_PRICE_MAX, 2]);
 }
 /** A price box as a form leaves it: opened on `shown`, holding `value`. */
 const boxOf = (value, shown) => ({ value, dataset: { shown } });
-for (const t of TYPED) {
-  const want = T.typed[t];
-  // typed over a box that opened on another price (touched)
+const MAX = ITEM_PRICE_MAX;
+/** Every web reading of `t` typed into a box that opened on 17.50, against
+ *  the desktop's boxes (`want`: [text shown, value held] per box). Returns
+ *  the failures as [what, web, desktop]. */
+function readings(t, want, kinds) {
+  const bad = [];
+  const same = (what, web, desk) => {
+    if (!(Object.is(web + 0, desk + 0))) bad.push([what, web, desk]);
+  };
   const b = boxOf(t, '17.5');
-  for (const k of ['item', 'slope', 'distance']) {
-    eq(`typed ${JSON.stringify(t)}: itemPriceOut == the desktop's ${k} box`, itemPriceOut(b, 17.5) + 0, want[k]);
+  const refused = itemPriceBelowZero(b);
+  // his decision: refused exactly when the keys make a price below zero
+  // (in a box that lets a minus in: the desktop's credit box, same keys)
+  if (refused !== (want.credit[1] < 0)) bad.push(['item form refuses it', refused, want.credit[1] < 0]);
+  if (!refused) for (const k of kinds) same(`itemPriceOut (${k} box)`, itemPriceOut(b, 17.5), want[k][1]);
+  same('catalogFormPrice', catalogFormPrice(t, 17.5), want.catalog[1]);
+  same("a counted line's box price (qtBoxTyped 0..999999)", qtBoxTyped(t, 0, MAX, 17.5), want.linebox[1]);
+  same("any other line's price, a credit allowed (qtBoxTyped -999999..999999)", qtBoxTyped(t, -MAX, MAX, 17.5),
+    want.credit[1]);
+  // the text the box shows: the same keys taken (the desktop's box keeps a
+  // comma, a space or a '+' that changes no number; the iPad's refuses them)
+  if (/^[0-9.-]*$/.test(t)) {
+    if (qtBoxKeys(t, 0, MAX) !== want.linebox[0]) bad.push(['shows (0..999999)', qtBoxKeys(t, 0, MAX), want.linebox[0]]);
+    if (qtBoxKeys(t, -MAX, MAX) !== want.credit[0]) {
+      bad.push(['shows (-999999..999999)', qtBoxKeys(t, -MAX, MAX), want.credit[0]]);
+    }
   }
-  eq(`typed ${JSON.stringify(t)}: catalogFormPrice == the catalog form's round(e_price.value(), 2)`,
-    catalogFormPrice(t) + 0, want.catalog);
-  eq(`typed ${JSON.stringify(t)}: refused exactly when below zero`, itemPriceBelowZero(b),
-    Number(t) < 0);
+  return bad;
 }
+for (const t of TYPED) {
+  const bad = readings(t, T.typed[t], ['item', 'slope', 'distance']);
+  ok(`typed ${JSON.stringify(t)}: the item forms, the catalog form and the line form keep what the desktop's boxes hold`
+    + ` (${T.typed[t].item[1]} on an item, ${T.typed[t].credit[1]} on a credit line)`, bad.length === 0, bad);
+}
+{
+  let bad = 0;
+  let first = '';
+  let refusedN = 0;
+  for (const t of KEYS) {
+    const b = readings(t, T.keys[t], ['item']);
+    if (itemPriceBelowZero(boxOf(t, '17.5'))) refusedN += 1;
+    if (b.length) { bad += 1; if (!first) first = `${JSON.stringify(t)}: ${JSON.stringify(b)}`; }
+  }
+  ok(`...and on ${KEYS.length.toLocaleString('en-US')} random texts typed key by key`, bad === 0, `${bad} differ; first ${first}`);
+  ok('...among them refused minus prices, and kept ones', refusedN > 300 && refusedN < KEYS.length - 3000, String(refusedN));
+}
+// the named cases, said plainly
+eq('typed 1.239 on an item: 1.23, the third decimal refused (not 1.24)', T.typed['1.239'].item, ['1.23', 1.23]);
+eq('typed 0.125: 0.12 (not 0.13)', itemPriceOut(boxOf('0.125', '17.5'), 17.5), 0.12);
+eq('typed 5000000: 500000, the seventh digit refused (not 999,999)', itemPriceOut(boxOf('5000000', '17.5'), 17.5), 500000);
+eq('a box emptied keeps what it held', [T.typed[''].item[1], itemPriceOut(boxOf('', '17.5'), 17.5)], [17.5, 17.5]);
+eq('-0.125 on a credit line: -0.12', qtBoxTyped('-0.125', -MAX, MAX, 0), -0.12);
 {
   let bad = 0;
   let first = '';
@@ -115,7 +193,7 @@ for (const t of TYPED) {
     const g = qtCents(v);
     if (!(g === w || (g === 0 && w === 0))) { bad += 1; if (!first) first = `${v}: web ${g}, Qt ${w}`; }
   });
-  ok(`qtCents == QDoubleSpinBox(2 places) on ${RANDOM.length.toLocaleString('en-US')} numbers, exact halves among them`,
+  ok(`qtCents == QDoubleSpinBox.setValue (a price the program puts in a box) on ${RANDOM.length.toLocaleString('en-US')} numbers, exact halves among them`,
     bad === 0, `${bad} differ; first ${first}`);
   const halves = RANDOM.filter(v => Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-9 && Math.round(Math.abs(v) * 1000) % 10 === 5);
   ok('...with exact half cents in the set (where Python\'s round and Qt part)', halves.length > 1000, String(halves.length));
@@ -128,6 +206,9 @@ for (const [stored, shown, want] of [[-3, '-3', -3], [-250.005, '-250.005', -250
   eq(`untouched on ${JSON.stringify(stored)}: not refused`, itemPriceBelowZero(b), false);
 }
 eq('a stored -3 retyped as -3 is refused (typed, not left)', itemPriceBelowZero(boxOf('-3', '-3.0')), true);
+eq('the catalog form left as it opened on 12.345 keeps what the desktop\'s box opened on (setValue: 12.35)',
+  catalogFormPrice('12.345', 12.345, '12.345'), 12.35);
+eq('...on 1,250,000: $999,999.00', catalogFormPrice('1250000', 1250000, '1250000'), 999999);
 
 // ═══ 2-3. real keys in headless Chrome ════════════════════════════════════
 const CHROMES = [process.env.CHROME,
@@ -285,14 +366,20 @@ try {
       focus: document.activeElement === p, under: !!h && h.previousElementSibling === p && p.type === 'number',
       layers: document.querySelectorAll('#modal .modal-layer').length }; })()`);
 
+  // every form with a price box, opened on an item stored at `uc`
+  const STORED_FORMS = [
+    ['an area\'s Properties (askItem, existing)', uc => `__D.askItem({ type: 'area', existing: { name: 'Slab', unit_cost: ${uc} } })`],
+    ['a measurement (askItem, distance)', uc => `__D.askItem({ type: 'distance', existing: { name: 'Run', unit_cost: ${uc} } })`],
+    ['a count\'s Properties (askItem, count)', uc => `__D.askItem({ type: 'count', existing: { name: 'Outlets', unit_cost: ${uc} } })`],
+    ['a slope roof (askSlopeRoof)', uc => `__D.askSlopeRoof({ flatArea: 100, existing: { name: 'Roof', unit_cost: ${uc} } })`],
+    ['a tile (askTile)', uc => `__D.askTile({ tileWIn: 12, tileHIn: 12, groutIn: 0.125, pattern: 'grid', wastePct: 10, tilesPerBox: 0, areaFt2: 100, existing: { name: 'Floor T', unit_cost: ${uc} } })`],
+    ['an item not on a sheet (askStandalone)', uc => `__D.askStandalone({ name: 'Glue', qty: 1, unit: 'each', unit_cost: ${uc} })`],
+  ];
   const FORMS = [
     ['a new area (askItem)', `__D.askItem({ type: 'area' })`, null],
-    ['an area\'s Properties (askItem, existing)', `__D.askItem({ type: 'area', existing: { name: 'Slab', unit_cost: 2.5 } })`, null],
-    ['a measurement (askItem, distance)', `__D.askItem({ type: 'distance', existing: { name: 'Run', unit_cost: 0 } })`, null],
-    ['a slope roof (askSlopeRoof)', `__D.askSlopeRoof({ flatArea: 100, existing: { name: 'Roof', unit_cost: 1 } })`, null],
-    ['a tile (askTile)', `__D.askTile({ tileWIn: 12, tileHIn: 12, groutIn: 0.125, pattern: 'grid', wastePct: 10, tilesPerBox: 0, areaFt2: 100, existing: { name: 'Floor T', unit_cost: 3 } })`, null],
+    ...STORED_FORMS.map(([what, opener]) => [what, opener(2.5), null]),
     ['a count (askCountItem)', `__D.askCountItem({ existing: [] })`, 'Outlets'],
-    ['an item not on a sheet (askStandalone)', `__D.askStandalone(null)`, 'Glue'],
+    ['a new item not on a sheet (askStandalone)', `__D.askStandalone(null)`, 'Glue'],
   ];
   const priceOfAnswer = a => (a && a.spec ? a.spec.unit_cost : a && a.unit_cost);
   log('-- 2. every item form: a minus price refused and said, by real keys --');
@@ -305,7 +392,7 @@ try {
       await type(nameText);
     }
     await retype(PRICE, '-5');
-    await click(button(what.includes('count') ? 'Start counting' : 'OK'));
+    await click(button(what.includes('askCountItem') ? 'Start counting' : 'OK'));
     await sleep(200);
     let s = await hintState();
     const stillOpen = await evaluate('window.__res === undefined');
@@ -320,9 +407,11 @@ try {
     s = await hintState();
     eq(`${what}: typing in the box takes the line down`, s.shown, false);
     await retype(PRICE, '5000000');
-    await click(button(what.includes('count') ? 'Start counting' : 'OK'));
+    eq(`${what}: 5000000 typed: the seventh digit is refused as it is typed, as on the desktop`,
+      await evaluate(`(${PRICE}).value`), '500000');
+    await click(button(what.includes('askCountItem') ? 'Start counting' : 'OK'));
     const got = await answer();
-    eq(`${what}: 5,000,000 typed: the form closes with $999,999.00, the desktop's most`, priceOfAnswer(got), 999999);
+    eq(`${what}: ...and the form closes with what the box shows, $500,000.00`, priceOfAnswer(got), 500000);
   }
   // Enter does what OK does
   await open(`__D.askItem({ type: 'area', existing: { name: 'Deck', unit_cost: 4 } })`);
@@ -332,21 +421,43 @@ try {
   await sleep(200);
   eq('Enter on -250 in an area\'s form: refused too', [await evaluate('window.__res === undefined'), (await hintState()).shown], [true, true]);
   await retype(PRICE, '0.125');
+  eq('...0.125 typed: the third decimal is refused as it is typed (0.12), as on the desktop',
+    await evaluate(`(${PRICE}).value`), '0.12');
   await press('Enter');
-  eq('...Enter on 0.125: $0.13, as the desktop\'s box holds it', priceOfAnswer(await answer()), 0.13);
-  // untouched: the stored price exactly, never refused
-  for (const [stored, label] of [[-3, '-3'], [12.345, '12.345'], [1250000, '1250000']]) {
-    await open(`__D.askItem({ type: 'area', existing: { name: 'Old', unit_cost: ${stored} } })`);
-    await sleep(200);
-    eq(`an item stored at ${label}: its box opens on ${label}`, await evaluate(`(${PRICE}).value`), label);
-    await click(button('OK'));
-    eq(`...OK with the box untouched keeps ${label} exactly (a rename never rewrites money)`,
-      priceOfAnswer(await answer()), stored);
-  }
-  await open(`__D.askStandalone({ name: 'Old', qty: 1, unit: 'each', unit_cost: -3 })`);
+  eq('...Enter on it: $0.12, what the box shows', priceOfAnswer(await answer()), 0.12);
+  // a letter is no key of a price: 1e3 typed is 13 (the desktop's box refuses the e)
+  await open(`__D.askItem({ type: 'area', existing: { name: 'Deck', unit_cost: 4 } })`);
   await sleep(200);
+  await retype(PRICE, '1e3');
+  eq('1e3 typed: the e is not taken, the box shows 13', await evaluate(`(${PRICE}).value`), '13');
   await click(button('OK'));
-  eq('an item not on a sheet stored at -3, untouched: OK keeps -3', priceOfAnswer(await answer()), -3);
+  eq('...and OK keeps 13', priceOfAnswer(await answer()), 13);
+  // untouched: the stored price exactly, never refused -- on every form
+  for (const [what, opener] of STORED_FORMS) {
+    for (const [stored, label] of [[-3, '-3'], [12.345, '12.345'], [1250000, '1250000']]) {
+      await open(opener(stored));
+      await sleep(200);
+      const shown = await evaluate(`(${PRICE}).value`);
+      await click(button('OK'));
+      eq(`${what} stored at ${label}: its box opens on ${label}, and OK with it untouched keeps ${label} exactly `
+        + '(a rename never rewrites money)', [shown, priceOfAnswer(await answer())], [label, stored]);
+    }
+  }
+
+  // ═══ 2b. a material line's price box takes the same keys ═══════════════
+  log('-- 2b. a material line\'s price box takes the desktop\'s keys --');
+  await evaluate(`(async () => { window.__A = await import('/js/ui/assemblies.js'); return true; })()`);
+  const LINE_PRICE = `[...${LAYER}.querySelectorAll('input[type=number]')].find(i => i.previousElementSibling && /Unit cost|Box price/.test(i.previousElementSibling.textContent))`;
+  for (const [typed, shows, keeps] of [['-0.125', '-0.12', -0.12], ['5000000', '500000', 500000], ['12.345', '12.34', 12.34]]) {
+    await open(`__A.editLine({ value: 1 }, { name: 'Credit', unit: 'each', unit_cost: 5, qty: 1 }, 'each')`);
+    await sleep(250);
+    await retype(LINE_PRICE, typed);
+    const box = await evaluate(`(${LINE_PRICE}).value`);
+    await click(button('OK'));
+    const got = await answer();
+    eq(`a line's price ${typed} typed: the box shows ${shows} and OK keeps ${keeps}, as the desktop's credit box`,
+      [box, got && got.unit_cost], [shows, keeps]);
+  }
 
   // ═══ 3. the catalog editor ═══════════════════════════════════════════
   log('-- 3. the catalog: a LABOR row is labor in the list, the editor and on Save; its price is the desktop\'s box --');
@@ -370,12 +481,13 @@ try {
   eq('a double-click on the LABOR row opens its editor on Labor', await evaluate(`${LAYER}.querySelector('select').value`), 'labor');
   const catPrice = `${LAYER}.querySelector('input[type=number]')`;
   await retype(catPrice, '1250000');
+  eq('a price of 1250000 typed: the seventh digit is refused as it is typed', await evaluate(`(${catPrice}).value`), '125000');
   await click(button('Save'));
   await sleep(400);
   const stored = () => evaluate(`JSON.parse(localStorage.getItem('ptt.catalog.user.v1')).items`);
   let mine = await stored();
   eq('Save keeps it labor', (mine.find(i => i.code === 'LAB1') || {}).kind, 'labor');
-  eq('...and a price of 1,250,000 typed is $999,999.00, the catalog form\'s most', (mine.find(i => i.code === 'LAB1') || {}).price, 999999);
+  eq('...and the price the box shows, $125,000.00', (mine.find(i => i.code === 'LAB1') || {}).price, 125000);
   await click(rowOf('SP1'), 2);
   await sleep(200);
   eq('the "Labor & Material" row opens on Material (the desktop reads it material everywhere)',
@@ -384,9 +496,16 @@ try {
   await click(button('Save'));
   await sleep(400);
   mine = await stored();
-  eq('...its price typed 0.125 is $0.13, as the desktop\'s box holds it', (mine.find(i => i.code === 'SP1') || {}).price, 0.13);
+  eq('...its price typed 0.125 is $0.12: the third decimal refused, as the desktop\'s box does', (mine.find(i => i.code === 'SP1') || {}).price, 0.12);
+  await click(rowOf('LAB2'), 2);
+  await sleep(200);
+  await click(button('Save'));
+  await sleep(400);
+  mine = await stored();
+  eq('a row saved with its price box untouched keeps its price', (mine.find(i => i.code === 'LAB2') || {}).price, 30);
   const errors = await evaluate('window.__errors || []');
   eq('no page errors', errors, []);
+
 } catch (err) {
   fails += 1;
   log(`FAIL the browser check could not run: ${err && err.stack || err}`);
@@ -394,5 +513,5 @@ try {
 
 log(fails
   ? `\n${fails} of ${checks} checks FAILED`
-  : `\nAll ${checks} checks pass -- an item's price box is the desktop's, a minus price is refused and said, and a LABOR catalog row stays labor (real QDoubleSpinBox; real keys in headless Chrome, synthetic: no iPad)`);
+  : `\nAll ${checks} checks pass -- a price box keeps what the desktop's keeps for the same keys, a minus item price is refused and said, and a LABOR catalog row stays labor (real QDoubleSpinBox by real keys; real keys in headless Chrome, synthetic: no iPad)`);
 await finish(fails ? 1 : 0);

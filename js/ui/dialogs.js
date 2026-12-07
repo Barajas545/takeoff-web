@@ -10,7 +10,7 @@ import { FLOOR_LEVEL_PRESETS, CATEGORY_PRESETS } from './items-panel.js';
 import { UNIT_CODES, UNITS, parseFeet, formatFtIn, DISTANCE_PRECISIONS } from '../core/units.js';
 import { TILE_PATTERNS, TILE_SIZE_PRESETS, tilePatternWaste } from '../tools/controller.js';
 import { classChoicesFrom, classClean, classNameProblem } from '../core/classify.js';
-import { pyFixed, pyIntStr, qtCents } from '../core/pyformat.js';
+import { pyFixed, pyIntStr, qtBoxRead, qtBoxTyped } from '../core/pyformat.js';
 import { isLaborCost } from '../core/framing-lines.js';
 
 const host = () => document.getElementById('modal');
@@ -150,12 +150,57 @@ function input(value = '', type = 'text', attrs = {}) {
   return i;
 }
 
+// ── a price box that takes the keys the desktop's takes ───────────────────
+//
+// Every price box on the desktop is a QDoubleSpinBox of 2 places: a key it
+// cannot take is refused as he types it -- a third decimal (0.125 stays
+// 0.12), a seventh whole digit past $999,999 (5000000 stays 500000), a minus
+// on a box that stops at $0.00, a letter. The iPad's boxes do the same, so
+// what he sees is what is kept (qtBoxRead decides; tests/dialogs-price
+// checks it against a real box by real keys).
+
+/**
+ * Hold `box` (an <input type=number>) to what a desktop price box of lo..hi
+ * would take, key by key: a key that makes a text the desktop's validator
+ * refuses is undone, and the box shows what it showed before. (The number
+ * box reads '-' or '.' on the way as no number; after nothing that is the
+ * desktop's "on the way" too, after a number it is a refused key.)
+ */
+export function holdAsDesktopBox(box, lo, hi) {
+  let held = String(box.value ?? '');
+  box.addEventListener('beforeinput', e => {
+    // a letter, 'e', a space or a comma: never part of a price here; nor
+    // '+' (the desktop's box takes a leading one, which means nothing; the
+    // number box cannot be read with one in it)
+    if (typeof e.data === 'string' && /[^0-9.-]/.test(e.data)) e.preventDefault();
+  });
+  box.addEventListener('input', e => {
+    const text = String(box.value ?? '');
+    if (text === '') {
+      const bad = !!(box.validity && box.validity.badInput);
+      if (bad && held !== '' && String(e.inputType || 'insert').startsWith('insert')) {
+        box.value = held;
+        return;
+      }
+      held = '';
+      return;
+    }
+    if (qtBoxRead(text, lo, hi).state === 'invalid') {
+      box.value = held;
+      return;
+    }
+    held = text;
+  });
+  return box;
+}
+
 // ── an item's own price ───────────────────────────────────────────────────
 //
 // The price box on every item form (area, roof, tile, count, measurement,
-// item not on a sheet) holds what the desktop's holds: to the cent, $0.00 to
-// $999,999.00 (ItemPropertiesDialog's QDoubleSpinBox, 0..999999, 2 places).
-// Two things the web does on top, his decision of 2026-12-07:
+// item not on a sheet) holds what the desktop's holds when the same keys are
+// typed: to the cent, $0.00 to $999,999.00 (ItemPropertiesDialog's
+// QDoubleSpinBox, 0..999999, 2 places). Two things the web does on top, his
+// decision of 2026-12-07:
 //   · a price typed below zero is REFUSED, with a line under the box saying
 //     where a credit goes -- the desktop's box cannot take a minus at all,
 //     and a minus item price left the item unpriced in every report without
@@ -177,6 +222,9 @@ function priceBox(form, stored) {
   // what the box SHOWS, after the browser's own reading of the text: the
   // test of "left as it opened"
   box.dataset.shown = box.value;
+  // the desktop's keys -- with a minus let in, so that it can be refused on
+  // OK with a line saying why (his decision) rather than vanish at the key
+  holdAsDesktopBox(box, -ITEM_PRICE_MAX, ITEM_PRICE_MAX);
   const why = el('div', 'hint');
   why.dataset.role = 'price-refused';
   why.style.color = 'var(--warn)';
@@ -193,29 +241,38 @@ function priceUntouched(box) {
   return shown !== undefined && String(box.value ?? '') === shown;
 }
 
+/** The number the keys in an item's price box make (the desktop's keys,
+ *  a minus let in), or null when they make none ('', '-', '.'). */
+function itemPriceTyped(box) {
+  return qtBoxTyped(box.value, -ITEM_PRICE_MAX, ITEM_PRICE_MAX, null);
+}
+
 /** Is a price below zero typed in the box? (A box left as it opened is
  *  never refused: it keeps what is stored.) */
 export function itemPriceBelowZero(box) {
   if (priceUntouched(box)) return false;
-  const n = Number(String(box.value ?? '').trim());
-  return Number.isFinite(n) && n < 0;
+  const v = itemPriceTyped(box);
+  return v !== null && v < 0;
 }
 
 /**
  * The price an item form keeps for its box: the stored price exactly when
- * the box was left as it opened; else the typed number to the cent, $0.00 to
- * $999,999.00, as the desktop's box holds it (a typed 1.239 is 1.24, 0.125
- * is 0.13 -- Qt's half, not Python's -- a typed 5000000 is 999999; nothing
- * typed is 0).
+ * the box was left as it opened, or when the keys typed in it make no number
+ * (emptied, a lone '-': the desktop's box keeps what it held); else what the
+ * desktop's box holds after the same keys -- a typed 1.239 is 1.23 and 0.125
+ * is 0.12 (the third decimal is refused, not rounded), 5000000 is 500000
+ * (the seventh digit is refused), $0.00 to $999,999.00.
  */
 export function itemPriceOut(box, stored) {
-  if (priceUntouched(box)) {
+  const kept = () => {
     if (typeof stored === 'number') return stored;
     const s = Number(stored ?? 0);
     return Number.isFinite(s) ? s : 0;
-  }
-  const v = qtCents(String(box.value ?? '').trim() || 0);
-  return Math.min(Math.max(v, 0), ITEM_PRICE_MAX);
+  };
+  if (priceUntouched(box)) return kept();
+  const v = itemPriceTyped(box);
+  if (v === null) return kept();
+  return Math.min(Math.max(v, 0), ITEM_PRICE_MAX) + 0;
 }
 
 /** The third check on OK (beside the name's): a minus price keeps the form

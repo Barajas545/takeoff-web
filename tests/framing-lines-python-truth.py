@@ -862,6 +862,8 @@ AIDD = build_class("AssociatedItemDialog", AID)
 try:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PyQt5.QtWidgets import QApplication as _QApp, QDoubleSpinBox as _QDSB
+    from PyQt5.QtTest import QTest as _QTest
+    from PyQt5.QtCore import Qt as _Qt
     _QAPP = _QApp.instance() or _QApp([])
     SPIN_KIND = "qt"
 except Exception:  # noqa: BLE001 -- no Qt here: Qt's own rule, by Decimal
@@ -870,22 +872,74 @@ except Exception:  # noqa: BLE001 -- no Qt here: Qt's own rule, by Decimal
 
 
 class _Spin:
-    """QDoubleSpinBox(decimals 2, lo..hi): it holds what it is given to the
-    cent, then within its range."""
-    def __init__(self, v, lo=0.0, hi=999999.0):
+    """The line form's price box: a QDoubleSpinBox of 2 places, lo..hi,
+    prefix "$ ", opened on `v` (setValue, as AssociatedItemDialog opens it).
+    `typed` is the text he typed into it, emptied, by real keys (None: left
+    as it opened): a key its validator refuses is not taken (1.239 is 1.23,
+    5000000 is 500000), and OK reads it (interpretText -- keys that make no
+    number leave the value it opened on)."""
+    def __init__(self, v, lo=0.0, hi=999999.0, typed=None):
         if _QDSB is not None:
             sb = _QDSB()
             sb.setRange(lo, hi)
             sb.setDecimals(2)
+            sb.setPrefix("$ ")
             sb.setValue(float(v))
+            if typed is not None:
+                sb.show()
+                sb.setFocus()
+                le = sb.lineEdit()
+                le.selectAll()
+                _QTest.keyClick(le, _Qt.Key_Backspace)
+                if typed:
+                    _QTest.keyClicks(le, typed)
+                sb.interpretText()
+                sb.hide()
             self.v = sb.value()
+            sb.deleteLater()
         else:
             from decimal import Decimal, ROUND_HALF_UP
             c = float(Decimal(float(v)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
             self.v = min(max(c, lo), hi)
+            if typed is not None:
+                k = _keys_model(typed, lo, hi)
+                if k is not None:
+                    self.v = k
 
     def value(self):
         return self.v
+
+
+def _read_model(s, lo, hi):
+    """No PyQt5 here: Qt 5's QDoubleSpinBox validator (2 places), by hand."""
+    s = s.strip()
+    if s == "":
+        return "inter", None
+    if s == "." or (hi >= 0 and s == "+") or (lo <= 0 and s == "-"):
+        return "inter", None
+    if len(s) == 2 and s[1] == "." and ((hi >= 0 and s[0] == "+") or (lo <= 0 and s[0] == "-")):
+        return "inter", None
+    dot = s.find(".")
+    if dot != -1 and len(s) - dot > 3:
+        return "bad", None
+    import re as _re
+    if not _re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)", s):
+        return "bad", None
+    n = float(s)
+    if lo <= n <= hi:
+        return "ok", n
+    if (n >= 0 and n > hi) or (n < 0 and n < lo):
+        return "bad", None
+    return "inter", None
+
+
+def _keys_model(typed, lo, hi):
+    t = ""
+    for ch in typed:
+        if ch in "0123456789.+-" and _read_model(t + ch, lo, hi)[0] != "bad":
+            t += ch
+    st, n = _read_model(t, lo, hi)
+    return n if st == "ok" else None
 
 
 class _Text:
@@ -916,7 +970,8 @@ for uc, typeds in [(-250.005, [None, "-250", "-250.00", "-250.01", "5000000", "-
                    (1.254, [None, "1.25", "1.26", "1.254"]),
                    (12.5, [None, "12.50", "12.505", "-3"]),
                    (0.0, [None, "0.625", "-0.625", "999999.995"]),
-                   (2000000, [None, "999999", "1999999"])]:
+                   (2000000, [None, "999999", "1999999"]),
+                   (5.0, [None, "1.239", "0.125", "-0.125", "12.345", "5000000", "-", "1e3", "+5", "+-6", "abc"])]:
     for typed in typeds:
         form_cases.append({"ex": {"name": "Credit", "unit": "each", "unit_cost": uc}, "typed": typed,
                            "unit": "each"})
@@ -927,7 +982,7 @@ for c in form_cases:
     d._uc_in = float(ex.get("unit_cost", 0.0) or 0.0)
     rng = (0.0, 999999.0) if d._box_of else (-999999.0, 999999.0)
     d._cost_shown = _Spin(NS["_counted_box_price"](ex) if d._box_of else d._uc_in, *rng).value()
-    d._cost_spin = _Spin(d._cost_shown if c["typed"] is None else (c["typed"] or 0), *rng)
+    d._cost_spin = _Spin(d._cost_shown, *rng, typed=c["typed"])
     d._unit = _Text(c["unit"])
     c["shown"] = d._cost_shown
     c["out"] = d._unit_cost_out()

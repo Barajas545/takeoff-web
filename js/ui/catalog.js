@@ -16,7 +16,7 @@
 // price list overrides the generic figures without editing the shipped file.
 
 import * as D from './dialogs.js';
-import { pyRound, pyMoney, pyIntStr, pyFixed, qtCents } from '../core/pyformat.js';
+import { pyRound, pyMoney, pyIntStr, pyFixed, qtCents, qtBoxTyped } from '../core/pyformat.js';
 import { isLaborCost } from '../core/framing-lines.js';
 
 const CATALOG_URL = new URL('../../data/materials_catalog.json', import.meta.url);
@@ -162,15 +162,26 @@ export function catalogPrice(v) {
   return Number.isFinite(f) ? pyRound(f, 2) : 0;
 }
 
+/** The catalog item form's price box: $0.00 to $999,999.00, 2 places
+ *  (desktop catalog_item_form e_price). */
+export const CATALOG_PRICE_MAX = 999999;
+
 /**
- * The price the catalog's own item form keeps: what its box holds, $0.00 to
- * $999,999.00 to the cent, a half cent away from zero as Qt's box rounds it
- * (desktop catalog_item_form: QDoubleSpinBox 0..999999, 2 places, saved as
- * round(e_price.value(), 2)). The import keeps catalogPrice as it is
- * (_catalog_price does not clamp).
+ * The price the catalog's own item form keeps (desktop catalog_item_form:
+ * round(e_price.value(), 2)). The box opens on the row's price as the
+ * desktop's box holds a price put in it (setValue: to the cent, a half cent
+ * away from zero, within $0.00..$999,999.00); left as it opened (`typed` ==
+ * `shown`), or typed into with keys that make no number, that is the price.
+ * Typed, it is what the desktop's box holds after the same keys: a third
+ * decimal and a seventh whole digit refused, a minus not taken. The import
+ * keeps catalogPrice as it is (_catalog_price does not clamp).
  */
-export function catalogFormPrice(v) {
-  return Math.min(Math.max(qtCents(String(v ?? '').trim() || 0), 0), 999999);
+export function catalogFormPrice(typed, stored = 0, shown = undefined) {
+  const n = typeof stored === 'number' ? stored : catalogPrice(stored);   // float(price) on the desktop
+  const opened = Math.min(Math.max(qtCents(n), 0), CATALOG_PRICE_MAX) + 0;
+  const text = String(typed ?? '');
+  if (shown !== undefined && text === String(shown)) return opened;
+  return qtBoxTyped(text, 0, CATALOG_PRICE_MAX, opened);
 }
 
 /** A catalog row's kind as stored by this app: 'labor' or 'material', read
@@ -474,6 +485,8 @@ async function editItem(existing, refresh) {
     const unit = D.field(form, 'Unit', D.input(ex.unit || 'EA'));
     const price = D.field(form, 'Price',
       D.input(String(catalogPrice(ex.price) || ''), 'number', { step: '0.01', min: '0' }));
+    const priceOpened = price.value;
+    D.holdAsDesktopBox(price, 0, CATALOG_PRICE_MAX);
     const trade = D.field(form, 'Trade', D.input(ex.trade || ''));
     const group = D.field(form, 'Group', D.input(ex.group || ''));
     // 'Labor', 'LABOR' or ' labor ' opens on Labor (the one rule): a
@@ -498,7 +511,7 @@ async function editItem(existing, refresh) {
             name: n,
             code: code.value.trim().toUpperCase(),
             unit: unit.value.trim().toUpperCase() || 'EA',
-            price: catalogFormPrice(price.value),
+            price: catalogFormPrice(price.value, ex.price, priceOpened),
             trade: trade.value.trim(),
             group: group.value.trim(),
             kind: kind.value,

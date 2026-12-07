@@ -22,7 +22,7 @@ import {
   rolesOf, roleWords, isPlainRole, EXCLUDED_MARK, LINE_OUT_PREFIX, countedBoxOf, countedBoxPrice, boxPriceWords, countWords, catalogBoxSize,
   QTY_FROM_COUNT_KEY, pyFloat0, isLaborCost,
 } from '../core/framing-lines.js';
-import { pyFixed, qtCents } from '../core/pyformat.js';
+import { pyFixed, qtCents, qtBoxTyped } from '../core/pyformat.js';
 
 /** The "Per <hint>" label, by what the parent measures. */
 const UNIT_HINT = {
@@ -297,14 +297,22 @@ export function openAssemblyManager(item) {
   });
 }
 
+/** The line form's price box: $0.00 to $999,999.00 on a counted line's box
+ *  price, -$999,999.00 to $999,999.00 on any other line, which may be a
+ *  credit (desktop AssociatedItemDialog _cost_spin setRange). */
+export function lineBoxRange(boxOf) {
+  return [boxOf ? 0 : -999999, 999999];
+}
+
 /**
- * A number as a line form's price box holds it (desktop AssociatedItemDialog
- * _cost_spin, 2 places): to the cent, a half cent away from zero as Qt rounds
- * (qtCents); $0.00 to $999,999.00 on a counted line's box price, and down to
- * -$999,999.00 on any other line, which may be a credit.
+ * A number as a line form's price box holds it when the PROGRAM puts it
+ * there (desktop _cost_spin.setValue: the box opening on the line's price, a
+ * catalog pick): to the cent, a half cent away from zero as Qt rounds
+ * (qtCents), within the box's range.
  */
 export function lineBox(v, boxOf) {
-  return Math.min(Math.max(qtCents(v), boxOf ? 0 : -999999), 999999);
+  const [lo, hi] = lineBoxRange(boxOf);
+  return Math.min(Math.max(qtCents(v), lo), hi);
 }
 
 /**
@@ -339,8 +347,13 @@ export function priceOut(ex, typed, unit) {
   const boxOf = countedBoxOf(ex);
   const ucIn = Number(ex.unit_cost || 0) || 0;
   const byBox = !!boxOf && String(unit || '').trim().toUpperCase() === 'EA';
-  const v = lineBox(String(typed ?? '').trim() || 0, boxOf);
-  const shown = lineBox(boxOf ? priceShown(ex) : ucIn, boxOf);
+  // what the box opened holding (set by the program), and what it holds on
+  // OK: the same when he left it; else what the desktop's box holds after
+  // the same keys (a third decimal and a seventh whole digit refused, not
+  // rounded or capped; keys that make no number leave it as it opened)
+  const shown = lineBox(boxOf ? countedBoxPrice(ex) : ucIn, boxOf);
+  const text = String(typed ?? '').trim();
+  const v = text === priceShown(ex) ? shown : qtBoxTyped(text, ...lineBoxRange(boxOf), shown);
   if (boxOf && Math.abs(v - shown) < 1e-9 && (byBox || !ucIn)) return ucIn;
   if (!boxOf && Math.abs(v - shown) < 1e-9) return ucIn;
   if (byBox) return v / boxOf;
@@ -419,9 +432,9 @@ export function editLine(parent, existing, hint) {
           price = 0;
         }
         // (to the cent, as the desktop's box holds it)
-        if (price > 0 && unitUp === 'BOX') unitCostRef.node.value = pyFixed(price, 2);
+        if (price > 0 && unitUp === 'BOX') unitCostRef.node.value = pyFixed(lineBox(price, boxOf), 2);
         else if (price > 0 && (unitUp === 'EA' || unitUp === 'PC')) {
-          unitCostRef.node.value = pyFixed(price * boxOf, 2);
+          unitCostRef.node.value = pyFixed(lineBox(price * boxOf, boxOf), 2);
         }
         if (kindRef.node) pickKind(kindRef.node, it.kind);
         updateReadout();
@@ -430,7 +443,8 @@ export function editLine(parent, existing, hint) {
         return;
       }
       const price = price0;
-      if (price > 0 && unitCostRef.node) unitCostRef.node.value = String(price);
+      // (as the desktop's box holds a price put in it: setValue)
+      if (price > 0 && unitCostRef.node) unitCostRef.node.value = String(lineBox(price, boxOf));
       if (unitRef.node) unitRef.node.value = String(it.unit || 'each').toLowerCase();
       if (kindRef.node) pickKind(kindRef.node, it.kind);
       qty.focus();
@@ -468,6 +482,8 @@ export function editLine(parent, existing, hint) {
     const unitCost = D.field(form, boxOf ? 'Box price' : 'Unit cost',
       D.input(priceShown(ex), 'number', { step: '0.01', min: '0' }));
     unitCostRef.node = unitCost;
+    // ...and takes the keys the desktop's box takes
+    D.holdAsDesktopBox(unitCost, ...lineBoxRange(boxOf));
     const costLabel = unitCost.previousElementSibling;
     if (boxOf) {
       // A counted line's unit is the count's (EA): a unit typed over it
