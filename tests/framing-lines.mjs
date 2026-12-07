@@ -171,6 +171,8 @@ for (const t of T.saidTruth) {
   ok('_job_box_said == jobBoxSaid', got === t.said, `${got}\n         vs ${t.said}`);
 }
 
+console.log(`-- 3d. the line form's price box (desktop _unit_cost_out; the box: ${T.spinKind === 'qt'
+  ? 'a real QDoubleSpinBox' : "Qt's rule by Decimal, no PyQt5 here"}) --`);
 for (const c of T.formCases) {
   // the box as it opens, then what OK keeps (untouched: the box as shown)
   const shown = priceShown(c.ex);

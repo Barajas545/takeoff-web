@@ -855,11 +855,34 @@ shelf_truth = dict(F.BOX)
 AIDD = build_class("AssociatedItemDialog", AID)
 
 
+# The line form's price box is a QDoubleSpinBox of 2 places: 0..999,999 on a
+# counted line's box price, -999,999..999,999 on any other line (a credit;
+# AssociatedItemDialog.__init__ setRange). A REAL one when PyQt5 is here: it
+# rounds a half cent away from zero (0.125 -> 0.13), not as Python's round().
+try:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt5.QtWidgets import QApplication as _QApp, QDoubleSpinBox as _QDSB
+    _QAPP = _QApp.instance() or _QApp([])
+    SPIN_KIND = "qt"
+except Exception:  # noqa: BLE001 -- no Qt here: Qt's own rule, by Decimal
+    _QDSB = None
+    SPIN_KIND = "model"
+
+
 class _Spin:
-    """QDoubleSpinBox(decimals 2, 0..999999): it holds what it is given to
-    the cent."""
-    def __init__(self, v):
-        self.v = min(max(round(float(v), 2), 0.0), 999999.0)
+    """QDoubleSpinBox(decimals 2, lo..hi): it holds what it is given to the
+    cent, then within its range."""
+    def __init__(self, v, lo=0.0, hi=999999.0):
+        if _QDSB is not None:
+            sb = _QDSB()
+            sb.setRange(lo, hi)
+            sb.setDecimals(2)
+            sb.setValue(float(v))
+            self.v = sb.value()
+        else:
+            from decimal import Decimal, ROUND_HALF_UP
+            c = float(Decimal(float(v)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            self.v = min(max(c, lo), hi)
 
     def value(self):
         return self.v
@@ -875,22 +898,36 @@ class _Text:
 
 form_cases = []
 COUNTED = next(m for m in lines if F.is_counted_line(m))
-for uc in [45 / 2500, 55 / 3000, 0.0, None, 1 / 3, 2.675 / 2500, 0.01]:
+# (v37 R2b: 500 and 450 a nail in boxes of 2,500 show $999,999.00 -- left
+# alone they keep their price; 45.125 / 2500 is a half cent on the box)
+for uc in [45 / 2500, 55 / 3000, 0.0, None, 1 / 3, 2.675 / 2500, 0.01, 500, 450, 45.125 / 2500]:
     ex = dict(COUNTED, unit_cost=uc)
     per = NS["_counted_box_of"](ex)
     shown = _Spin(NS["_counted_box_price"](ex)).value()
-    for typed in [None, "45", "45.555", "0", "-3", "10000000", "50.10", "0.004"]:
+    for typed in [None, "45", "45.555", "0", "-3", "10000000", "50.10", "0.004", "999999", "45.125"]:
         form_cases.append({"ex": ex, "typed": typed, "unit": "EA"})
 for typed in ["2.5", "0", "12.75"]:
     form_cases.append({"ex": {"name": "Strap", "unit": "EA", "unit_cost": 1.25}, "typed": typed, "unit": "EA"})
     form_cases.append({"ex": {"name": "Strap", "unit": "each"}, "typed": typed, "unit": "each"})
+# any other line: a credit kept to its own places when left alone, a typed
+# price held to the cent within -999,999..999,999 (v37 R2b)
+for uc, typeds in [(-250.005, [None, "-250", "-250.00", "-250.01", "5000000", "-5000000", "1.239", "0.125",
+                               "-0.125", "", "0"]),
+                   (1.254, [None, "1.25", "1.26", "1.254"]),
+                   (12.5, [None, "12.50", "12.505", "-3"]),
+                   (0.0, [None, "0.625", "-0.625", "999999.995"]),
+                   (2000000, [None, "999999", "1999999"])]:
+    for typed in typeds:
+        form_cases.append({"ex": {"name": "Credit", "unit": "each", "unit_cost": uc}, "typed": typed,
+                           "unit": "each"})
 for c in form_cases:
     ex = c["ex"]
     d = AIDD.__new__(AIDD)
     d._box_of = NS["_counted_box_of"](ex)
     d._uc_in = float(ex.get("unit_cost", 0.0) or 0.0)
-    d._cost_shown = _Spin(NS["_counted_box_price"](ex) if d._box_of else d._uc_in).value()
-    d._cost_spin = _Spin(d._cost_shown if c["typed"] is None else c["typed"])
+    rng = (0.0, 999999.0) if d._box_of else (-999999.0, 999999.0)
+    d._cost_shown = _Spin(NS["_counted_box_price"](ex) if d._box_of else d._uc_in, *rng).value()
+    d._cost_spin = _Spin(d._cost_shown if c["typed"] is None else (c["typed"] or 0), *rng)
     d._unit = _Text(c["unit"])
     c["shown"] = d._cost_shown
     c["out"] = d._unit_cost_out()
@@ -910,5 +947,5 @@ print(json.dumps({
     "boxPriceCases": box_price_cases, "words": WORDS, "wordsTruth": words_truth,
     "catEdge": CAT_EDGE, "catTruth": cat_truth, "moneyCases": MONEY_CASES,
     "moneyTruth": money_truth, "saidTruth": said_truth, "shelf": shelf_truth,
-    "formCases": form_cases,
+    "formCases": form_cases, "spinKind": SPIN_KIND,
 }, default=str))

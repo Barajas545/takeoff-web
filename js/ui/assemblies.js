@@ -22,7 +22,7 @@ import {
   rolesOf, roleWords, isPlainRole, EXCLUDED_MARK, LINE_OUT_PREFIX, countedBoxOf, countedBoxPrice, boxPriceWords, countWords, catalogBoxSize,
   QTY_FROM_COUNT_KEY, pyFloat0, isLaborCost,
 } from '../core/framing-lines.js';
-import { pyFixed, pyRound } from '../core/pyformat.js';
+import { pyFixed, qtCents } from '../core/pyformat.js';
 
 /** The "Per <hint>" label, by what the parent measures. */
 const UNIT_HINT = {
@@ -298,12 +298,25 @@ export function openAssemblyManager(item) {
 }
 
 /**
+ * A number as a line form's price box holds it (desktop AssociatedItemDialog
+ * _cost_spin, 2 places): to the cent, a half cent away from zero as Qt rounds
+ * (qtCents); $0.00 to $999,999.00 on a counted line's box price, and down to
+ * -$999,999.00 on any other line, which may be a credit.
+ */
+export function lineBox(v, boxOf) {
+  return Math.min(Math.max(qtCents(v), boxOf ? 0 : -999999), 999999);
+}
+
+/**
  * The price box on a line's form: what it shows (desktop AssociatedItemDialog:
  * a counted nail or screw line shows the price of ONE BOX, to the cent as
  * its box holds it; any other line its own price).
  */
 export function priceShown(ex) {
-  return countedBoxOf(ex) ? pyFixed(countedBoxPrice(ex), 2) : String(ex.unit_cost ?? 0);
+  // (as the box holds it: to the cent, $0.00 to $999,999.00 -- 500 a nail in
+  // boxes of 2,500 shows $999,999.00 there, not $1,250,000.00)
+  const boxOf = countedBoxOf(ex);
+  return boxOf ? pyFixed(lineBox(countedBoxPrice(ex), boxOf), 2) : String(ex.unit_cost ?? 0);
 }
 
 /**
@@ -311,15 +324,25 @@ export function priceShown(ex) {
  * and `unit` in the Unit box (desktop _unit_cost_out / _by_box): per nail on
  * a counted line priced by the box (the box price / the box size); a box
  * left as it was shown keeps the line's own price exactly, so a per-nail
- * price written elsewhere is not rounded through two places.
+ * price written elsewhere is not rounded through two places. Any other line
+ * left as shown keeps its own price too (a credit of -$250.005 is not
+ * rounded by the box's two places), and a price typed on it is held as the
+ * desktop's box holds it: to the cent, -$999,999.00 to $999,999.00 (a line
+ * may be a credit; a box price never goes below $0.00).
+ *
+ * "As shown" is the desktop's test: the box's value against the value it
+ * opened with, both as the box holds them -- so a box price over $999,999
+ * (500 a nail in boxes of 2,500 shows $999,999.00 there) left alone keeps
+ * the line's price, and is not re-priced at $999,999 / 2,500.
  */
 export function priceOut(ex, typed, unit) {
   const boxOf = countedBoxOf(ex);
   const ucIn = Number(ex.unit_cost || 0) || 0;
   const byBox = !!boxOf && String(unit || '').trim().toUpperCase() === 'EA';
-  // a box price is held as the desktop's box holds it: to the cent, 0 to 999,999
-  const v = boxOf ? Math.min(Math.max(pyRound(Number(typed) || 0, 2), 0), 999999) : Number(typed) || 0;
-  if (boxOf && Math.abs(v - Number(priceShown(ex))) < 1e-9 && (byBox || !ucIn)) return ucIn;
+  const v = lineBox(String(typed ?? '').trim() || 0, boxOf);
+  const shown = lineBox(boxOf ? priceShown(ex) : ucIn, boxOf);
+  if (boxOf && Math.abs(v - shown) < 1e-9 && (byBox || !ucIn)) return ucIn;
+  if (!boxOf && Math.abs(v - shown) < 1e-9) return ucIn;
   if (byBox) return v / boxOf;
   return v;
 }
