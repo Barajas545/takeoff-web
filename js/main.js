@@ -87,6 +87,7 @@ import { SavedOverlay, HIDDEN_NOTE, COMPARE_NOTE, overlayWords } from './core/sa
 import { overlayRgba, pictureBytes, pngInfo, pngHeadInfo, pngPlain, pngRgba, pngAutoCutoff } from './core/overlay-look.js';
 import { decodeSheet, decodeReduces } from './core/page-store.js';
 import { pyFixed, pyRoundInt, pyIntStr } from './core/pyformat.js';
+import { dropCatalogStampOnRename } from './core/classify.js';
 
 const $ = id => document.getElementById(id);
 
@@ -5241,7 +5242,17 @@ async function openProperties(item) {
   }
   if (item.type === 'standalone') {
     const patch = await D.askStandalone(item);
-    if (patch) app.project.updateItem(item._uid, patch);
+    if (!patch) return;
+    // a name retyped freehand takes it off its catalog row (desktop
+    // _edit_standalone_item), in the same undo level as the edit
+    // (an item gone while the form was open is left alone, as updateItem did)
+    const found = app.project.findItem(item._uid);
+    if (!found) return;
+    app.project.transact('Edit item', () => {
+      dropCatalogStampOnRename(found.item, patch.name);
+      Object.assign(found.item, patch);
+    });
+    app.project.emit('items-changed', { pageKey: found.pageKey });
     return;
   }
   if (item.type === 'window' || item.type === 'door') {
@@ -5272,6 +5283,9 @@ async function openProperties(item) {
     });
     if (!patch) return;
     app.project.transact('Edit item', () => {
+      // a name retyped freehand takes it off its catalog row (desktop
+      // _edit_selected_properties)
+      dropCatalogStampOnRename(item, patch.name);
       Object.assign(item, {
         tile_w_in: patch.tileWIn, tile_h_in: patch.tileHIn,
         grout_in: patch.groutIn, pattern: patch.pattern,
@@ -5294,6 +5308,10 @@ async function openProperties(item) {
   if (!patch) return;
   app.project.transact('Edit item', () => {
     const { spacingIn, cellW, cellH, ...rest } = patch;
+    // a name retyped freehand takes it off its catalog row (desktop
+    // _edit_selected_properties); only the item's own record -- a run's
+    // form is its main shape's (itemOfShape above)
+    dropCatalogStampOnRename(item, rest.name);
     Object.assign(item, rest);
     if (spacingIn != null) item.spacing_in = spacingIn;
     if (cellW != null) {

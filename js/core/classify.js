@@ -159,6 +159,29 @@ export function cmpSortKey(a, b) {
  *  would be one heading and another rename.) */
 export const classStrip = v => pyStrip(pyStr(v));
 
+/**
+ * A name retyped freehand takes the item off the catalog row it was picked
+ * from: its catalog_code and catalog_unit go, its rate_unit stays (desktop
+ * _edit_selected_properties and _edit_standalone_item: no catalog pick and
+ * name.strip() != (m.get("name") or "").strip()). The iPad's item forms
+ * pick no catalog row, so every rename here is freehand; a name left as it
+ * was -- spaces at its ends aside -- keeps the stamp. `newName` is what the
+ * form hands back (trimmed by the form): the old name as the form trims it
+ * is the name left alone, whatever odd character sits at its end. Call it
+ * inside the edit's own undo level, BEFORE the new name is written. Not for
+ * a slope roof, a window or door pin, or a material line: the desktop keeps
+ * theirs. Returns true when the name changed.
+ */
+export function dropCatalogStampOnRename(item, newName) {
+  if (!item) return false;
+  const was = item.name ? String(item.name) : '';
+  const now = newName ? String(newName) : '';
+  if (now === was.trim() || classStrip(now) === classStrip(was)) return false;
+  delete item.catalog_code;
+  delete item.catalog_unit;
+  return true;
+}
+
 /** GLPageWidget._class_val: the field as a stripped string. */
 const classVal = (d, field) => classStrip((d || {})[field]);
 
