@@ -44,6 +44,7 @@ import {
 } from './core/counting.js';
 import { takeoffNamingOf, WEB_TAKEOFF, hasOtherTakeoffs, takeoffsOpenWords, otherTakeoffItemWords } from './core/takeoff-lists.js';
 import { deleteItemQuestion } from './core/counting.js';
+import { workAreaPageWords, workAreasOpenWords, sheetPxSize } from './core/work-areas.js';
 import { importPdf, canvasToPng } from './core/pdf-import.js';
 import {
   SCALE_PRESETS, EXTENDED_SCALES, computePixelsPerFoot, scaleLabelFor,
@@ -1556,7 +1557,12 @@ function sayLeftOutAtOpen() {
   // holds it on its one line, the whole of it in the tooltip -- which a
   // finger cannot hover to read (an iPad in landscape): there the whole
   // sentence is the finger's toast as well.
-  const also = takeoffsOpenWords(app.project.metadata, app.project.measurements);
+  // ...and a job with work areas (desktop 3.11) says so in the same breath,
+  // the same way: the two sentences are one line, one toast.
+  const also = [
+    takeoffsOpenWords(app.project.metadata, app.project.measurements),
+    workAreasOpenWords(app.project.metadata),
+  ].filter(Boolean).join(' ');
   if (!also) return;
   sayPrice(also);
   if (!statusLineShown()) setTimeout(() => sayToFinger(also), 0);
@@ -6129,7 +6135,15 @@ async function deleteCurrentPage() {
   const askedSheet = pageFinalLabel(asked);
   // A takeoff he is not in is hidden, and its items go with the sheet too
   // (desktop _hidden_takeoffs_words). '' in a job with only Main.
-  const hid = hiddenTakeoffsWords(app.project.measurements, asked, takeoffNaming());
+  const hidTo = hiddenTakeoffsWords(app.project.measurements, asked, takeoffNaming());
+  // ...and its work areas, which go with it (desktop _work_area_page_words).
+  const waw = workAreaPageWords(app.project.metadata, app.project.measurements, asked);
+  const hid = (hidTo + ' ' + waw).trim();
+  // The sheet's TRUE pixel size, read now, before anything is deleted: the
+  // work areas' fit guard (Project.notePageRemoved) compares it with the
+  // size each area recorded. Never a reduced copy's size.
+  const askedSize = waw || app.project.metadata.work_areas
+    ? await sheetPxSize(app.pages, asked) : null;
   const ok = await D.confirmDialog(
     'Delete sheet',
     `Delete ${askedSheet}?` +
@@ -6150,7 +6164,8 @@ async function deleteCurrentPage() {
   if (hid || takeoffNaming()) {
     const onIt2 = (app.project.measurements[asked] || []).filter(isTakeoffItem);
     if (takeoffQuantityWords(onIt2, 6) !== words
-      || hiddenTakeoffsWords(app.project.measurements, asked, takeoffNaming()) !== hid) {
+      || (hiddenTakeoffsWords(app.project.measurements, asked, takeoffNaming()) + ' '
+        + workAreaPageWords(app.project.metadata, app.project.measurements, asked)).trim() !== hid) {
       setStatus(`${askedSheet} was not deleted: what is taken off it changed while the question was open. `
         + 'Delete it again to see the numbers as they are now.');
       return;
@@ -6163,7 +6178,7 @@ async function deleteCurrentPage() {
   const chose = leftByChoice();
   const before = countingModel().countedQuantities();
   app.pages.removePage(idx);
-  app.project.notePageRemoved(idx);
+  app.project.notePageRemoved(idx, { size: askedSize });
   const moved = takeoffMoveWords(before, countingModel().countedQuantities());
   setStatus(`Deleted ${askedSheet}.`);
   if (moved) sayPrice(`In your totals: ${moved}.`);
@@ -6208,20 +6223,10 @@ async function reviewSheetLabels() {
       buttons: [
         D.button('Cancel', '', () => close(null)),
         D.button('Apply', 'primary', () => {
-          app.project.transact('Rename sheets', () => {
-            // Only what differs from the detected label is stored as an
-            // override, so re-typing what the drawing says clears it.
-            const custom = {}, names = {};
-            inputs.forEach(([li, ni], i) => {
-              const label = li.value.trim();
-              const name = ni.value.trim();
-              if (label && label !== app.project.detectedLabel(i)
-                  && label !== `Pag: ${i + 1}`) custom[String(i)] = label;
-              if (name) names[String(i)] = name;
-            });
-            app.project.metadata.page_labels_custom = custom;
-            app.project.metadata.page_names = names;
-          });
+          // One undo step: only what differs from the detected label is
+          // stored as an override, so re-typing what the drawing says clears
+          // it; a work area in step with a sheet's old number takes the new.
+          app.project.applySheetNumbers(inputs.map(([li, ni]) => [li.value, ni.value]));
           thumbs.refresh(app.currentPage);
           syncPageOf();
           itemsPanel.refresh();

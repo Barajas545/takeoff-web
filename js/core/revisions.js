@@ -928,9 +928,12 @@ function remapRefPage(m, mapper) {
  * index INSIDE the item, which no re-keying of the buckets reaches. A pin
  * whose target is deleted is kept and pointed nowhere (-1), as the desktop
  * does: it is a mark he made on a sheet he kept.
+ *
+ * Returns {droppedWorkAreas}: the work-area records that went with a deleted
+ * sheet (see `goesWithSheet` below), for the caller to take their tags off.
  */
-export function remapPageIndices(md, measurements, mapper, { reordered = false } = {}) {
-  if (!md) return;
+export function remapPageIndices(md, measurements, mapper, { reordered = false, goesWithSheet = null } = {}) {
+  if (!md) return { droppedWorkAreas: [] };
   for (const rev of md.revisions || []) {
     rev.match = remapKeyed(rev.match, mapper);
   }
@@ -940,6 +943,32 @@ export function remapPageIndices(md, measurements, mapper, { reordered = false }
     // statement as no book — and leaving no key keeps a file that never had
     // one exactly as it was.
     if (!Object.keys(md.sheet_version).length) delete md.sheet_version;
+  }
+  // The desktop's work areas (3.11): each record names its sheet by index,
+  // so it moves with the sheet -- dict(r, page=new), as the desktop's funnel
+  // does. A record that is not one, or whose page is no whole number, is
+  // left out there and here. A record whose sheet is DELETED goes with it
+  // only when `goesWithSheet(rec)` says the deleted sheet is really the
+  // area's (js/core/work-areas.js: the iPad proves no record on open, so a
+  // job 3.10 moved can hold a record whose index names another sheet).
+  // Otherwise it is kept, its page untouched, for the desktop's open-time
+  // proof to place. With no judge, nothing is dropped.
+  const droppedWorkAreas = [];
+  if (Array.isArray(md.work_areas) && md.work_areas.length) {
+    const out = [];
+    for (const r of md.work_areas) {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
+      const p = pyInt(r.page === undefined ? -1 : r.page);
+      const np = p.ok ? mapper(p.n) : null;
+      if (np === null || np === undefined) {
+        if (p.ok && !(goesWithSheet && goesWithSheet(r))) { out.push(r); continue; }
+        droppedWorkAreas.push(r);
+        continue;
+      }
+      out.push({ ...r, page: np });
+    }
+    if (out.length) md.work_areas = out;
+    else delete md.work_areas;
   }
   // page_groups: the desktop's shape is a LIST of {id, name, pages: [...]},
   // each holding page indices INSIDE it. An older build of this app wrote an
@@ -1030,6 +1059,7 @@ export function remapPageIndices(md, measurements, mapper, { reordered = false }
   // After a page move the source PDF no longer stands for this project's
   // page numbers (desktop `_reindex_detail_maps`).
   if (reordered) md.pages_rearranged = true;
+  return { droppedWorkAreas };
 }
 
 /**

@@ -32,6 +32,10 @@ import {
 import { CountingModel, pySum } from './counting.js';
 import { setTakeoffList, takeoffListOf, WEB_TAKEOFF } from './takeoff-lists.js';
 import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.js';
+import {
+  setWorkArea, workAreaOf, sheetLabelRaw, workAreaEvidence, goesWithSheet,
+  dropWorkAreaTags, restampSheetLabels, areaRecords,
+} from './work-areas.js';
 
 export { STANDALONE_PAGE };
 
@@ -787,13 +791,44 @@ export class Project extends EventTarget {
    */
   setPageLabel(index, label) {
     this.transact('Rename sheet', () => {
+      const was = { [String(index)]: sheetLabelRaw(this.metadata, index) };
       const custom = { ...(this.metadata.page_labels_custom || {}) };
       const text = String(label || '').trim();
       if (!text || text === this.detectedLabel(index)) delete custom[String(index)];
       else custom[String(index)] = text;
       this.metadata.page_labels_custom = custom;
+      // A work area on this sheet that was in step with its old number takes
+      // the new one, in this same step (one Undo takes both back): left with
+      // the old number, the desktop's open-time proof could not match an
+      // area with no work to its sheet (js/core/work-areas.js).
+      restampSheetLabels(this.metadata, was);
     });
     this.emit('pages-changed', {});
+  }
+
+  /**
+   * Review Sheet Numbers' Apply: `rows[i]` = [typed number, typed title] for
+   * sheet i, every sheet. Only a number that differs from the detected one
+   * (and from the "Pag: n" stand-in) is stored as an override, so re-typing
+   * what the drawing says clears it. One undo step, the work areas' numbers
+   * (restampSheetLabels) in it.
+   */
+  applySheetNumbers(rows) {
+    this.transact('Rename sheets', () => {
+      const was = {};
+      for (let i = 0; i < this.pageCount; i++) was[String(i)] = sheetLabelRaw(this.metadata, i);
+      const custom = {}, names = {};
+      rows.forEach(([lab, nm], i) => {
+        const label = String(lab || '').trim();
+        const name = String(nm || '').trim();
+        if (label && label !== this.detectedLabel(i)
+            && label !== `Pag: ${i + 1}`) custom[String(i)] = label;
+        if (name) names[String(i)] = name;
+      });
+      this.metadata.page_labels_custom = custom;
+      this.metadata.page_names = names;
+      restampSheetLabels(this.metadata, was);
+    });
   }
 
   setPageName(index, name) {
@@ -838,9 +873,27 @@ export class Project extends EventTarget {
     this.emit('pages-changed', { at, delta: count });
   }
 
-  /** Record that one page was removed. Its items go with it. */
-  notePageRemoved(index) {
+  /**
+   * Record that one page was removed. Its items go with it.
+   *
+   * `size` is the deleted sheet's TRUE pixel size [w, h] (the PNG's own,
+   * js/core/work-areas.js sheetPxSize), read before the delete -- null or
+   * absent when unknown. It is the work areas' fit guard: a desktop work
+   * area whose page is this one goes with it only when this sheet is
+   * proven to be the area's (goesWithSheet); the tags of an area that went
+   * come off the work it left elsewhere (an item on no sheet), as the
+   * desktop's save-time heal takes them off.
+   */
+  notePageRemoved(index, { size = null } = {}) {
     const last = index >= this.pageCount - 1;
+    const sheet = Array.isArray(this.metadata.work_areas) && this.metadata.work_areas.length
+      ? {
+        index,
+        label: sheetLabelRaw(this.metadata, index),
+        size: Array.isArray(size) && size.length >= 2 ? size : null,
+        evidence: workAreaEvidence(this.measurements, this.annotations, this.pageCount),
+      }
+      : null;
     // A multi-shape item whose MASTER is on this sheet lives on through its
     // runs on other sheets: one of them takes the item over first, exactly
     // as the desktop does (_promote_masters_leaving). Without it the runs
@@ -856,8 +909,17 @@ export class Project extends EventTarget {
       delete d[String(index)];
       this.metadata[key] = shiftIndexDict(d, index, -1);
     }
-    remapPageIndices(this.metadata, this.measurements, deleteMapper(index),
-      { reordered: !last });
+    const { droppedWorkAreas } = remapPageIndices(this.metadata, this.measurements,
+      deleteMapper(index), {
+        reordered: !last,
+        goesWithSheet: sheet ? (rec => goesWithSheet(rec, sheet)) : null,
+      });
+    if (droppedWorkAreas.length) {
+      const live = new Set(areaRecords(this.metadata).map(r => r.area_id));
+      const gone = droppedWorkAreas.map(r => workAreaOf({ work_area: r.area_id }))
+        .filter(a => a && !live.has(a));
+      dropWorkAreaTags([this.measurements, this.annotations], gone);
+    }
     this.pageCount = Math.max(0, this.pageCount - 1);
     // What is left of each multi-shape item is added up again: a run that
     // went with the sheet is no longer in its item's total (_resync_groups).
@@ -1392,7 +1454,9 @@ function sortedObj(o) {
 // there, an in_group the doomed main shape does NOT have is popped off the
 // heir (promoteChild, set-or-pop). The two programs write the same store,
 // and tests/revision-counting.mjs compares the heirs: change it in both or
-// in neither.
+// in neither. Desktop 3.11 hands the work area on too (set or popped, like
+// the takeoff, D:44420-44422); so does promoteChild now, held to the
+// desktop's own _promote_child by tests/work-areas-keep.mjs.
 const PROMOTE_KEYS = ['name', 'label', 'notes', 'floor_level', 'category', 'layer',
   'sub_category', 'cost_type', 'sort_order', 'associated_items', 'color', 'visible',
   'pitch', 'purpose', 'catalog_code', 'catalog_unit', 'framing', 'framing_suppressed',
@@ -1408,6 +1472,8 @@ function promoteChild(doomed, heir) {
   // shape its first) hands on nothing: the shape keeps its own tag.
   if (doomed && typeof doomed === 'object' && Object.keys(doomed).length) {
     setTakeoffList(heir, takeoffListOf(doomed));
+    // ...and its work area (desktop 3.11), the same way: set or popped.
+    setWorkArea(heir, workAreaOf(doomed));
     // ...and so does its Group, "in no Group" included, for the same reason
     // (desktop 3.08's round 3 fixes, R3RF-2): the loop hands a Group on but
     // never its absence, so a run a 3.07 (or kept-aside) put-back left filed

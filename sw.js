@@ -72,6 +72,7 @@ const PROGRAM = [
   'js/core/takeoff-file.js',
   'js/core/takeoff-lists.js',
   'js/core/units.js',
+  'js/core/work-areas.js',
   'js/core/xlsx.js',
   'js/core/zlib.js',
   'js/render/callouts.js',
