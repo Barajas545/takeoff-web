@@ -436,9 +436,13 @@ if (opened) {
   const updateFoot = new Function('reportQty', 'unitTotals', 'footMoney', 'pyFixed', 'moneyShows',
     `${ITEMS.slice(m0 + 1, m1 + 2)}\nreturn function ${ITEMS.slice(a + 2, b + 4)};`)(
     M.reportQty, unitTotals, Reports.footMoney, pyFixed, moneyShows);
+  const fp0 = ITEMS.indexOf('  _footPlanNow() {');
+  const fp1 = ITEMS.indexOf('\n  }\n', fp0);
+  // eslint-disable-next-line no-new-func
+  const footPlanNow = new Function('poolPlanOf', `return function ${ITEMS.slice(fp0 + 2, fp1 + 4)};`)(Reports.poolPlanOf);
   // (its money: reports.js footMoney over its job, this.project)
   const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m, _filtering: () => false,
-    project: p };
+    project: p, _footPlanNow: footPlanNow };
   const all = Object.entries(p.measurements).flatMap(([k, l]) => l.map(m => [Number(k), m]));
   updateFoot.call(foot, all, false);
   ok(`the Items footer says no inf, nan or $nan: "${foot.footEl.textContent}"`, !WORDS.test(foot.footEl.textContent));

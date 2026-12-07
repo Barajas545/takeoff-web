@@ -594,11 +594,20 @@ function lineEntries(m, entry, sheet) {
  * never its share of a box. The footer used to add the shares: $770 where
  * the Estimate said $813.00 for 100 nails out of a $45 box. `items`:
  * the measurements the list totals, as the totals see them (counted).
- * `model`: the counting model the list was built with, when it has one
- * (the Items panel's own, made in the same rebuild from this project), so
- * the footer does not make a second; without one, countingOf(project).
+ * `opts` (one object, every key optional):
+ *   model    the counting model the list was built with, when it has one
+ *            (the Items panel's own, made in the same rebuild from this
+ *            project), so the footer does not make a second; without one,
+ *            countingOf(project).
+ *   plan     the job's nail plan (poolPlanOf of this project as it stands)
+ *            when the caller already holds it -- the Items panel keeps the
+ *            one it asked until the job changes. Left out (undefined), it
+ *            is asked here; null is a plan too (boxes decided over `items`
+ *            alone) and is used as given.
+ *   filters  what the list is filtered to ({costFilter, floorFilter,
+ *            groupFilter}); not read yet -- the money is the listed items'.
  */
-export function footMoney(project, items, model = null) {
+export function footMoney(project, items, { model = null, plan } = {}) {
   const entries = [];
   for (const m of items) {
     if (!reportQty(m)) continue;
@@ -611,7 +620,7 @@ export function footMoney(project, items, model = null) {
     entry.materials = lineEntries(m, entry, '');
     entries.push(entry);
   }
-  return H.grandMoney(entries, poolPlanOf(project, model));
+  return H.grandMoney(entries, plan !== undefined ? plan : poolPlanOf(project, model));
 }
 
 // ── the job's nail boxes: which names share them ───────────────────────────

@@ -205,12 +205,12 @@ const ARRAY_NAME = templateOf(lineWith(CONTROLLER, 'items @ ${pyG(spacingIn)}"')
 // made here as the panel makes it when its host lends none, which the
 // app's never does (report-center.mjs guards that the model is fresh).
 const FOOTER_COST = (() => {
-  if (!ITEMS.includes('    const cost = footMoney(this.project, items, this._model);\n')
+  if (!ITEMS.includes('    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),\n')
     || !ITEMS.includes('    this._model = this.host.counting?.() || new CountingModel({\n'
       + '      metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount });\n')
-    || !ITEMS.includes("import { footMoney } from './reports.js';\n")) throw new Error('the footer\'s money moved');
-  return (project, items) => Reports.footMoney(project, items, new C.CountingModel({
-    metadata: project.metadata, measurements: project.measurements, pageCount: project.pageCount }));
+    || !ITEMS.includes("import { footMoney, poolPlanOf } from './reports.js';\n")) throw new Error('the footer\'s money moved');
+  return (project, items) => Reports.footMoney(project, items, { model: new C.CountingModel({
+    metadata: project.metadata, measurements: project.measurements, pageCount: project.pageCount }) });
 })();
 const PANEL_EXCLUDED = (() => {
   const line = lineWith(ITEMS, 'const EXCLUDED = new Set([');

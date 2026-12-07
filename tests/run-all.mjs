@@ -72,6 +72,10 @@ const PORTABLE = [
   'dialogs-price',      // an item's price box holds what the desktop's holds when the same keys are typed; a minus price is refused and said (skips without its source, PyQt5 or Chrome)
   'rename-stamps',      // a name retyped on the iPad takes the item off its catalog row where the desktop's rename does; one undo level (skips without its source)
   'board-price-follows', // a board the iPad priced follows the desktop's re-frame to a new length as the desktop's own line does (skips without its source)
+  'nail-pool-scale',    // many names of one nail: boxed and said fast, byte for byte as v36 (carried as text) and the desktop's own words (desktop part skips without its source)
+  'pyround-quick',      // pyRound's quick path == v36's exact one over a million numbers, == Python's round(), and quicker
+  'perf-regex',         // a stored value's text is read in one pass (strip, number, dots), answering as v36's regexes did
+  'footer-cache',       // the Items footer asks the job's nail plan once per state of the job; the same money as asking every time
 ];
 
 // NEEDS THE LIBRARY: these read the estimator's real projects, which is the

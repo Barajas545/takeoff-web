@@ -691,8 +691,8 @@ const PANEL_EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 're
 {
   const ITEMS_SRC = (await readFile(path.join(here, '..', 'js/ui/items-panel.js'), 'utf-8')).replace(/\r\n/g, '\n');
   ok('the Items footer\'s money is reports.js footMoney over its job',
-    ITEMS_SRC.includes('    const cost = footMoney(this.project, items, this._model);\n')
-    && ITEMS_SRC.includes("import { footMoney } from './reports.js';\n")
+    ITEMS_SRC.includes('    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),\n')
+    && ITEMS_SRC.includes("import { footMoney, poolPlanOf } from './reports.js';\n")
     && ITEMS_SRC.includes(`const EXCLUDED = new Set([${[...PANEL_EXCLUDED].map(t => `'${t}'`).join(', ')}]);`));
   // The model the footer is handed is never stale: a model reads the store
   // and metadata it was made with, so one made before undo / open replaced
@@ -819,9 +819,13 @@ async function grandChecks(job, deskEstimateHtml, tag, { boxes = true } = {}) {
   // ...and the same money to the cent when the panel hands in its own
   // counting model (items-panel.js passes this._model, made in its rebuild)
   const panelModel = R.countingOf(pj);
-  const footM = R.footMoney(pj, listed, panelModel);
+  const footM = R.footMoney(pj, listed, { model: panelModel });
   ok(`${tag}...the same footer money with the Items panel's own counting model handed in`,
     footM === foot, `${footM} vs ${foot}`);
+  // ...and with the job's plan handed in too, as the panel hands in the one
+  // it keeps (_footPlanNow): the same money to the cent
+  const footP = R.footMoney(pj, listed, { model: panelModel, plan: R.poolPlanOf(pj, panelModel) });
+  ok(`${tag}...the same footer money with the job's nail plan handed in`, footP === foot, `${footP} vs ${foot}`);
   let restRow = null;
   if (boxes) {
     restRow = tkBody.find(r => r[0] && /rest of the whole boxes/.test(r[0].v));
@@ -1608,6 +1612,11 @@ const CANCEL_JOB = { 0: [
   const updateFoot = new Function('reportQty', 'unitTotals', 'footMoney', 'pyFixed', 'moneyShows',
     `${ITEMS_SRC.slice(m0 + 1, m1 + 2)}\nreturn function ${ITEMS_SRC.slice(a + 2, e + 4)};`)(
     reportQty, rq.unitTotals, R.footMoney, pyFixed, rq.moneyShows);
+  // ...and the plan it keeps (_footPlanNow), lifted the same way
+  const fp0 = ITEMS_SRC.indexOf('  _footPlanNow() {');
+  const fp1 = ITEMS_SRC.indexOf('\n  }\n', fp0);
+  // eslint-disable-next-line no-new-func
+  const footPlanNow = new Function('poolPlanOf', `return function ${ITEMS_SRC.slice(fp0 + 2, fp1 + 4)};`)(R.poolPlanOf);
   ok('the Items footer prints its money by moneyShows, the GRAND TOTAL\'s rule',
     ITEMS_SRC.includes("import { unitTotals, moneyShows } from './report-html.js';\n")
     && /this\.footEl\.textContent = lead \+ \(moneyShows\(cost\)\n/.test(ITEMS_SRC));
@@ -1615,7 +1624,7 @@ const CANCEL_JOB = { 0: [
     [CANCEL_JOB, null], [MAT_NEG_JOB, '$288']]) {
     const pj = project(job);
     const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
-      _filtering: () => false, project: pj, _model: R.countingOf(pj) };
+      _filtering: () => false, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow };
     const all = Object.entries(pj.measurements).flatMap(([k, l]) => l.filter(m => !PANEL_EXCLUDED.has(m.type))
       .map(m => [Number(k), m]));
     updateFoot.call(foot, all, false);
@@ -1633,7 +1642,7 @@ const CANCEL_JOB = { 0: [
   for (const [amt, want] of [[-1.4, '$-0.40'], [-1.5, '$-0.50'], [-0.7, '$0.30'], [-2.6, '$-2'], [-1.004, null]]) {
     const pj = project(FOOT_CENTS(amt));
     const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
-      _filtering: () => false, project: pj, _model: R.countingOf(pj) };
+      _filtering: () => false, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow };
     const all = Object.entries(pj.measurements).flatMap(([k, l]) => l.filter(m => !PANEL_EXCLUDED.has(m.type))
       .map(m => [Number(k), m]));
     updateFoot.call(foot, all, false);

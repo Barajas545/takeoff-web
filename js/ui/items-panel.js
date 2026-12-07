@@ -33,7 +33,7 @@ import {
 } from '../core/takeoff-lists.js';
 import { pyFixed } from '../core/pyformat.js';
 import { isApplied, isLaborCost } from '../core/framing-lines.js';
-import { footMoney } from './reports.js';
+import { footMoney, poolPlanOf } from './reports.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
 const EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
@@ -1259,6 +1259,29 @@ export class ItemsPanel extends EventTarget {
     return this.costFilter !== 'all' || this.floorFilter !== null || this.groupFilter !== null;
   }
 
+  /**
+   * The job's nail plan for the footer (reports.js poolPlanOf over this
+   * rebuild's model), asked again only when the job is not the one it was
+   * asked of: a refresh that changed nothing (a filter, a fold, a page
+   * turn, the SHEET chip) reuses it. What the plan reads is the store, the
+   * metadata (revisions, the book) and how many sheets there are, so it is
+   * kept against the project's change count (every edit, undo, redo and
+   * booking moves it on) AND the very objects it read: an open replaces
+   * them (and 'reset' fires inside it while the store is still empty, so a
+   * plan asked then is never the opened job's). View state only: never
+   * saved, never part of an undo level.
+   */
+  _footPlanNow() {
+    const p = this.project;
+    const md = this._model || {};
+    const key = [p, p.changeCount, p.measurements, p.metadata, p.pageCount, md.meas, md.md, md.n];
+    const had = this._footPlan;
+    if (had && had.key.length === key.length && had.key.every((k, i) => k === key[i])) return had.plan;
+    const plan = poolPlanOf(p, this._model);
+    this._footPlan = { key, plan };
+    return plan;
+  }
+
   _updateFoot(pairs, wholeJob = false) {
     if (!this.footEl) return;
     // Nothing listed, nothing totalled. In a job of several takeoffs no
@@ -1306,8 +1329,10 @@ export class ItemsPanel extends EventTarget {
     // The pool plan is asked of this rebuild's own counting model (made at
     // the top of refresh(), in the same synchronous call, from this project's
     // store as it stands -- and the model holds the store, it caches nothing),
-    // not of a second model made for the footer.
-    const cost = footMoney(this.project, items, this._model);
+    // not of a second model made for the footer -- and only when the job
+    // changed since the last time it was asked (_footPlanNow).
+    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),
+      filters: { costFilter: this.costFilter, floorFilter: this.floorFilter, groupFilter: this.groupFilter } });
     const nc = left ? `   ·   ${left} not counted` : '';
     // ...and printed when the Estimate's GRAND TOTAL prints it: whenever it
     // is not zero to the cent, a credit too (the estimator's decision
