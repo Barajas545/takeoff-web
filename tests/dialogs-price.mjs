@@ -482,7 +482,12 @@ try {
     window.__C = await import('/js/ui/catalog.js');
     window.__C.openCatalog();
     return true; })()`);
-  await sleep(600);
+  // the list is drawn once the catalog has loaded: wait for its rows, not
+  // a fixed time (600 ms was once not enough on a busy machine)
+  for (let i = 0; i < 100; i += 1) {
+    if (await evaluate(`!!document.querySelector('#modal .modal-layer tbody tr')`)) break;
+    await sleep(100);
+  }
   const rows = () => evaluate(`[...${LAYER}.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => td.textContent))`);
   const listed = await rows();
   const kindOf = code => (listed.find(r => r[1] === code) || [])[6];
