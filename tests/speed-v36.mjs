@@ -64,7 +64,13 @@ export async function buildV36() {
     for (const s of secs.filter(x => x.file === f)) {
       const span = fnSpan(src, s.name);
       if (!span) throw new Error(`${f} has no function ${s.name} to put v36's back in place of`);
-      src = src.slice(0, span[0]) + s.text + src.slice(span[1]);
+      // a `const` carried with it that the file still declares is the
+      // file's own (declared twice, the module would not load)
+      const text = s.text.split('\n').filter(l => {
+        const m = /^const (\w+) = /.exec(l);
+        return !(m && new RegExp(`^const ${m[1]} = `, 'm').test(src));
+      }).join('\n');
+      src = src.slice(0, span[0]) + text + src.slice(span[1]);
     }
     texts[f] = src;
     await writeFile(path.join(dir, path.basename(f)), src);
