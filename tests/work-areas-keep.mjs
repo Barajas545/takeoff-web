@@ -37,8 +37,19 @@
 //   7. metadata the web does not read -- cost_types_read_seen and the nail
 //      boxes' nail_boxes_pooled_by / nail_boxes_pool_seen -- pass through
 //      open, edit, save, undo and page ops byte for byte;
-//   8. main.js wires it: the delete question, the true size, Review Apply and
-//      the open sentence (text checks: the DOM-bound functions).
+//   8. main.js wires it: the delete question, the true sizes, Review Apply
+//      and the open sentence (text checks: the DOM-bound functions);
+//   9. the delete judge follows the desktop proof's ORDER: a sheet number
+//      proves an area's sheet only when no other sheet of its size has it,
+//      else its work decides; on stale jobs (3.10 / v36 moved sheets, a
+//      Duplicate Page copy, unnumbered raster sheets, spaced numbers,
+//      marks-only areas, records with no proof fields, a size that could
+//      not be read) each area the delete could take goes or stays exactly
+//      as the desktop's proof-then-delete has it, the question names
+//      exactly the areas that went, and the file it saves is one the
+//      desktop's proof and heal say nothing about. Also: a renumbered
+//      unnumbered area sheet, a spaced record number, the funnel on a messy
+//      record list, and the open sentence counting only the shown takeoff.
 //
 // Without the desktop source (PTT_DESKTOP_SRC) parts 1-3, 5 (desktop side)
 // and 6 are skipped and said; the web-only checks still run.
@@ -212,14 +223,17 @@ async function openBytes(bytes) {
 }
 
 const BYTES = await fileOf(jobParts());
-const STALE_BYTES = await fileOf(jobParts({ stale: true }));
+const STALE_PARTS = jobParts({ stale: true });
+const STALE_BYTES = await fileOf(STALE_PARTS);
 
-// main.js deleteCurrentPage's route: the true size read BEFORE the delete,
-// then the store and the project told.
+// main.js deleteCurrentPage's route: the true sizes the work areas' judge
+// needs, read BEFORE the delete, then the store and the project told.
+// `knowSize: false` -- no size could be read.
 async function deleteSheet(j, idx, { knowSize = true } = {}) {
-  const size = knowSize ? await WA.sheetPxSize(j.s, idx) : null;
+  const sizes = knowSize ? await WA.workAreaDeleteSizes(j.s, j.p.metadata, j.p.measurements,
+    j.p.annotations, j.p.pageCount, idx) : {};
   j.s.removePage(idx);
-  j.p.notePageRemoved(idx, { size });
+  j.p.notePageRemoved(idx, { sizes });
 }
 // main.js addBlankSheet's route
 function addBlank(j, at, label = '') {
@@ -465,11 +479,330 @@ for (const [name, d, h] of PROMOTE) {
   webSide.promote[name] = meas[1][0];
 }
 
+// ── 9. THE DELETE JUDGE follows the desktop proof's order (R1 review) ──────
+// A sheet number proves an area's sheet only when no other sheet of its size
+// has it; else the work decides (PAR-1, TT-1). The question names exactly
+// the areas the delete removes (PAR-2, TT-2). Each case: the job as the iPad
+// gets it, deleted through main.js's route (workAreaDeleteSizes ->
+// sheetDeleteJudge -> workAreaPageWords -> notePageRemoved({sizes})); the
+// desktop is handed the SAME job before the delete (its open-time proof,
+// then Delete Page's words and funnel on the proven job: kind
+// 'proofdelete') and the file the iPad saves after it (kind 'state').
+const area = (id, label, page, sheetLabel, size, extra = {}) => ({ area_id: id, label,
+  color: [0.5, 0.5, 0.5], list_id: '', page, sheet_label: sheetLabel, sheet_size: SIZE[size],
+  points: sq(100, 100, 500), ...extra });
+const line = (name, wa) => it({ type: 'distance', name, label: name, points: [[150, 150], [525, 150]],
+  value: 10, ...(wa ? { work_area: wa } : {}) });
+const count = (name, wa) => it({ type: 'count', name, label: name, points: [[300, 300]], value: 1,
+  ...(wa ? { work_area: wa } : {}) });
+const mark = wa => ({ subtype: 'highlight', points: sq(120, 120, 50), color: [1, 1, 0, 0.3],
+  ...(wa ? { work_area: wa } : {}) });
+function job9({ labels, sheets, areas, measurements = {}, annotations = {}, custom = {}, lists = null }) {
+  const metadata = { project_name: 'Made-up work-area job (R1 review)', dpi: 150, pixels_per_foot: 37.5,
+    page_labels: labels, page_labels_custom: custom, page_names: {}, revisions: [], ...SEEN, work_areas: areas };
+  if (lists) metadata.takeoff_lists = lists;
+  return { metadata, measurements, annotations, sheets: sheets.map(k => png[k]) };
+}
+// A sheet added at `at` by a program that moves the work with its page but
+// not the records (3.10, or the iPad up to v36): every record after it is
+// one sheet out of date.
+function staleInsert(parts, at, sheet, label) {
+  const shift = store => Object.fromEntries(Object.entries(store).map(([k, v]) => {
+    const n = Number(k);
+    return [n >= at ? n + 1 : n, v];
+  }));
+  const metadata = { ...parts.metadata, page_labels: [...parts.metadata.page_labels] };
+  metadata.page_labels.splice(at, 0, label);
+  const sheets = [...parts.sheets];
+  sheets.splice(at, 0, png[sheet]);
+  return { metadata, measurements: shift(parts.measurements), annotations: shift(parts.annotations), sheets };
+}
+const tagsOf = p => {
+  const out = [];
+  for (const [k, st] of [['M', p.measurements], ['A', p.annotations]]) {
+    for (const [pg, lst] of Object.entries(st)) {
+      for (const x of lst || []) {
+        if (x && 'work_area' in x) out.push(`${k} ${pg} ${x.name || x.subtype} ${x.work_area}`);
+      }
+    }
+  }
+  return out.sort();
+};
+// main.js deleteCurrentPage's route, step for step
+async function mainDelete(j, d) {
+  const md = j.p.metadata;
+  const sizes = await WA.workAreaDeleteSizes(j.s, md, j.p.measurements, j.p.annotations, j.p.pageCount, d);
+  const judge = () => WA.sheetDeleteJudge(md, j.p.measurements, j.p.annotations, j.p.pageCount, d, sizes);
+  const words = WA.workAreaPageWords(md, j.p.measurements, d, judge());
+  const recheck = WA.workAreaPageWords(md, j.p.measurements, d, judge());
+  j.s.removePage(d);
+  j.p.notePageRemoved(d, { sizes });
+  return { words, recheck, sizes };
+}
+const judged = [];
+async function judgedDelete(name, parts, d, want = {}) {
+  const j = await openBytes(await fileOf(parts));
+  const pre = await stateOf(`${name} | before`, j);
+  cases.push({ ...pre, kind: 'proofdelete', page: d });
+  const rawMd = JSON.parse(JSON.stringify(j.p.metadata));
+  const rawMeas = JSON.parse(JSON.stringify(j.p.measurements));
+  const raw = recs(j.p);
+  const got = await mainDelete(j, d);
+  const after = recs(j.p);
+  const rec = { name, d, raw, rawMd, rawMeas, after, tags: tagsOf(j.p), ...got, want, p: j.p };
+  cases.push(await stateOf(`${name} | after`, j));
+  judged.push(rec);
+  return rec;
+}
+const ids = rs => (Array.isArray(rs) ? rs.map(r => r.area_id) : []);
+const pages = rs => (Array.isArray(rs) ? rs.map(r => [r.area_id, r.page]) : []);
+
+console.log('-- 9. the delete judge: the desktop proof\'s order --');
+// J1 (PAR-1) A1 A2 A3 A3 A4 -> 3.10 deleted A2. Stairs' record names the
+// SECOND A3; its work is on the first. He deletes the second A3.
+{
+  const r = await judgedDelete('J1 two sheets share the area\'s number: the work decides', job9({
+    labels: ['A1', 'A3', 'A3', 'A4'], sheets: ['big', 'big', 'big', 'small'],
+    areas: [area('wa-s1', 'Stairs', 2, 'A3', 'big')],
+    measurements: { 1: [line('Stringer', 'wa-s1')] },
+  }), 2, { silent: true });
+  eq('J1: Stairs is kept and moved to the first A3, the sheet its work is on', pages(r.after), [['wa-s1', 1]]);
+  eq('J1: ...the Stringer keeps its area', r.tags, ['M 1 Stringer wa-s1']);
+  eq('J1: ...and the question names no area', r.words, '');
+}
+// J2 (TT-1) A1, A2 (Stairs + Stringer + a highlight), A2 again (Duplicate
+// Page) -> v36 deleted A1. Stairs' record names the copy. He deletes the copy.
+{
+  const r = await judgedDelete('J2 a Duplicate Page copy named by an old index', job9({
+    labels: ['A2', 'A2', 'A4'], sheets: ['big', 'big', 'small'],
+    areas: [area('wa-1', 'Stairs', 1, 'A2', 'big'), area('wa-3', 'Deck', 2, 'A4', 'small')],
+    measurements: { 0: [line('Stringer', 'wa-1')], 2: [line('Joist', 'wa-3')] },
+    annotations: { 0: [mark('wa-1')] },
+  }), 1, { silent: true });
+  eq('J2: Stairs moves to sheet 0 with its work; Deck moves up', pages(r.after), [['wa-1', 0], ['wa-3', 1]]);
+  eq('J2: ...no tag taken off', r.tags, ['A 0 highlight wa-1', 'M 0 Stringer wa-1', 'M 1 Joist wa-3']);
+  eq('J2: ...and the question names no area', r.words, '');
+  // J2b its sheet renumbered since (A2 -> A2.1, record not restamped) and
+  // its record one sheet out of date: no number proves it, its work does
+  const r2 = await judgedDelete('J2b the area\'s sheet renumbered, its record out of date', job9({
+    labels: ['A2.1', 'SK'], sheets: ['big', 'big'],
+    areas: [area('wa-1', 'Stairs', 1, 'A2', 'big')],
+    measurements: { 0: [line('Stringer', 'wa-1')] },
+  }), 1, { silent: true });
+  eq('J2b: Stairs follows its work to sheet 0', [pages(r2.after), r2.words, r2.tags],
+    [[['wa-1', 0]], '', ['M 0 Stringer wa-1']]);
+}
+// J3 (PAR-2, TT-2) the live v36 adds a blank sheet after A1 of the 3.11
+// job (records not moved): Garage roof's page names the blank. He deletes it.
+{
+  const r = await judgedDelete('stale J3 a blank sheet v36 added, deleted again',
+    staleInsert(jobParts(), 1, 'tall', ''), 1, { sameWords: true });
+  eq('J3: the question adds nothing about a work area', r.words, '');
+  ok('J3: Garage roof is kept, on its own sheet A2', pages(r.after).some(([a, pg]) => a === 'wa-aaaa0002' && pg === 1),
+    JSON.stringify(pages(r.after)));
+  eq('J3: ...no tag taken off', r.tags.length, 7);
+}
+// J4 (TT-2) the job 3.10 moved (SK after A1); he deletes the REAL A2.
+{
+  const r = await judgedDelete('stale J4 the real sheet of a stale record deleted', STALE_PARTS, 2, { sameWords: true });
+  eq('J4: the question names Garage roof (the area on A2), not Stairs (whose work is on A3)',
+    r.words, 'Work area Garage roof is on it and goes with it.');
+  eq('J4: Garage roof goes; Stairs moves to its own sheet A3 (now sheet 2)',
+    pages(r.after).filter(([a]) => a !== 'wa-aaaa0003'), [['wa-aaaa0001', 2]]);
+}
+// J5 (TT-4 size-any-known) a number that matches the deleted sheet with a
+// size that does not, the right size on another sheet with that number
+{
+  const r = await judgedDelete('J5 the number fits, the size does not; another sheet has both', job9({
+    labels: ['A1', 'A2', 'A2'], sheets: ['big', 'tall', 'big'],
+    areas: [area('wa-g', 'Garage roof', 1, 'A2', 'big')],
+  }), 1, { silent: true });
+  eq('J5: Garage roof is kept, moved to the A2 of its size', pages(r.after), [['wa-g', 1]]);
+  eq('J5: ...the question names no area', r.words, '');
+}
+// J5b the number fits, the size does not, and no other sheet: found
+// nowhere -- the desktop's proof removes it, and so does the iPad's delete
+{
+  const r = await judgedDelete('J5b the number fits, the size does not, found nowhere', job9({
+    labels: ['A1', 'A2', 'A3'], sheets: ['big', 'tall', 'big'],
+    areas: [area('wa-g', 'Garage roof', 1, 'A2', 'big')],
+  }), 1, { silent: true, sameWords: false });
+  eq('J5b: Garage roof goes, and the question says so', [pages(r.after), r.words],
+    [[], 'Work area Garage roof is on it and goes with it.']);
+}
+// J6 (TT-4 marks) an area whose only work is a mark, on another sheet of
+// its number; and an area that goes leaving a mark tagged on another sheet
+{
+  const r = await judgedDelete('J6 an area with only a mark, two sheets of its number', job9({
+    labels: ['A3', 'A3', 'A4'], sheets: ['big', 'big', 'small'],
+    areas: [area('wa-m', 'Landing', 1, 'A3', 'big'), area('wa-d', 'Deck', 2, 'A4', 'small')],
+    measurements: { 2: [line('Joist', 'wa-d')] },
+    annotations: { 0: [mark('wa-m')] },
+  }), 1, { silent: true });
+  eq('J6: Landing follows its mark to sheet 0', pages(r.after), [['wa-m', 0], ['wa-d', 1]]);
+  const r2 = await judgedDelete('J6b an area goes; its mark copied to another sheet loses its tag', job9({
+    labels: ['A1', 'A4'], sheets: ['big', 'small'],
+    areas: [area('wa-d', 'Deck', 1, 'A4', 'small')],
+    measurements: { 1: [count('Posts', 'wa-d')] },
+    annotations: { 0: [mark('wa-d')], 1: [mark('wa-d')] },
+  }), 1, { silent: true });
+  eq('J6b: Deck goes with A4 (its number, its size, no other sheet)', [pages(r2.after), r2.words],
+    [[], 'Work area Deck (1 item) is on it and goes with it.']);
+  eq('J6b: ...the mark it left on A1 is ordinary work now', r2.tags, []);
+}
+// J7 (TT-4 unnumbered with work) his raster sets: sheets with no number
+{
+  const r = await judgedDelete('J7 an unnumbered area sheet with work on it and on another', job9({
+    labels: ['A1', '', ''], sheets: ['big', 'big', 'big'],
+    areas: [area('wa-p', 'Porch', 1, '', 'big')],
+    measurements: { 1: [line('Ledger', 'wa-p')], 2: [line('Beam', 'wa-p')] },
+  }), 1, { silent: true });
+  eq('J7: Porch goes with its sheet (step 3: its size, its work there)', [pages(r.after), r.tags], [[], []]);
+  const r2 = await judgedDelete('J7b an unnumbered area whose work all sits on another sheet', job9({
+    labels: ['', '', 'A3'], sheets: ['big', 'big', 'big'],
+    areas: [area('wa-p', 'Porch', 1, '', 'big')],
+    measurements: { 0: [line('Ledger', 'wa-p')] },
+  }), 1, { silent: true });
+  eq('J7b: Porch follows its work to sheet 0', [pages(r2.after), r2.words], [[['wa-p', 0]], '']);
+  const r3 = await judgedDelete('J7c an unnumbered area with no work, two blank sheets of its size', job9({
+    labels: ['A1', '', ''], sheets: ['big', 'big', 'big'],
+    areas: [area('wa-p', 'Porch', 1, '', 'big')],
+  }), 1, { silent: true });
+  eq('J7c: Porch goes with its sheet', pages(r3.after), []);
+}
+// J8 (TT-4 spaced number) numbers with spaces round them are the numbers
+{
+  const r = await judgedDelete('J8 a sheet number with spaces round it', job9({
+    labels: [' A2 ', 'X1'], sheets: ['big', 'big'],
+    areas: [area('wa-g', 'Garage roof', 1, 'A2', 'big')],
+  }), 1, { silent: true });
+  eq('J8: Garage roof is found on " A2 " and kept', pages(r.after), [['wa-g', 0]]);
+}
+// J9 (TT-4 no proof fields) a record without sheet_label / sheet_size: taken
+// by its index (the desktop's rule) -- unless its work is elsewhere, which
+// the iPad, proving nothing, keeps (a deliberate difference)
+{
+  const np = (extra = {}) => ({ area_id: 'wa-n', label: 'Old area', color: [0.5, 0.5, 0.5], list_id: '',
+    page: 1, points: sq(100, 100, 500), ...extra });
+  const r = await judgedDelete('J9 a record with no proof fields', job9({
+    labels: ['A1', 'A2'], sheets: ['big', 'big'], areas: [np()],
+  }), 1, { silent: true });
+  eq('J9: taken by its index', pages(r.after), []);
+  // (the desktop's heal takes the Plate out of the area before and after:
+  // its sheet is not the area's -- so the saved file is not checked here)
+  const r2 = await judgedDelete('stale J9b a record with no proof fields, its work elsewhere', job9({
+    labels: ['A1', 'A2', 'A3'], sheets: ['big', 'big', 'big'], areas: [np()],
+    measurements: { 0: [line('Plate', 'wa-n')] },
+  }), 1, { deliberate: ['wa-n'], sameWords: false, after: 'skip' });
+  eq('J9b: kept, its page untouched (the iPad proves nothing)', [pages(r2.after), r2.words], [[['wa-n', 1]], '']);
+}
+// J10 another sheet's stale record whose own sheet is deleted, and a size
+// the judge could not read
+{
+  const parts = job9({
+    labels: ['A1', 'A2', 'A3'], sheets: ['big', 'big', 'big'],
+    areas: [area('wa-g', 'Garage roof', 0, 'A2', 'big')],
+  });
+  const r = await judgedDelete('J10 a record that names the sheet before its own', parts, 1, { silent: true });
+  eq('J10: its own sheet A2 deleted: it goes, and is named', [pages(r.after), r.words],
+    [[], 'Work area Garage roof is on it and goes with it.']);
+  const j = await openBytes(await fileOf(parts));
+  j.s.removePage(1);
+  j.p.notePageRemoved(1, { sizes: {} });
+  eq('J10u: no size read: nothing proves it, the funnel only moves it', pages(recs(j.p)), [['wa-g', 0]]);
+  const k = await openBytes(await fileOf(job9({ labels: ['A1', 'A2'], sheets: ['big', 'big'],
+    areas: [area('wa-g', 'Garage roof', 1, 'A2', 'big')] })));
+  k.s.removePage(1);
+  k.p.notePageRemoved(1, { sizes: { 1: null } });
+  eq('J10n: a size that could not be read keeps the record, its page untouched', pages(recs(k.p)), [['wa-g', 1]]);
+}
+// J11 how much a delete reads: only the sheets the proof reaches
+{
+  const many = job9({
+    labels: Array.from({ length: 40 }, (_, i) => `S${i}`), sheets: Array(40).fill('small'),
+    areas: [area('wa-1', 'One', 5, 'S5', 'small'), area('wa-2', 'Two', 30, 'S30', 'small')],
+  });
+  const j = await openBytes(await fileOf(many));
+  const sizes = await WA.workAreaDeleteSizes(j.s, j.p.metadata, j.p.measurements, j.p.annotations, j.p.pageCount, 5);
+  eq('J11: deleting S5 reads S5 only (no other sheet has its number; Two cannot be on it)',
+    Object.keys(sizes), ['5']);
+  const blank = job9({ labels: Array(40).fill(''), sheets: Array(40).fill('small'),
+    areas: [area('wa-1', 'One', 5, '', 'big')] });
+  const k = await openBytes(await fileOf(blank));
+  const s2 = await WA.workAreaDeleteSizes(k.s, k.p.metadata, k.p.measurements, k.p.annotations, k.p.pageCount, 5);
+  ok(`J11: 40 unnumbered sheets: at most ${WA.DELETE_SIZE_READS} read, the rest unknown`,
+    Object.values(s2).filter(Array.isArray).length <= WA.DELETE_SIZE_READS && Object.keys(s2).length === 40,
+    JSON.stringify(Object.keys(s2).length));
+  eq('J11: ...and the record is kept, not dropped on a guess',
+    WA.sheetDeleteJudge(k.p.metadata, k.p.measurements, k.p.annotations, k.p.pageCount, 5, s2)(k.p.metadata.work_areas[0]),
+    'keep');
+}
+for (const r of judged) {
+  // the question and the delete ask one judge: the words name exactly the
+  // areas that went
+  const gone = new Set(ids(r.raw).filter(a => !ids(r.after).includes(a)));
+  eq(`${r.name}: the question names exactly the areas the delete removed`, r.words,
+    WA.workAreaPageWords(r.rawMd, r.rawMeas, r.d, rec => (gone.has(rec.area_id) ? 'goes' : 'keep')));
+  eq(`${r.name}: ...and the "changed while open" recheck reads the same`, r.recheck, r.words);
+}
+
+// TT-3 an area on a sheet with NO number, another unnumbered sheet of its
+// size: he types a number on the iPad. The area takes it, or the desktop's
+// proof moves the area to the other blank sheet.
+{
+  const j = await openBytes(await fileOf(job9({
+    labels: ['A1', '', ''], sheets: ['big', 'big', 'big'],
+    areas: [area('wa-2', 'Garage roof', 1, '', 'big')],
+  })));
+  j.p.setPageLabel(1, 'A5');
+  eq('S4z: an unnumbered area sheet renumbered: the area takes the number', recs(j.p).map(r => r.sheet_label), ['A5']);
+  cases.push(await stateOf('S4z renumber an area sheet that had no number', j));
+  j.p.undo();
+  eq('S4z undo: the number and the area\'s back to blank', [WA.sheetLabelRaw(j.p.metadata, 1), recs(j.p)[0].sheet_label], ['', '']);
+  cases.push(await stateOf('S4z undone', j));
+}
+// TT-4 a record holding its number with spaces round it, and a detected
+// number with spaces round it: both are the number
+{
+  const j = await openBytes(await fileOf(job9({
+    labels: ['A1', ' A2 ', 'A3'], sheets: ['big', 'big', 'big'],
+    areas: [area('wa-2', 'Garage roof', 1, ' A2', 'big')],
+  })));
+  cases.push(await stateOf('S4s a spaced number, opened and saved', j));
+  j.p.setPageLabel(1, 'A2.1');
+  eq('S4s: the spaced record is in step with its sheet and takes the new number',
+    recs(j.p).map(r => r.sheet_label), ['A2.1']);
+  cases.push(await stateOf('S4s renumber a sheet whose area holds its number with spaces', j));
+}
+// TT-4 the funnel on a messy record list: a page that is no whole number
+// is left out, '2' and 2.7 and true are read as Python's int() reads them
+{
+  const messy = [
+    { area_id: 'wa-x', label: 'bad page', page: 'x', points: sq(0, 0, 5) },
+    { area_id: 'wa-s', label: 'text page', page: '2', points: sq(0, 0, 5) },
+    { area_id: 'wa-f', label: 'float page', page: 2.7, points: sq(0, 0, 5) },
+    { area_id: 'wa-b', label: 'bool page', page: true, points: sq(0, 0, 5) },
+    { area_id: 'wa-u', label: 'no page', points: sq(0, 0, 5) },
+    'not a record',
+  ];
+  const parts = job9({ labels: ['A1', 'A2', 'A3', 'A4'], sheets: ['big', 'big', 'big', 'small'], areas: messy });
+  const j = await openBytes(await fileOf(parts));
+  const before = recs(j.p);
+  await deleteSheet(j, 0);
+  funnel.push(['M1', before, { delete: 0 }, recs(j.p)]);
+  cases.push({ kind: 'funnel', name: 'funnel M1', records: before, op: { delete: 0 } });
+  const k = await openBytes(await fileOf(parts));
+  const b2 = recs(k.p);
+  addBlank(k, 1);
+  funnel.push(['M2', b2, { insert_after: 0 }, recs(k.p)]);
+  cases.push({ kind: 'funnel', name: 'funnel M2', records: b2, op: { insert_after: 0 } });
+  cases.push({ kind: 'records', name: 'records messy funnel job', metadata: parts.metadata });
+  webSide.openMessy = WA.workAreasOpenWords(parts.metadata);
+}
 // PAR-3 the open sentence counts the areas of the takeoff the iPad shows
 {
   const lists = [{ list_id: 'tl-d', label: 'Deck' }];
-  const a = (id, lid, page) => ({ area_id: id, label: id, color: [0.5, 0.5, 0.5], list_id: lid, page,
-    sheet_label: 'A1', sheet_size: SIZE.big, points: sq(100, 100, 500) });
+  const a = (id, lid, page) => area(id, id, page, 'A1', 'big', { list_id: lid });
   eq('the open sentence: an area of a takeoff the iPad hides is not said to show here',
     WA.workAreasOpenWords({ takeoff_lists: lists, work_areas: [a('wa-1', 'tl-d', 0)] }), '');
   eq('...one in Main and one in Deck: Main\'s only',
@@ -520,16 +853,21 @@ console.log('-- 8. main.js wires it --');
     return main.slice(at, end);
   };
   const del = body('deleteCurrentPage');
-  ok('Delete Sheet asks with the work areas\' words', /workAreaPageWords\(app\.project\.metadata, app\.project\.measurements, asked\)/.test(del)
-    && del.indexOf('workAreaPageWords') < del.indexOf('D.confirmDialog')
+  ok('Delete Sheet asks with the work areas\' words, judged by the delete\'s own judge',
+    /workAreaPageWords\(app\.project\.metadata, app\.project\.measurements, asked,\s*sheetDeleteJudge\(app\.project\.metadata, app\.project\.measurements, app\.project\.annotations,\s*app\.project\.pageCount, asked, askedSizes\)\)/.test(del)
+    && /const waw = areaWords\(\);/.test(del)
+    && del.indexOf('const waw = areaWords();') < del.indexOf('D.confirmDialog')
     // ...in the sentence the question carries (desktop: _hid + " " + _waw)
     && /const hid = \(hidTo \+ ' ' \+ waw\)\.trim\(\);/.test(del)
     && /\+ \(hid \? ` \$\{hid\}` : ''\),/.test(del));
-  ok('...re-checks them at "changed while open"', (del.match(/workAreaPageWords\(/g) || []).length === 2);
-  ok('...reads the sheet\'s true size before the question and before the delete, and hands it on',
-    del.indexOf('sheetPxSize(app.pages, asked)') > 0 && del.indexOf('sheetPxSize(') < del.indexOf('D.confirmDialog')
-    && del.indexOf('sheetPxSize(') < del.indexOf('app.pages.removePage(idx)')
-    && /notePageRemoved\(idx, \{ size: askedSize \}\)/.test(del));
+  ok('...re-checks them at "changed while open" with the same judge',
+    (del.match(/areaWords\(\)/g) || []).length === 2 && (del.match(/workAreaPageWords\(/g) || []).length === 1
+    && del.lastIndexOf('areaWords()') > del.indexOf('D.confirmDialog'));
+  ok('...reads the true sizes the judge needs before the question and before the delete, and hands them on',
+    /await workAreaDeleteSizes\(app\.pages, app\.project\.metadata,\s*app\.project\.measurements, app\.project\.annotations, app\.project\.pageCount, asked\)/.test(del)
+    && del.indexOf('workAreaDeleteSizes(') < del.indexOf('D.confirmDialog')
+    && del.indexOf('workAreaDeleteSizes(') < del.indexOf('app.pages.removePage(idx)')
+    && /notePageRemoved\(idx, \{ sizes: askedSizes \}\)/.test(del));
   const rev = body('reviewSheetLabels');
   ok('Review Sheet Numbers\' Apply goes through applySheetNumbers (one step, the areas restamped)',
     /app\.project\.applySheetNumbers\(/.test(rev) && !/page_labels_custom\s*=/.test(rev));
@@ -583,6 +921,40 @@ if (live) {
   for (const [name] of PROMOTE) {
     eq(`promote ${name}: the heir == _promote_child's`, webSide.promote[name], A[`promote ${name}`].heir);
   }
+  // 9. the delete judge against the desktop: the proof on the job before
+  // the delete, then its Delete Page; and the file the iPad saves after
+  for (const r of judged) {
+    const pd = A[`${r.name} | before`];
+    const st = A[`${r.name} | after`];
+    const deskAfter = new Map(pd.records.map(([a, pg]) => [a, pg]));
+    const webAfter = new Map(pages(r.after).map(([a, pg]) => [a, pg]));
+    const rawIds = ids(r.raw);
+    const scope = new Set([
+      ...r.raw.filter(x => x.page === r.d).map(x => x.area_id),
+      ...rawIds.filter(a => !webAfter.has(a)),
+      ...rawIds.filter(a => !deskAfter.has(a)),
+    ].filter(a => !(r.want.deliberate || []).includes(a)));
+    eq(`${r.name}: each area the delete could take goes or stays as on the desktop (its proof, then its delete)`,
+      [...scope].sort().map(a => [a, webAfter.has(a) ? webAfter.get(a) : '<gone>']),
+      [...scope].sort().map(a => [a, deskAfter.has(a) ? deskAfter.get(a) : '<gone>']));
+    ok(`${r.name}: ...never an area the desktop keeps`, rawIds.filter(a => !webAfter.has(a)).every(a => !deskAfter.has(a)),
+      JSON.stringify([pages(r.after), pd.records, pd.said]));
+    if (r.want.sameWords !== false && !(r.want.deliberate || []).length) {
+      eq(`${r.name}: the question's words == the desktop's Delete Page words on the proven job`, r.words, pd.words);
+    }
+    if (r.want.after === 'skip') continue;
+    if (r.want.silent) {
+      eq(`${r.name}: on the iPad's file the desktop's proof and heal say nothing`, [st.said, st.heal], [[], '']);
+    } else {
+      ok(`${r.name}: on the iPad's file the desktop removes no area and asks to check none`,
+        !st.said.some(x => /removed|could not be matched/.test(x)) && !st.heal, JSON.stringify([st.said, st.heal]));
+    }
+    eq(`${r.name}: ...and takes no tag off`, st.tags_after, st.tags_before);
+  }
+  eq('the open sentence on a messy record list counts the areas the desktop reads',
+    webSide.openMessy, `This job has ${A['records messy funnel job'].records.length} work areas `
+      + `(${new Set(A['records messy funnel job'].records.map(x => x.page)).size} sheets), made on the desktop: `
+      + 'here their work shows as ordinary work, and they are kept.');
   diff = 'live differential run';
 }
 

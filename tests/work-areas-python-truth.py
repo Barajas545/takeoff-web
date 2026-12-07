@@ -42,7 +42,10 @@ other parts, none of them deciding anything checked here):
 
 Usage:
   python -B tests/work-areas-python-truth.py <pdf_fast_viewer.py> cases <in.json>
-      -> JSON to stdout: one answer per case
+      -> JSON to stdout: one answer per case. Kinds: state (proof + heal on
+         a saved job), funnel (the page funnel), proofdelete (the desktop
+         deleting a sheet of a job it has just opened: proof, then Delete
+         Page's words and funnel), words, records, promote
   python -B tests/work-areas-python-truth.py <pdf_fast_viewer.py> pngs <dir>
       -> writes sheets of made-up sizes into <dir> as PNG (PIL) and prints the
          size the desktop reads of each (_sheet_px_size on PIL's image)
@@ -282,6 +285,24 @@ def run_funnel(c):
     return {"work_areas": w.metadata.get("work_areas", "<absent>")}
 
 
+def run_proofdelete(c):
+    """The desktop deleting sheet c["page"] of a job it has just opened:
+    the open-time proof first (every record placed, or said), then Delete
+    Page's words on the proven job, then its funnel. What the iPad's delete
+    judge must agree with: which areas go, where each kept one is."""
+    w = window(c)
+    said = w._work_area_sheet_proof()
+    idx = c["page"]
+    words = w._work_area_page_words(idx)
+    proven = copy.deepcopy(w.metadata.get("work_areas"))
+    f = window({"metadata": {"work_areas": proven}})
+    f._remap_revision_matches(lambda k, i=idx: None if k == i else (k - 1 if k > i else k), None)
+    return {"said": said, "words": words,
+            "proven": [[r.get("area_id"), r.get("page")] for r in (proven or [])],
+            "records": [[r.get("area_id"), r.get("page")]
+                        for r in (f.metadata.get("work_areas") or [])]}
+
+
 def run_words(c):
     w = window(c)
     return {"words": w._work_area_page_words(c["page"])}
@@ -301,6 +322,7 @@ def run_promote(c):
 
 
 RUN = {"state": run_state, "funnel": run_funnel, "words": run_words,
+       "proofdelete": run_proofdelete,
        "records": run_records, "promote": run_promote}
 
 if MODE == "cases":

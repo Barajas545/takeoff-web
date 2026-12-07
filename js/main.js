@@ -44,7 +44,9 @@ import {
 } from './core/counting.js';
 import { takeoffNamingOf, WEB_TAKEOFF, hasOtherTakeoffs, takeoffsOpenWords, otherTakeoffItemWords } from './core/takeoff-lists.js';
 import { deleteItemQuestion } from './core/counting.js';
-import { workAreaPageWords, workAreasOpenWords, sheetPxSize } from './core/work-areas.js';
+import {
+  workAreaPageWords, workAreasOpenWords, sheetDeleteJudge, workAreaDeleteSizes,
+} from './core/work-areas.js';
 import { importPdf, canvasToPng } from './core/pdf-import.js';
 import {
   SCALE_PRESETS, EXTENDED_SCALES, computePixelsPerFoot, scaleLabelFor,
@@ -6137,13 +6139,18 @@ async function deleteCurrentPage() {
   // (desktop _hidden_takeoffs_words). '' in a job with only Main.
   const hidTo = hiddenTakeoffsWords(app.project.measurements, asked, takeoffNaming());
   // ...and its work areas, which go with it (desktop _work_area_page_words).
-  const waw = workAreaPageWords(app.project.metadata, app.project.measurements, asked);
+  // The TRUE pixel sizes the work areas' fit guard needs (this sheet's, the
+  // sheets sharing an area's number, the sheets its work is on), read now,
+  // before anything is deleted -- never a reduced copy's size. The words
+  // name only the areas the delete will remove: the question, the recheck
+  // and the delete (Project.notePageRemoved) ask ONE judge.
+  const askedSizes = await workAreaDeleteSizes(app.pages, app.project.metadata,
+    app.project.measurements, app.project.annotations, app.project.pageCount, asked);
+  const areaWords = () => workAreaPageWords(app.project.metadata, app.project.measurements, asked,
+    sheetDeleteJudge(app.project.metadata, app.project.measurements, app.project.annotations,
+      app.project.pageCount, asked, askedSizes));
+  const waw = areaWords();
   const hid = (hidTo + ' ' + waw).trim();
-  // The sheet's TRUE pixel size, read now, before anything is deleted: the
-  // work areas' fit guard (Project.notePageRemoved) compares it with the
-  // size each area recorded. Never a reduced copy's size.
-  const askedSize = waw || app.project.metadata.work_areas
-    ? await sheetPxSize(app.pages, asked) : null;
   const ok = await D.confirmDialog(
     'Delete sheet',
     `Delete ${askedSheet}?` +
@@ -6165,7 +6172,7 @@ async function deleteCurrentPage() {
     const onIt2 = (app.project.measurements[asked] || []).filter(isTakeoffItem);
     if (takeoffQuantityWords(onIt2, 6) !== words
       || (hiddenTakeoffsWords(app.project.measurements, asked, takeoffNaming()) + ' '
-        + workAreaPageWords(app.project.metadata, app.project.measurements, asked)).trim() !== hid) {
+        + areaWords()).trim() !== hid) {
       setStatus(`${askedSheet} was not deleted: what is taken off it changed while the question was open. `
         + 'Delete it again to see the numbers as they are now.');
       return;
@@ -6178,7 +6185,7 @@ async function deleteCurrentPage() {
   const chose = leftByChoice();
   const before = countingModel().countedQuantities();
   app.pages.removePage(idx);
-  app.project.notePageRemoved(idx, { size: askedSize });
+  app.project.notePageRemoved(idx, { sizes: askedSizes });
   const moved = takeoffMoveWords(before, countingModel().countedQuantities());
   setStatus(`Deleted ${askedSheet}.`);
   if (moved) sayPrice(`In your totals: ${moved}.`);

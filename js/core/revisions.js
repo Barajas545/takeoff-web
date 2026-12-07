@@ -930,9 +930,9 @@ function remapRefPage(m, mapper) {
  * does: it is a mark he made on a sheet he kept.
  *
  * Returns {droppedWorkAreas}: the work-area records that went with a deleted
- * sheet (see `goesWithSheet` below), for the caller to take their tags off.
+ * sheet (see `workAreaJudge` below), for the caller to take their tags off.
  */
-export function remapPageIndices(md, measurements, mapper, { reordered = false, goesWithSheet = null } = {}) {
+export function remapPageIndices(md, measurements, mapper, { reordered = false, workAreaJudge = null } = {}) {
   if (!md) return { droppedWorkAreas: [] };
   for (const rev of md.revisions || []) {
     rev.match = remapKeyed(rev.match, mapper);
@@ -947,24 +947,29 @@ export function remapPageIndices(md, measurements, mapper, { reordered = false, 
   // The desktop's work areas (3.11): each record names its sheet by index,
   // so it moves with the sheet -- dict(r, page=new), as the desktop's funnel
   // does. A record that is not one, or whose page is no whole number, is
-  // left out there and here. A record whose sheet is DELETED goes with it
-  // only when `goesWithSheet(rec)` says the deleted sheet is really the
-  // area's (js/core/work-areas.js: the iPad proves no record on open, so a
-  // job 3.10 moved can hold a record whose index names another sheet).
-  // Otherwise it is kept, its page untouched, for the desktop's open-time
-  // proof to place. With no judge, nothing is dropped.
+  // left out there and here. On a delete each record is also judged by
+  // `workAreaJudge(rec)` (js/core/work-areas.js sheetDeleteJudge: the
+  // desktop proof's steps, since the iPad proves no record on open and a
+  // job 3.10 moved can hold a record whose index names another sheet):
+  // 'goes' -- the proof places it on the deleted sheet, it goes with it;
+  // {page} -- the deleted sheet's record is proven on that other sheet (an
+  // index before the delete), it moves there, as the proof would move it;
+  // 'keep' -- the funnel's move, and a record of the deleted sheet that is
+  // not proven is kept with its page untouched, for the desktop's
+  // open-time proof to place. With no judge, nothing is dropped.
   const droppedWorkAreas = [];
   if (Array.isArray(md.work_areas) && md.work_areas.length) {
     const out = [];
     for (const r of md.work_areas) {
       if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
       const p = pyInt(r.page === undefined ? -1 : r.page);
-      const np = p.ok ? mapper(p.n) : null;
-      if (np === null || np === undefined) {
-        if (p.ok && !(goesWithSheet && goesWithSheet(r))) { out.push(r); continue; }
-        droppedWorkAreas.push(r);
-        continue;
-      }
+      if (!p.ok) { droppedWorkAreas.push(r); continue; }
+      const v = workAreaJudge ? workAreaJudge(r) : 'keep';
+      if (v === 'goes') { droppedWorkAreas.push(r); continue; }
+      const moved = v && typeof v === 'object' ? mapper(v.page) : null;
+      if (moved !== null && moved !== undefined) { out.push({ ...r, page: moved }); continue; }
+      const np = mapper(p.n);
+      if (np === null || np === undefined) { out.push(r); continue; }
       out.push({ ...r, page: np });
     }
     if (out.length) md.work_areas = out;

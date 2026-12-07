@@ -33,7 +33,7 @@ import { CountingModel, pySum } from './counting.js';
 import { setTakeoffList, takeoffListOf, WEB_TAKEOFF } from './takeoff-lists.js';
 import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.js';
 import {
-  setWorkArea, workAreaOf, sheetLabelRaw, workAreaEvidence, goesWithSheet,
+  setWorkArea, workAreaOf, sheetLabelRaw, sheetDeleteJudge,
   dropWorkAreaTags, restampSheetLabels, areaRecords,
 } from './work-areas.js';
 
@@ -876,24 +876,27 @@ export class Project extends EventTarget {
   /**
    * Record that one page was removed. Its items go with it.
    *
-   * `size` is the deleted sheet's TRUE pixel size [w, h] (the PNG's own,
-   * js/core/work-areas.js sheetPxSize), read before the delete -- null or
-   * absent when unknown. It is the work areas' fit guard: a desktop work
-   * area whose page is this one goes with it only when this sheet is
-   * proven to be the area's (goesWithSheet); the tags of an area that went
-   * come off the work it left elsewhere (an item on no sheet), as the
-   * desktop's save-time heal takes them off.
+   * `sizes` = {page: [w, h]} the TRUE pixel sizes (the PNG's own,
+   * js/core/work-areas.js workAreaDeleteSizes) of the sheets the work
+   * areas' judge needs, read before the delete; `size` = this sheet's alone.
+   * A size not handed in is unknown. The judge (sheetDeleteJudge, the
+   * desktop proof's steps on the job as it is before the delete): a desktop
+   * work area goes with this sheet only when the proof places it here; this
+   * sheet's record proven on another sheet moves there; one not proven is
+   * kept for the desktop to place. The tags of an area that went come off the
+   * work it left elsewhere (an item on no sheet), as the desktop's
+   * save-time heal takes them off.
    */
-  notePageRemoved(index, { size = null } = {}) {
+  notePageRemoved(index, { size = null, sizes = null } = {}) {
     const last = index >= this.pageCount - 1;
-    const sheet = Array.isArray(this.metadata.work_areas) && this.metadata.work_areas.length
-      ? {
-        index,
-        label: sheetLabelRaw(this.metadata, index),
-        size: Array.isArray(size) && size.length >= 2 ? size : null,
-        evidence: workAreaEvidence(this.measurements, this.annotations, this.pageCount),
-      }
-      : null;
+    let judge = null;
+    if (Array.isArray(this.metadata.work_areas) && this.metadata.work_areas.length) {
+      const known = { ...(sizes || {}) };
+      if (Array.isArray(size) && size.length >= 2) known[String(index)] = size;
+      // before anything moves: the numbers, the work and the sizes of now
+      judge = sheetDeleteJudge(this.metadata, this.measurements, this.annotations,
+        this.pageCount, index, known);
+    }
     // A multi-shape item whose MASTER is on this sheet lives on through its
     // runs on other sheets: one of them takes the item over first, exactly
     // as the desktop does (_promote_masters_leaving). Without it the runs
@@ -912,7 +915,7 @@ export class Project extends EventTarget {
     const { droppedWorkAreas } = remapPageIndices(this.metadata, this.measurements,
       deleteMapper(index), {
         reordered: !last,
-        goesWithSheet: sheet ? (rec => goesWithSheet(rec, sheet)) : null,
+        workAreaJudge: judge,
       });
     if (droppedWorkAreas.length) {
       const live = new Set(areaRecords(this.metadata).map(r => r.area_id));

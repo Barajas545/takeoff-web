@@ -22,7 +22,10 @@
 //   workAreaPageWords                              PDFCacheViewer._work_area_page_words
 // and the web's own (the iPad does not prove records on open, so it cannot
 // trust a record's page index the way the desktop's funnel does):
-//   goesWithSheet / workAreaEvidence -- the fit guard of a sheet delete;
+//   sheetDeleteJudge / workAreaDeleteSizes / workAreaEvidence
+//                                     -- the fit guard of a sheet delete:
+//                                        the desktop proof's steps, run on
+//                                        the record of the deleted sheet;
 //   restampSheetLabels                -- a sheet-number change, said to the
 //                                        records that were in step with it;
 //   workAreasOpenWords                -- what opening the job says of them.
@@ -194,45 +197,202 @@ export function workAreaEvidence(measurements, annotations, pageCount) {
 }
 
 /**
- * THE FIT GUARD of a sheet delete. The desktop's funnel drops a record whose
- * page is deleted -- safe there, because every record was proven on open.
- * The iPad proves nothing, and a job last moved by 3.10 can reach it with a
- * record whose page index names ANOTHER sheet; dropping by index would
- * delete a live area. So a record whose page is deleted goes with it only
- * when the deleted sheet IS the area's:
+ * THE FIT GUARD of a sheet delete. The desktop's funnel drops the record
+ * whose page is deleted -- safe there, because every record was proven on
+ * open (_work_area_sheet_proof). The iPad proves nothing, and a job last
+ * moved by 3.10 (or by the iPad before v37) can reach it with a record whose
+ * page index names ANOTHER sheet: dropping by index could delete a live
+ * area, and keep the one whose sheet really goes.
  *
- *   * its sheet number (not blank) and its pixel size are the deleted
- *     sheet's;
- *   * or every piece of its tagged work sits on the deleted sheet;
- *   * or its number is blank, its size is the deleted sheet's and it has no
- *     work anywhere (the desktop proof's step 3: nothing says otherwise);
- *   * a record with no proof fields (sheet_label / sheet_size) is taken by
- *     its index, as the desktop takes it, unless its work is elsewhere.
+ * So each record is put through the desktop proof's own steps, in its
+ * order, on the job as it is BEFORE the delete (proofPlace), and a record
+ * goes with the deleted sheet only when the proof would have placed it
+ * there -- the desktop, which proved it on open, would then drop it:
  *
- * Anything else is kept with its page untouched, for the desktop's proof to
- * place on the next open. `sheet` = {index, label (sheetLabelRaw), size
- * ([w, h] true pixels, or null when unknown), evidence (workAreaEvidence)}.
- * An unknown size proves nothing: only the work decides.
+ *   * the record of the deleted sheet: all its tagged work on that sheet,
+ *     it goes (the proof keeps it there or drops it -- gone either way); no
+ *     proof fields (sheet_label / sheet_size), taken by its index as the
+ *     desktop takes it, unless its work is elsewhere; else the proof: here,
+ *     it goes; ANOTHER sheet, {page} -- it moves there, as the proof moves
+ *     it; found nowhere (step 5: the proof keeps it on this sheet to be
+ *     checked, or drops it), it goes, as it would on the desktop;
+ *   * the record of another sheet: it goes only when the proof places it
+ *     on the deleted sheet; else 'keep' (the funnel moves it as ever).
+ *
+ * A size the proof needs and could not be read proves nothing: the record
+ * is kept ('keep': the deleted sheet's with its page untouched, for the
+ * desktop's proof to place on the next open). An area is never dropped on
+ * a guess.
+ *
+ * `ctx` = {index, labels: [sheetLabelRaw of every sheet], sizes: {page:
+ * [w, h] true pixels, or null when it could not be read}, evidence
+ * (workAreaEvidence)} -- see sheetDeleteJudge. A size the steps need that
+ * is not in `sizes` is NEEDED: the answer is then {need: [pages]}, which
+ * workAreaDeleteSizes reads; the judge itself reads it as 'keep'. An
+ * unknown size proves nothing.
  */
-export function goesWithSheet(rec, sheet) {
-  if (!isDict(rec) || !sheet) return false;
-  const on = sheet.evidence?.get(idStr(rec.area_id)) || new Set();
-  const allHere = on.size > 0 && [...on].every(p => p === sheet.index);
-  if (allHere) return true;
+function deleteVerdict(rec, ctx) {
+  if (!isDict(rec) || !ctx) return 'keep';
+  const pg = pyInt(rec.page === undefined ? -1 : rec.page);
+  if (!pg.ok) return 'keep';
+  const page = pg.n;
+  const d = ctx.index;
+  const on = ctx.evidence?.get(idStr(rec.area_id)) || new Set();
   const size = rec.sheet_size;
   const hasProof = rec.sheet_label !== undefined && rec.sheet_label !== null
     && Array.isArray(size) && size.length >= 2;
-  if (!hasProof) return on.size === 0;
+  if (page === d) {
+    if (on.size > 0 && [...on].every(p => p === d)) return 'goes';
+    if (!hasProof) return on.size === 0 ? 'goes' : 'keep';
+    const v = proofPlace(rec, ctx, page, on);
+    if (v.need) return v;
+    if (v === 'unknown') return 'keep';
+    if (v === 'unproven') return 'goes';
+    return v.page === d ? 'goes' : { page: v.page };
+  }
+  // Another sheet's record. The proof can place it on the deleted sheet
+  // only by its work (all of it there) or by the deleted sheet's number.
+  if (!hasProof) return 'keep';
+  const lab = idStr(rec.sheet_label);
+  const labels = ctx.labels || [];
+  const maybe = (on.size === 1 && on.has(d))
+    || (labels[d] === lab && (on.size === 0 || on.has(d)));
+  if (!maybe) return 'keep';
+  const v = proofPlace(rec, ctx, page, on);
+  if (v.need) return v;
+  return typeof v === 'object' && v.page === d ? 'goes' : 'keep';
+}
+
+/**
+ * Where the desktop's _work_area_sheet_proof puts record `rec` (recorded
+ * on `page`, its work on the sheets `on`), for a record with its proof
+ * fields: {page} (steps 1-4), 'unproven' (step 5: kept where it is to be
+ * checked, or dropped), {need: [pages]} when a size it must compare is not
+ * read yet, 'unknown' when one could not be read.
+ */
+function proofPlace(rec, ctx, page, on) {
+  const size = rec.sheet_size;
   const lab = idStr(rec.sheet_label);
   let want = null;
   const w = pyFloat(size[0]), h = pyFloat(size[1]);
   if (w !== null && h !== null && Number.isFinite(w) && Number.isFinite(h)) {
     want = [pyRoundInt(w), pyRoundInt(h)];
   }
-  const got = Array.isArray(sheet.size) ? sheet.size.map(v => pyRoundInt(Number(v))) : null;
-  const sizeFits = !!(want && got && want[0] === got[0] && want[1] === got[1]);
-  if (lab) return sizeFits && lab === sheet.label;
-  return sizeFits && on.size === 0;
+  const labels = ctx.labels || [];
+  const n = labels.length;
+  const sizes = ctx.sizes || {};
+  const need = new Set();
+  // Is sheet p's true size the record's? true / false, or undefined when it
+  // is not known (needed, or unreadable).
+  const sizeIs = p => {
+    if (!want || !(p >= 0 && p < n)) return false;
+    const s = sizes[String(p)];
+    if (s === undefined) { need.add(p); return undefined; }
+    if (!Array.isArray(s)) return undefined;
+    return pyRoundInt(Number(s[0])) === want[0] && pyRoundInt(Number(s[1])) === want[1];
+  };
+  // the proof's _fits(p): its number and its size
+  const fits = p => (labels[p] === lab ? sizeIs(p) : false);
+  const stuck = () => (need.size ? { need: [...need] } : 'unknown');
+  const sameLab = [];
+  for (let p = 0; p < n; p++) if (labels[p] === lab) sameLab.push(p);
+  // 1. its number (not blank) and size, and no other sheet has both
+  if (lab) {
+    const fp = fits(page);
+    if (fp === undefined) return stuck();
+    if (fp) {
+      const others = sameLab.filter(p => p !== page).map(fits);
+      if (others.some(x => x === undefined)) return stuck();
+      if (!others.some(Boolean)) return { page };
+    }
+  }
+  // 2. its tagged work all on ONE sheet of its size
+  if (on.size === 1) {
+    const ev = [...on][0];
+    const s = sizeIs(ev);
+    if (s === undefined) return stuck();
+    if (s) return { page: ev };
+  }
+  // 3. its number and size where it is, none of its work elsewhere
+  if (page >= 0 && page < n) {
+    const fp = fits(page);
+    if (fp === undefined) return stuck();
+    if (fp && (on.size === 0 || on.has(page))) return { page };
+  }
+  // 4. ONE sheet with its number and size (among those its work is on)
+  const cand = on.size ? [...on].filter(p => labels[p] === lab) : sameLab;
+  const f = cand.map(p => [p, fits(p)]);
+  if (f.some(([, x]) => x === undefined)) return stuck();
+  const hits = f.filter(([, x]) => x).map(([p]) => p);
+  if (hits.length === 1) return { page: hits[0] };
+  // 5. none or several
+  return 'unproven';
+}
+
+function deleteContext(md, measurements, annotations, pageCount, index, sizes) {
+  return {
+    index,
+    labels: Array.from({ length: Math.max(0, pageCount) }, (_, p) => sheetLabelRaw(md, p)),
+    sizes,
+    evidence: workAreaEvidence(measurements, annotations, pageCount),
+  };
+}
+
+/**
+ * The judge of a delete of sheet `index`, on the job as it is NOW (before
+ * the delete): a function rec -> 'goes' | 'keep' | {page} (deleteVerdict;
+ * {page} names the sheet, as numbered before the delete, the record moves
+ * to; 'keep' = the funnel's move, never a drop). `sizes` = the true sizes
+ * workAreaDeleteSizes read; a size it did not read keeps the record. The
+ * numbers and the work are read when the judge is made: make it before a
+ * funnel shifts them.
+ */
+export function sheetDeleteJudge(md, measurements, annotations, pageCount, index, sizes = {}) {
+  const ctx = deleteContext(md, measurements, annotations, pageCount, index, sizes || {});
+  return rec => {
+    const v = deleteVerdict(rec, ctx);
+    return v && v.need ? 'keep' : v;
+  };
+}
+
+/** Does this record go with the deleted sheet? (`judge` = a
+ *  sheetDeleteJudge) */
+export function goesWithSheet(rec, judge) {
+  return !!judge && judge(rec) === 'goes';
+}
+
+/** How many sheets' sizes one delete may read for its judge. A raster set
+ *  where every sheet is unnumbered could ask for all of them (step 4 for an
+ *  area with no number and no work); past this the record is kept. */
+export const DELETE_SIZE_READS = 24;
+
+/**
+ * The true pixel sizes (sheetPxSize) the judge of a delete of sheet `index`
+ * needs, read before the question is asked: {page: [w, h] or null}. Only
+ * the sheets the proof's steps reach are read -- the deleted sheet, the
+ * sheets sharing a record's number, the sheets its work is on -- and only
+ * for the records the delete could take (the deleted sheet's, and those
+ * its number or work could place there).
+ */
+export async function workAreaDeleteSizes(pages, md, measurements, annotations, pageCount, index) {
+  const sizes = {};
+  const recs = isDict(md) && Array.isArray(md.work_areas) ? md.work_areas.filter(isDict) : [];
+  if (!recs.length) return sizes;
+  const ctx = deleteContext(md, measurements, annotations, pageCount, index, sizes);
+  let read = 0;
+  for (;;) {
+    const fresh = new Set();
+    for (const r of recs) {
+      const v = deleteVerdict(r, ctx);
+      if (v && v.need) for (const p of v.need) if (!(String(p) in sizes)) fresh.add(p);
+    }
+    if (!fresh.size) break;
+    for (const p of fresh) {
+      read += 1;
+      sizes[String(p)] = read <= DELETE_SIZE_READS ? await sheetPxSize(pages, p) : null;
+    }
+  }
+  return sizes;
 }
 
 /** Take the tag of each area in `ids` off every item and mark of `stores`
@@ -284,9 +444,13 @@ export function restampSheetLabels(md, oldLabels) {
 }
 
 /** Delete Sheet's words about the work areas on sheet `idx` -- they go with
- *  it -- or ''. (desktop _work_area_page_words) */
-export function workAreaPageWords(md, measurements, idx) {
-  const recs = areaRecords(md).filter(r => r.page === idx);
+ *  it -- or ''. (desktop _work_area_page_words) The desktop names every
+ *  record of the sheet, each proven on open; the iPad names the records its
+ *  delete will remove: `judge` = the sheetDeleteJudge the delete itself
+ *  uses, so the question and the delete never disagree. With no judge,
+ *  every record of the sheet (the desktop's words on a proven job). */
+export function workAreaPageWords(md, measurements, idx, judge = null) {
+  const recs = areaRecords(md).filter(r => (judge ? judge(r) === 'goes' : r.page === idx));
   if (!recs.length) return '';
   const parts = recs.map(r => {
     const n = (measurements?.[idx] || []).filter(m => isDict(m) && isTakeoffType(m)
