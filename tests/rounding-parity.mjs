@@ -916,6 +916,9 @@ await checkWorkbook(SNAP, 'snapshot');
 const ALLOWED = [
   { file: 'js/core/pyformat.js', has: 'a.toFixed(100)', why: 'the exact digits pyFixed rounds from (exact from 2^-14 to 1e21)' },
   { file: 'js/core/pyformat.js', has: 'Math.abs(x).toExponential()', why: 'the shortest round-trip digits str() writes' },
+  { file: 'js/core/pyformat.js', has: 'return Number(n.toFixed(2));',
+    why: 'qtCents: a number to a NUMBER, never text -- the cent a Qt QDoubleSpinBox holds after setValue (a half away '
+      + 'from zero, where Python goes to even), checked against a real box in tests/dialogs-price' },
   { file: 'js/main.js', has: 'const key = ppf.toFixed(3);', why: 'a de-duplication key for the scale list, never shown' },
   { file: 'js/main.js', has: 'const mb = (file.size / 1048576).toFixed(file.size > 1e9 ? 0 : 1);',
     why: 'loadProjectFile is the peer session\'s (protected): a KNOWN GAP -- its "Opened ... MB" line still '
