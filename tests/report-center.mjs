@@ -121,7 +121,15 @@
 //      ("0 items · $..."), one where nothing is at all, floors whose end
 //      characters only Python's strip() or only JS's trim() takes, and the
 //      first two jobs; the footer's words and hover text; LAB stays the
-//      listed items' money, said so;
+//      listed items' money, said so; and the Report Center's Floor and
+//      Trade choices and the filtered Estimate's groups and rows on these
+//      jobs == the desktop's (floors stripped as Python strips them);
+// 18b. the footer under those filters on jobs whose items not listed carry
+//      lines it must count or must not (a multi-sheet item and its child
+//      shape, a stale master value, a revision not booked, another
+//      takeoff's item, a Measure ruler, a Group container, a count with no
+//      points) == the web Estimate == the desktop's over the store it hands
+//      its Report Center;
 //  on every job, every grouped report's rows and the lines under them --
 //  name, quantity, unit, Rate and Total cells as printed -- and the
 //  Material List: no Subtotal row under a room (the desktop has none),
@@ -2059,6 +2067,19 @@ console.log('-- 18. the Items footer under the list\'s floor and group filters =
     const cases = combos.map(([f, g], i) => ({ id: `f${i}`, key: 'estimate', floor: f, trade: g, materials: true,
       groupBy: 0, costs: true, subtotals: true }));
     const dk = await deskRun(job, cases);
+    // The Report Center's Floor and Trade choices, and the Estimate's floor
+    // and trade headings, rows and lines under every one of these filters ==
+    // the desktop's: the floors and trades are stripped as Python strips
+    // them (collectItems, lineEntries, distinct -- not JS trim, which keeps
+    // U+001C: the 'odd floors' job then offered 'L1' twice and printed two
+    // L1 headings, while every money check still passed).
+    ok(`${tag}: the Report Center's Floor choices == the desktop's`, J(R.distinct(pj, 'floor_level')) === J(dk.floors),
+      `${J(R.distinct(pj, 'floor_level'))} vs ${J(dk.floors)}`);
+    ok(`${tag}: ...and its Trade choices`, J(R.distinct(pj, 'category')) === J(dk.trades),
+      `${J(R.distinct(pj, 'category'))} vs ${J(dk.trades)}`);
+    const banded = compareBands(dk, pj, `${tag}, filtered: `, cases);
+    ok(`${tag}: the Estimate's groups were compared under every filter the desktop offers`,
+      banded === cases.filter(c => typeof dk.html[c.id] === 'string').length && banded > 0, banded);
     combos.forEach(([f, g], i) => {
       const what = `${tag}, floor ${J(f)} group ${J(g)}`;
       const pairs = listedBy(pj, f, g);
@@ -2112,6 +2133,18 @@ console.log('-- 18. the Items footer under the list\'s floor and group filters =
   const odd = said['odd floors|L1|null'];
   ok('odd floors under L1: the floor with U+001C is L1 (both programs), the U+FEFF one is not',
     odd[1] === 2 && said['odd floors|﻿L1|null'][1] === 1 && odd[3] === money(odd[0]), J([odd, said['odd floors|﻿L1|null']]));
+  {
+    // ...and said so in the words: one 'L1' among the choices (and the
+    // U+FEFF floor apart), 'Sep' and its line on L1 and L2 as rows
+    const po = project(ODD_JOB);
+    const rows = R.collectItems(po, label, { includeDims: false });
+    const sep = rows.find(r => r.name === 'Sep');
+    ok('odd floors: one L1 among the Report Center\'s floors, the U+FEFF floor its own',
+      J(R.distinct(po, 'floor_level')) === J(['L1', 'L2', '﻿L1']), J(R.distinct(po, 'floor_level')));
+    ok('odd floors: "Sep" is a row on L1 and its line on L2 (Python\'s strip, not trim)',
+      !!sep && sep.floor === 'L1' && sep.category === 'Framing' && J(sep.materials.map(x => x.floor)) === J(['L2']),
+      J(sep && [sep.floor, sep.category, sep.materials.map(x => x.floor)]));
+  }
   // LAB and MAT: no report is filtered that way -- the money is the listed
   // items' and everything they carry, and the hover text says so
   for (const [tag, job] of [['FJOB2', FJOB2], ['JOB', JOB]]) {
@@ -2131,6 +2164,153 @@ console.log('-- 18. the Items footer under the list\'s floor and group filters =
         panel.footEl.title);
     }
   }
+
+  console.log('-- 18b. ...on jobs whose other items carry lines a filter would count, or must not --');
+  // The footer's own walk over the items the list does NOT show
+  // (reports.js filedHereRows) keeps their lines out exactly as the
+  // Estimate does: an item that does not count (a revision not booked),
+  // another takeoff's item, a child shape (its master is the row), a Group
+  // container, a Measure ruler (the list never shows one, nor does the
+  // Report Center by default) -- and it reads a multi-sheet item by its
+  // COUNTED quantity (own + counted shapes), not the master's stored
+  // value. (A count with no points yet is a row of 0 EA: its lines count,
+  // in both programs.) The R4 review took each of
+  // those guards out in turn and every suite still passed: none of the
+  // jobs above has such an item. Here, on jobs that do, every Floor and
+  // Group the Items list offers, and both: the footer, as the panel says
+  // it (its _updateFoot and _counted lifted from items-panel.js by text,
+  // over what the list lists and counts), == the web Estimate filtered the
+  // same way == the desktop's Report Center over the store the desktop
+  // hands it. That store is the job as the desktop holds it: Main's items
+  // alone (its takeoff_store, decision 3 of 3.08), what counts alone (its
+  // counted_filter: a revision item not booked is not), and a master's
+  // value the shapes' total (its _recompute_group, D:44669: own + the
+  // counted shapes) -- each written out by hand below, beside the job.
+  const counted17 = new Function(`return function ${span17('  _counted(pageIdx, m) {')};`)();
+  const PAGES2 = { page_labels: ['X1.0', 'X2.0'] };
+  const sq = (x, y) => [[x, y], [x + 100, y], [x + 100, y + 100], [x, y + 100]];
+  const plain = () => a17('A on L1', 'L1', 'Framing', 1.0, [line('joist A', 10, 'LF', 2.0)]);
+  const perUnit = (name, q, uc, more = {}) => ({ name, qty: q, qty_mode: 'per_unit', unit: 'EA', unit_cost: uc,
+    cost_type: 'material', ...more });
+  const multiLines = () => [line('Multi line on L1', 4, 'EA', 5.0, 'material', { floor_level: 'L1' }),
+    nails('16d', 1000, 2500, 45.0, 'material', { floor_level: 'L1' }),
+    line('Multi hanger', 2, 'EA', 6.0, 'material', { floor_level: 'L1', category: 'Hardware' })];
+  const J18 = [];
+  // a multi-sheet item on L2 whose lines are filed on L1: its child shape
+  // carries the same lines (an older file's copy), never a row of its own
+  {
+    const master = { ...a17('Multi', 'L2', 'Framing', 1.0, multiLines()), group_id: 'gm', group_count: 2, own_value: 100, value: 200 };
+    const child = { ...a17('Multi', 'L2', 'Framing', 1.0, multiLines()), group_id: 'gm', group_child: true, value: 100, points: sq(200, 200) };
+    const m = { 0: [plain(), master, a17('H on L2', 'L2', 'Hardware', 1.0, [])], 1: [child] };
+    J18.push(['group shapes', { metadata: PAGES2, measurements: m, pageCount: 2 }, m]);
+  }
+  // ...and one whose stored value is stale (999) while its shapes add up to
+  // 200: a line PER SQ FT filed on L1 is 100 of them, not 499.5
+  {
+    const lines = () => [perUnit('per sq ft on L1', 0.5, 2.0, { floor_level: 'L1' }),
+      perUnit('per sq ft hardware', 0.1, 3.0, { floor_level: 'L1', category: 'Hardware' })];
+    const master = { ...a17('Multi', 'L2', 'Framing', 1.0, lines()), group_id: 'gm', group_count: 2, own_value: 100, value: 999 };
+    const child = { ...a17('Multi', 'L2', 'Framing', 1.0, lines()), group_id: 'gm', group_child: true, value: 100, points: sq(200, 200) };
+    const m = { 0: [plain(), master, a17('H on L2', 'L2', 'Hardware', 1.0, [])], 1: [child] };
+    const desk18 = structuredClone(m);
+    desk18[0][1].value = 200;               // the desktop's master: own + its counted shapes
+    J18.push(['stale group master', { metadata: PAGES2, measurements: m, pageCount: 2 }, desk18]);
+  }
+  // an item traced on a revision of X1.0 the sheet is not counted from yet:
+  // listed NOT COUNTED, in no total -- its lines on L1 neither
+  {
+    const rev = { ...a17('Wall C (REV 1)', 'L2', 'Framing', 1.0, [line('rev line on L1', 6, 'EA', 7.0, 'material', { floor_level: 'L1' }),
+      line('rev hanger', 3, 'EA', 4.0, 'material', { floor_level: 'L1', category: 'Hardware' })]), rev_id: 'r2', rev_page: 0 };
+    const m = { 0: [plain(), rev, a17('H on L2', 'L2', 'Hardware', 1.0, [])], 1: [] };
+    const meta = { ...PAGES2, revisions: [{ id: 'r2', date: '03/01/2026', description: '', page_labels: ['X1.0', 'X2.0'],
+      match: { 0: 0, 1: 1 }, extra: {} }] };
+    J18.push(['a revision not booked', { metadata: meta, measurements: m, pageCount: 2, revisionCounts: [2] },
+      { 0: [plain(), a17('H on L2', 'L2', 'Hardware', 1.0, [])], 1: [] }]);
+  }
+  // an item of another takeoff (Deck) whose lines are filed on L1 and under
+  // Hardware: the list and every report are Main's
+  {
+    const deck = { ...a17('Deck thing', 'L2', 'Framing', 1.0, [line('deck line on L1', 2, 'EA', 13.0, 'material', { floor_level: 'L1' }),
+      line('deck hanger', 5, 'EA', 3.0, 'material', { category: 'Hardware' })]), takeoff_list: 'tl-deck' };
+    const m = { 0: [plain(), deck, a17('H on L2', 'L2', 'Hardware', 1.0, [])] };
+    J18.push(['another takeoff\'s item', { metadata: { page_labels: ['X1.0'], takeoff_lists: [{ list_id: 'tl-deck', label: 'Deck' }] },
+      measurements: m, pageCount: 1 }, { 0: [plain(), a17('H on L2', 'L2', 'Hardware', 1.0, [])] }]);
+  }
+  // a Measure ruler and a Group container, each carrying lines filed on L1
+  // and under Hardware: neither is a row, nor are its lines
+  {
+    const ruler = { type: 'distance', name: 'Ruler', label: 'Ruler', floor_level: 'L2', category: 'Framing', cost_type: 'material',
+      value: 30, ppf: 10, visible: true, unit_cost: 0, points: [[0, 0], [300, 0]],
+      associated_items: [line('ruler line on L1', 3, 'EA', 11.0, 'material', { floor_level: 'L1' }),
+        line('ruler hanger', 1, 'EA', 9.0, 'material', { category: 'Hardware' })] };
+    const box = { type: 'group', name: 'Box', label: 'Box', floor_level: 'L2', category: 'Framing', group_item_id: 'g1',
+      cost_type: 'material', value: 0, visible: true, unit_cost: 0,
+      associated_items: [line('box line on L1', 1, 'EA', 17.0, 'material', { floor_level: 'L1' }),
+        line('box hanger', 2, 'EA', 8.0, 'material', { category: 'Hardware' })] };
+    const m = { 0: [plain(), ruler, box, a17('H on L2', 'L2', 'Hardware', 1.0, [])] };
+    J18.push(['a ruler and a Group with lines', { metadata: { page_labels: ['X1.0'] }, measurements: m, pageCount: 1 }, m]);
+  }
+  // a count with no points yet: a row of 0 EA, and its lines filed on L1
+  // counted there, as the desktop counts them
+  {
+    const empty = { type: 'count', name: 'Empty count', label: 'Empty count', floor_level: 'L2', category: 'Framing',
+      cost_type: 'material', value: 0, visible: true, unit_cost: 3.0, points: [],
+      associated_items: [line('empty line on L1', 5, 'EA', 19.0, 'material', { floor_level: 'L1' })] };
+    const m = { 0: [plain(), empty, a17('H on L2', 'L2', 'Hardware', 1.0, [])] };
+    J18.push(['a count with no points', { metadata: { page_labels: ['X1.0'] }, measurements: m, pageCount: 1 }, m]);
+  }
+  const caught = {};
+  for (const [tag, data, deskJob] of J18) {
+    const pj = new Project();
+    pj.loadFrom({ annotations: {}, revisionCounts: [], ...structuredClone(data),
+      metadata: { project_name: 'Job', dpi: 150, ...structuredClone(data.metadata) } });
+    const model = R.countingOf(pj);
+    // what the Items list lists: the kinds it lists, Main's, stripped as
+    // Python strips (the harness's rule) -- and what of it counts (the
+    // panel's own question, its _counts)
+    const listedHere = (floor, group) => Object.entries(pj.measurements)
+      .flatMap(([k, l]) => l.filter(m => !PANEL_EXCLUDED.has(m.type) && !m.group_child && !m.takeoff_list
+        && (floor === null || pyStripT(m.floor_level) === floor) && (group === null || pyStripT(m.category) === group))
+        .map(m => [Number(k), m]));
+    const offered = field => [...new Set(listedHere(null, null).map(([, m]) => pyStripT(m[field])))];
+    const combos = [null, ...offered('floor_level')].flatMap(f => [null, ...offered('category')].map(g => [f, g]));
+    const cases = combos.map(([f, g], i) => ({ id: `b${i}`, key: 'estimate', floor: f, trade: g, materials: true,
+      groupBy: 0, costs: true, subtotals: true }));
+    const dk = await deskRun(deskJob, cases);
+    combos.forEach(([f, g], i) => {
+      const what = `${tag}, floor ${J(f)} group ${J(g)}`;
+      const pairs = listedHere(f, g);
+      const panel = { footEl: { textContent: '', title: '' }, _model: model, project: pj, _footPlanNow: footPlanNow,
+        _counts: new Map(pairs.map(([pg, m]) => [m, model.itemCountsTowards(pg, m)])), _counted: counted17,
+        _filtering() { return this.costFilter !== 'all' || this.floorFilter !== null || this.groupFilter !== null; },
+        costFilter: 'all', floorFilter: f, groupFilter: g };
+      const items = pairs.filter(([, m]) => panel._counts.get(m) !== false).map(([pg, m]) => panel._counted(pg, m));
+      const foot = R.footMoney(pj, items, { model, plan: R.poolPlanOf(pj, model),
+        filters: { costFilter: 'all', floorFilter: f, groupFilter: g } });
+      footFn.call(panel, pairs, false);
+      const footSays = shows(foot) ? money(foot) : undefined;
+      // (the Report Center's default, and the desktop's: no Measure rulers)
+      const est = grandOf(R.buildReportHtml(pj, label, 'estimate', { floor: f, category: g, includeDims: false }, estOpts));
+      const d = dk.html[cases[i].id];
+      ok(`${what}: the desktop's Report Center offers it`, typeof d === 'string', d);
+      const deskSays = typeof d === 'string' ? deskMoneyOf(d) : null;
+      ok(`${what}: the Items footer's money == the web Estimate's GRAND TOTAL (filtered the same way)`,
+        footSays === est, `${foot} vs ${est}`);
+      ok(`${what}: ...== the desktop's, over the store it hands its Report Center`,
+        footSays === deskSays, `${footSays} vs ${deskSays}`);
+      ok(`${what}: ...and the footer says it`, footSays === undefined
+        ? !panel.footEl.textContent.includes('$') : panel.footEl.textContent.endsWith(`   ·   ${panelMoney(foot)}`)
+          || panel.footEl.textContent.includes(`   ·   ${panelMoney(foot)}   ·   `), panel.footEl.textContent);
+      caught[`${tag}|${f}|${g}`] = [footSays, pairs.length, items.length];
+    });
+  }
+  // the cases are the case: each job has a filter under which an item not
+  // listed files money there, so a guard taken out shows in the money
+  ok('the jobs are the case: under L1 each job\'s footer is A\'s $120.00 and the lines the Estimate counts there',
+    J(J18.map(([tag]) => caught[`${tag}|L1|null`][0])) === J(['$197.00', '$380.00', '$120.00', '$120.00', '$120.00', '$215.00']),
+    J(J18.map(([tag]) => [tag, caught[`${tag}|L1|null`]])));
+  ok('...and a Hardware filter is offered and compared on every job with lines filed under it',
+    J18.every(([tag]) => caught[`${tag}|null|Hardware`] !== undefined), J(Object.keys(caught)));
 }
 
 // the KNOWN 3.10 difference, said, and held to the jobs with a credit
