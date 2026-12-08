@@ -56,7 +56,10 @@
 // half not yet initialised).
 
 import { isTakeoffType } from './revisions.js';
-import { inTakeoffList } from './takeoff-lists.js';
+import { inTakeoffList, takeoffListScoped } from './takeoff-lists.js';
+// work-areas.js imports this module too: read inside functions only (as
+// with takeoff-lists.js above).
+import { workAreaOf } from './work-areas.js';
 
 /** The three fields a heading can be (GLPageWidget.CLASS_FIELDS). */
 export const CLASS_FIELDS = Object.freeze(['floor_level', 'category', 'sub_category']);
@@ -449,6 +452,10 @@ export function classificationPlan(store, field, old, scope = null) {
   const sGrp = pyStr(sc.group);
   // (the desktop's `None if s_tl is None else str(s_tl or "")`)
   const sTl = sc.takeoff === undefined || sc.takeoff === null ? null : pyStr(sc.takeoff);
+  // {work_area: id} (desktop 3.11): a heading renamed inside a work area
+  // reaches only that area's items -- what is listed is what changes. The
+  // marks every view shares (rulers, notes) are not an area's.
+  const sWa = sc.work_area === undefined || sc.work_area === null ? null : pyStr(sc.work_area);
   let outside = false;          // another takeoff's item keeps the old name
   const masters = new Map();
   for (const lst of Object.values(store || {})) {
@@ -472,7 +479,8 @@ export function classificationPlan(store, field, old, scope = null) {
       if (pyTrue(m.group_child)) own = masters.get(m.group_id) || m;
       if (sGrp && !(pyStr(own.in_group) === sGrp
           || (isGroupItem(own) && pyStr(own.group_item_id) === sGrp))) continue;
-      if (sTl !== null && !inTakeoffList(own, sTl)) {
+      if ((sTl !== null && !inTakeoffList(own, sTl))
+          || (sWa !== null && takeoffListScoped(own) && workAreaOf(own) !== sWa)) {
         if (!outside) {
           outside = (classVal(m, field) === old && (sCat === null || classVal(own, 'category') === sCat))
             || listOf(m.associated_items).some(ai => isDict(ai) && classVal(ai, field) === old);

@@ -825,6 +825,11 @@ function runSections(truth, where) {
     && truth.rename.flows.filter(f => f.start.takeoffs).length >= 12
     && truth.rename.flows.some(f => f.start.takeoffs && f.asked.length === 0 && f.dialog[0]
       && /in other takeoffs keeps? '/.test(f.dialog[0].what) && f.levels === 1));
+  ok(`${where}: the truth holds the 3.11 cases: plans inside one work area`,
+    truth.rename.plans.filter(c => c.fixture === 'wa').length >= 100
+    && truth.rename.plans.some(c => c.fixture === 'wa' && c.scope && c.scope.work_area === 'wa-1'
+      && c.plan.length && truth.rename.plans.some(d => d.fixture === 'wa' && d.field === c.field
+        && d.old === c.old && d.scope && d.scope.work_area === null && d.plan.length > c.plan.length)));
   log(`\n-- 1. the words == the desktop's (${where}) --`);
   checkWords(truth, where);
   checkText(truth, where);
@@ -1510,6 +1515,79 @@ function snapshotHolds(truth, snap) {
     same = same && was[k].every(x => n.includes(x)) && more.every(x => ELEVEN_LIFTED.has(x));
   }
   return { ok: noLift(truth) === noLift(snap) && same, extra };
+}
+
+// ═══ 13. inside a work area (desktop 3.11) ═══════════════════════════════
+// He is in area Kitchen: the list shows Kitchen's items only (in_listing),
+// so a heading's Rename and its Set reach Kitchen's items only -- desktop
+// _rename_from_header puts base['work_area'] = the area he is in, and
+// classification_plan skips a takeoff item of another area or of none (the
+// plan itself is held to the desktop's on the 'wa' fixture, section 2);
+// _assign_from_header's 'every item with no floor' is the in_listing ones,
+// so with every blank one listed there is no choice to offer. Through the
+// real list and form, wired as main.js wires them.
+log('\n-- 13. a heading renamed or set inside a work area --');
+{
+  const mk = (name, fl, wa) => {
+    const m = { type: 'polyline', name, label: name, floor_level: fl, category: 'Walls', sub_category: '',
+      points: [[10, 10], [100, 10]], value: 10, visible: true, cost_type: 'material', color: [0.2, 0.5, 0.9, 0.5] };
+    if (wa) m.work_area = wa;
+    return m;
+  };
+  const pairs = [[0, [mk('In', 'Level 1', 'wa-1'), mk('Out', 'Level 1', ''), mk('InBlank', '', 'wa-1'),
+    mk('OutBlank', '', ''), mk('Other', 'Level 1', 'wa-2')]]];
+  const meta = { work_areas: [{ area_id: 'wa-1', label: 'Kitchen', page: 0, points: [[0, 0], [500, 0], [500, 500], [0, 500]],
+    color: [1, 0, 0], list_id: '' }, { area_id: 'wa-2', label: 'Stairs', page: 0,
+    points: [[600, 0], [900, 0], [900, 300], [600, 300]], color: [0, 1, 0], list_id: '' }] };
+  const inArea = () => {
+    const r = rig({ pairs, meta });
+    r.ctl.activeWorkArea = 'wa-1';      // what enterWorkArea sets
+    // main.js's wiring: the list is in_listing, the area is the canvas's
+    r.panel.host.inActiveList = m => r.ctl.inListing(m);
+    r.panel.host.workArea = () => r.ctl.activeWorkArea;
+    r.panel.refresh();
+    return r;
+  };
+  const floors = p => Object.values(p.measurements).flat().map(m => [m.name, m.floor_level]);
+  {
+    const { p, panel, st } = inArea();
+    eq('in Kitchen the list lists Kitchen\'s items only', [...panel._listedIds].map(m => m.name).sort(), ['In', 'InBlank']);
+    st.answer = { name: 'Level 9' };
+    panel.renameFromHeader({ type: 'floor', fl: 'Level 1' });
+    await st.pending;
+    eq('Rename "Level 1" in Kitchen renames Kitchen\'s wall only (Out and Stairs\' keep Level 1)', floors(p),
+      [['In', 'Level 9'], ['Out', 'Level 1'], ['InBlank', ''], ['OutBlank', ''], ['Other', 'Level 1']]);
+    eq('...the form says it renames 1 item, none hidden by the list\'s filters', st.forms[0].what,
+      "Renames 'Level 1' on 1 item.");
+    eq('...one undo level', p._undo.length, 1);
+    p.undo();
+    eq('...and Undo puts it back', floors(p).map(x => x[1]), ['Level 1', 'Level 1', '', '', 'Level 1']);
+  }
+  {
+    const { p, panel, st } = inArea();
+    const rows = Object.values(p.measurements).flat().filter(m => m.name === 'InBlank');
+    st.answer = { name: 'Level 2' };
+    panel.assignFromHeader({ type: 'floor', fl: '' }, rows);
+    await st.pending;
+    eq('Set floor level in Kitchen: no "Every item in the job" choice (every blank item listed is Kitchen\'s one)',
+      st.forms[0].opts, []);
+    eq('...and only Kitchen\'s blank wall is filed', floors(p),
+      [['In', 'Level 1'], ['Out', 'Level 1'], ['InBlank', 'Level 2'], ['OutBlank', ''], ['Other', 'Level 1']]);
+  }
+  {
+    // outside every area: the whole job, as ever
+    const r = rig({ pairs, meta });
+    r.panel.host.inActiveList = m => r.ctl.inListing(m);
+    r.panel.host.workArea = () => r.ctl.activeWorkArea;
+    r.panel.refresh();
+    r.st.answer = { name: 'Level 9' };
+    r.panel.renameFromHeader({ type: 'floor', fl: 'Level 1' });
+    await r.st.pending;
+    eq('outside every area a rename is the whole job\'s, the areas\' items too', floors(r.p).map(x => x[1]),
+      ['Level 9', 'Level 9', '', '', 'Level 9']);
+  }
+  const mainSrc = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
+  ok('main.js hands the list the area he is in (host.workArea)', /workArea: \(\) => controller\.activeWorkArea,/.test(mainSrc));
 }
 
 // ═══ 12. live ════════════════════════════════════════════════════════════

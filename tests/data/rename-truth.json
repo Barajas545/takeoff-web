@@ -17,11 +17,14 @@
    "is_group",
    "is_takeoff_item",
    "page_sort_key",
+   "takeoff_list_scoped",
+   "work_area_of",
    "CLASS_RESERVED",
    "takeoff_list_of",
-   "takeoff_list_scoped",
    "NON_TAKEOFF_TYPES",
    "READING_TYPES",
+   "WORK_AREA_KEY",
+   "work_area_may_carry",
    "TAKEOFF_LIST_KEY",
    "REF_DIST_TYPE"
   ],
@@ -14056,8 +14059,11 @@
     "extra_line",
     "_purpose_stem",
     "QTY_FROM_COUNT_KEY",
+    "_GOES_WITH_PRICE",
+    "_board_of_key",
     "_carry_his_fields",
     "_extra_target",
+    "_price_of",
     "_saved_params",
     "box_qty_from_count_rec",
     "boxed_key_of",
@@ -14071,11 +14077,14 @@
     "line_key",
     "line_out",
     "line_role",
+    "move_board_prices",
     "normalize_key",
     "roles_of",
     "split_line_parts",
+    "cost_kind",
     "new_extra_id",
-    "_note_shape",
+    "board_without_length",
+    "_note_is_engines",
     "_board_length",
     "is_measured_unit",
     "extra_unit",
@@ -14087,11 +14096,23 @@
     "_parts_out",
     "_name_family",
     "_role_of",
+    "_ITEM_UNIT_WORDS",
+    "_carry_his_settings",
+    "_his_fields_left",
+    "_his_note",
+    "_his_settings",
+    "_length_of_key",
+    "_qty_of",
+    "_total_of",
+    "price_at_length",
     "EXCLUDED_MARK",
     "LINE_OUT_PREFIX",
     "is_plain_role",
     "line_part_roles",
     "merge_lines",
+    "is_labor_cost",
+    "_kind_class",
+    "_note_shape",
     "MEASURED_UNITS",
     "_OLD_SOLID_HEADER",
     "_MARKED_SOLID_HEADER",
@@ -14103,17 +14124,20 @@
     "SHARED_PURPOSES",
     "_ALIAS_DEFAULT_KIND",
     "_keeps_kind",
-    "_kind_class",
     "_member_kind",
+    "_HIS_FIELD_WORDS",
+    "_engine_cost_type_of_key",
+    "board_length_in",
+    "_value_of",
     "boxes_needed",
+    "_BOARD_WORDS",
     "_WALL_HEADER_DEPTH",
     "_WALL_LVL_CODE",
     "_WALL_MARK_CANON",
     "_WALL_SOLID_DEPTH",
     "ASSEMBLIES",
     "_KEEPS_KIND",
-    "_KEEPS_MODEL",
-    "_BOARD_WORDS"
+    "_KEEPS_MODEL"
    ]
   },
   "fixtures": {
@@ -19735,6 +19759,1196 @@
        "value": 0,
        "group_item_id": "gi-deck",
        "takeoff_list": "tl-deck0001"
+      }
+     ]
+    ]
+   ],
+   "wa": [
+    [
+     0,
+     [
+      {
+       "type": "area",
+       "name": "Slab",
+       "label": "Slab",
+       "floor_level": "Level 1",
+       "category": "Concrete",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 100,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 100.0,
+       "associated_items": [
+        {
+         "name": "Rebar",
+         "qty": 10.0,
+         "unit": "each",
+         "floor_level": "Level 1",
+         "category": "Concrete"
+        },
+        {
+         "name": "Chairs",
+         "qty": 4.0,
+         "unit": "each",
+         "floor_level": "",
+         "category": ""
+        },
+        {
+         "name": "Form oil",
+         "qty": 1.0,
+         "unit": "each",
+         "floor_level": "Level 2",
+         "category": "Concrete"
+        }
+       ],
+       "work_area": "wa-1"
+      },
+      {
+       "type": "polyline",
+       "name": "Wall A",
+       "label": "Wall A",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "Exterior",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 200,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 50.0,
+       "own_value": 20.0,
+       "group_id": "g-wall",
+       "work_area": " wa-1 "
+      },
+      {
+       "type": "area",
+       "name": "Wall labor",
+       "label": "Wall labor",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "labor",
+       "sort_order": 250,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 7.0,
+       "work_area": "wa-2"
+      },
+      {
+       "type": "area",
+       "name": "Patio",
+       "label": "Patio",
+       "floor_level": "",
+       "category": "",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 300,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 30.0,
+       "associated_items": [
+        {
+         "name": "Sand",
+         "qty": 1.0,
+         "unit": "each",
+         "floor_level": "",
+         "category": ""
+        }
+       ]
+      },
+      {
+       "type": "area",
+       "name": "Roof",
+       "label": "Roof",
+       "floor_level": "",
+       "category": "Roofing",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 400,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 33.0,
+       "own_value": 11.0,
+       "group_id": "g-roof",
+       "work_area": ""
+      },
+      {
+       "type": "distance",
+       "points": [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         50.0,
+         0.0
+        ]
+       ],
+       "value": 5.0,
+       "floor_level": "Level 1",
+       "visible": true,
+       "work_area": "wa-1"
+      },
+      {
+       "type": "textnote",
+       "points": [
+        [
+         5.0,
+         5.0
+        ]
+       ],
+       "text": "check",
+       "floor_level": "",
+       "category": "",
+       "visible": true
+      },
+      {
+       "type": "window",
+       "points": [
+        [
+         100.0,
+         120.0
+        ]
+       ],
+       "win_seq": 1,
+       "win_number": "",
+       "win_width": "",
+       "win_height": "",
+       "label": "Window 1",
+       "name": "Window 1",
+       "notes": "",
+       "color": [
+        0.2,
+        0.55,
+        1.0,
+        1.0
+       ],
+       "value": 1,
+       "visible": true,
+       "floor_level": "Level 1",
+       "category": "Doors & Windows",
+       "sub_category": "",
+       "cost_type": "material",
+       "unit_cost": 0.0,
+       "sort_order": 2016,
+       "work_area": "wa-1"
+      },
+      {
+       "type": "window",
+       "points": [
+        [
+         140.0,
+         120.0
+        ]
+       ],
+       "win_seq": 2,
+       "win_number": "",
+       "win_width": "",
+       "win_height": "",
+       "label": "Window 2",
+       "name": "Window 2",
+       "notes": "",
+       "color": [
+        0.2,
+        0.55,
+        1.0,
+        1.0
+       ],
+       "value": 1,
+       "visible": true,
+       "floor_level": "Level 1",
+       "category": "Doors & Windows",
+       "sub_category": "",
+       "cost_type": "material",
+       "unit_cost": 0.0,
+       "sort_order": 2026,
+       "work_area": " wa-1 "
+      },
+      {
+       "type": "partition",
+       "points": [
+        [
+         220.0,
+         120.0
+        ]
+       ],
+       "part_seq": 1,
+       "part_number": "",
+       "part_width": "",
+       "part_height": "",
+       "label": "Partition 1",
+       "name": "Partition 1",
+       "notes": "",
+       "color": [
+        0.2,
+        0.55,
+        1.0,
+        1.0
+       ],
+       "value": 1,
+       "visible": true,
+       "floor_level": "Level 1",
+       "category": "Wood Framing",
+       "sub_category": "Partitions",
+       "cost_type": "material",
+       "unit_cost": 0.0,
+       "sort_order": 2019,
+       "work_area": "wa-2"
+      },
+      {
+       "type": "area",
+       "name": "Deck boards",
+       "label": "Deck boards",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "Exterior",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1300,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 10.0,
+       "takeoff_list": "tl-deck0001"
+      },
+      {
+       "type": "polyline",
+       "name": "Deck rail",
+       "label": "Deck rail",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1400,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 8.0,
+       "group_id": "g-deck",
+       "takeoff_list": "tl-deck0001",
+       "work_area": ""
+      },
+      {
+       "type": "window",
+       "points": [
+        [
+         180.0,
+         120.0
+        ]
+       ],
+       "win_seq": 3,
+       "win_number": "",
+       "win_width": "",
+       "win_height": "",
+       "label": "Window 3",
+       "name": "Window 3",
+       "notes": "",
+       "color": [
+        0.2,
+        0.55,
+        1.0,
+        1.0
+       ],
+       "value": 1,
+       "visible": true,
+       "floor_level": "Level 1",
+       "category": "Doors & Windows",
+       "sub_category": "",
+       "cost_type": "material",
+       "unit_cost": 0.0,
+       "sort_order": 2036,
+       "takeoff_list": "tl-deck0001",
+       "work_area": "wa-1"
+      }
+     ]
+    ],
+    [
+     1,
+     [
+      {
+       "type": "polyline",
+       "name": "Wall A",
+       "label": "Wall A",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "Exterior",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 200,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 30.0,
+       "group_id": "g-wall",
+       "group_child": true
+      },
+      {
+       "type": "count",
+       "name": "Windows",
+       "label": "Windows",
+       "floor_level": "Level 1",
+       "category": "Doors",
+       "sub_category": "Exterior",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 500,
+       "points": [
+        [
+         1.0,
+         1.0
+        ],
+        [
+         2.0,
+         2.0
+        ],
+        [
+         3.0,
+         3.0
+        ]
+       ],
+       "value": 3,
+       "work_area": "wa-1"
+      },
+      {
+       "type": "count",
+       "name": "Outlets",
+       "label": "Outlets",
+       "floor_level": "",
+       "category": "Electrical",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "labor",
+       "sort_order": 600,
+       "points": [
+        [
+         4.0,
+         4.0
+        ],
+        [
+         5.0,
+         5.0
+        ]
+       ],
+       "value": 2,
+       "work_area": " wa-1 "
+      },
+      {
+       "type": "area",
+       "name": "Deck",
+       "label": "Deck",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 700,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 9.0,
+       "rev_id": "r-gone",
+       "rev_page": 0,
+       "work_area": "wa-2"
+      },
+      {
+       "type": "count",
+       "name": "Deck posts",
+       "label": "Deck posts",
+       "floor_level": "Level 2",
+       "category": "Concrete",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1500,
+       "points": [
+        [
+         6.0,
+         6.0
+        ],
+        [
+         7.0,
+         7.0
+        ]
+       ],
+       "value": 2,
+       "takeoff_list": "tl-deck0001",
+       "associated_items": [
+        {
+         "name": "Post base",
+         "qty": 2.0,
+         "unit": "each",
+         "floor_level": "Level 2",
+         "category": "Hardware"
+        }
+       ]
+      },
+      {
+       "type": "polyline",
+       "name": "Deck rail",
+       "label": "Deck rail",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1400,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 4.0,
+       "group_id": "g-deck",
+       "group_child": true,
+       "takeoff_list": "tl-deck0001",
+       "work_area": ""
+      },
+      {
+       "type": "distance",
+       "points": [
+        [
+         0.0,
+         0.0
+        ],
+        [
+         30.0,
+         0.0
+        ]
+       ],
+       "value": 3.0,
+       "floor_level": "Level 2",
+       "visible": true,
+       "takeoff_list": "tl-deck0001",
+       "work_area": "wa-1"
+      }
+     ]
+    ],
+    [
+     2,
+     [
+      {
+       "type": "area",
+       "name": "Garage slab",
+       "label": "Garage slab",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "Interior",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 800,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 40.0,
+       "in_group": "gi-garage"
+      },
+      {
+       "type": "polyline",
+       "name": "Wall B",
+       "label": "Wall B",
+       "floor_level": "Level 2",
+       "category": "Framing",
+       "sub_category": "Exterior",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 900,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 12.0,
+       "associated_items": [
+        {
+         "name": "Strap",
+         "qty": 2.0,
+         "qty_mode": "total",
+         "unit": "each",
+         "unit_cost": 0.0,
+         "cost_type": "material",
+         "floor_level": "Level 1",
+         "category": "Framing",
+         "sub_category": "",
+         "purpose": "",
+         "notes": "",
+         "catalog_code": "",
+         "framing_gen": true,
+         "framing_key": "extra|e1",
+         "framing_notes": "",
+         "framing_extra": "e1",
+         "framing_spec": {
+          "name": "Strap",
+          "qty": 2.0,
+          "unit_cost": 0.0,
+          "floor_level": "Level 1",
+          "category": "Framing",
+          "sub_category": "",
+          "cost_type": "material",
+          "catalog_code": ""
+         }
+        },
+        {
+         "name": "Shims",
+         "qty": 1.0,
+         "qty_mode": "total",
+         "unit": "each",
+         "unit_cost": 0.0,
+         "cost_type": "material",
+         "floor_level": "",
+         "category": "Framing",
+         "sub_category": "",
+         "purpose": "",
+         "notes": "",
+         "catalog_code": "",
+         "framing_gen": true,
+         "framing_key": "extra|e2",
+         "framing_notes": "",
+         "framing_extra": "e2",
+         "framing_spec": {
+          "name": "Shims",
+          "qty": 1.0,
+          "unit_cost": 0.0,
+          "floor_level": "",
+          "category": "Framing",
+          "sub_category": "",
+          "cost_type": "material",
+          "catalog_code": ""
+         }
+        },
+        {
+         "name": "Crane",
+         "qty": 1.0,
+         "qty_mode": "total",
+         "unit": "each",
+         "unit_cost": 0.0,
+         "cost_type": "material",
+         "floor_level": "Level 1",
+         "category": "Hardware",
+         "sub_category": "",
+         "purpose": "",
+         "notes": "",
+         "catalog_code": "",
+         "framing_gen": true,
+         "framing_key": "extra|e3",
+         "framing_notes": "",
+         "framing_extra": "e3",
+         "framing_spec": {
+          "name": "Crane",
+          "qty": 1.0,
+          "unit_cost": 0.0,
+          "floor_level": "Level 1",
+          "category": "Framing",
+          "sub_category": "",
+          "cost_type": "material",
+          "catalog_code": ""
+         }
+        },
+        {
+         "name": "2x6 stud",
+         "qty": 10.0,
+         "qty_mode": "total",
+         "unit": "each",
+         "unit_cost": 0.0,
+         "cost_type": "material",
+         "floor_level": "",
+         "category": "Framing",
+         "sub_category": "",
+         "purpose": "",
+         "notes": "",
+         "catalog_code": "",
+         "framing_gen": true,
+         "framing_key": "2x6 stud||each|",
+         "framing_notes": ""
+        }
+       ],
+       "framing": {
+        "assembly": "wall",
+        "params": {
+         "_extras": [
+          {
+           "id": "e1",
+           "name": "Strap",
+           "qty": 2,
+           "floor_level": "Level 1",
+           "category": "Framing"
+          },
+          {
+           "id": "e2",
+           "name": "Shims",
+           "qty": 1,
+           "floor_level": "",
+           "category": ""
+          },
+          {
+           "id": "e3",
+           "name": "Crane",
+           "qty": 1,
+           "floor_level": "Level 1",
+           "category": "Framing"
+          }
+         ]
+        }
+       },
+       "work_area": "wa-1"
+      },
+      {
+       "type": "area",
+       "name": "Beam",
+       "label": "Beam",
+       "floor_level": "level 2",
+       "category": "Framing",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 950,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 6.0,
+       "work_area": " wa-1 "
+      },
+      {
+       "type": "area",
+       "name": "Roof",
+       "label": "Roof",
+       "floor_level": "",
+       "category": "Roofing",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 400,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 22.0,
+       "group_id": "g-roof",
+       "group_child": true,
+       "work_area": "wa-2"
+      },
+      {
+       "type": "area",
+       "name": "Deck stairs",
+       "label": "Deck stairs",
+       "floor_level": "",
+       "category": "",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1600,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 10.0,
+       "takeoff_list": "tl-deck0001"
+      },
+      {
+       "type": "area",
+       "name": "Pergola",
+       "label": "Pergola",
+       "floor_level": "Upper Deck",
+       "category": "Shade",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1700,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 10.0,
+       "takeoff_list": "tl-deck0001",
+       "work_area": ""
+      },
+      {
+       "type": "area",
+       "name": "Deck joists",
+       "label": "Deck joists",
+       "floor_level": "Level 2",
+       "category": "Framing",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1750,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 10.0,
+       "takeoff_list": " tl-deck0001 ",
+       "work_area": "wa-1"
+      },
+      {
+       "type": "area",
+       "name": "Blocking",
+       "label": "Blocking",
+       "floor_level": "Level 2",
+       "category": "Framing",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1900,
+       "points": [
+        [
+         10.0,
+         10.0
+        ],
+        [
+         90.0,
+         10.0
+        ],
+        [
+         90.0,
+         60.0
+        ]
+       ],
+       "value": 10.0,
+       "takeoff_list": " "
+      },
+      {
+       "type": "textnote",
+       "points": [
+        [
+         8.0,
+         8.0
+        ]
+       ],
+       "text": "flashing",
+       "floor_level": "",
+       "category": "Roofing",
+       "visible": true,
+       "work_area": "wa-1"
+      }
+     ]
+    ],
+    [
+     -1000,
+     [
+      {
+       "type": "standalone",
+       "name": "Nails",
+       "label": "Nails",
+       "floor_level": "Level 1",
+       "category": "Hardware",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1000,
+       "points": [],
+       "value": 5.0,
+       "qty": 5.0,
+       "unit": "box",
+       "work_area": " wa-1 "
+      },
+      {
+       "type": "group",
+       "name": "Garage",
+       "label": "Garage",
+       "floor_level": "Level 1",
+       "category": "Walls",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 50,
+       "points": [],
+       "value": 0,
+       "group_item_id": "gi-garage",
+       "work_area": "wa-2"
+      },
+      {
+       "type": "standalone",
+       "name": "Misc",
+       "label": "Misc",
+       "floor_level": "Level 1",
+       "category": "",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1100,
+       "points": [],
+       "value": 1.0,
+       "qty": 1.0,
+       "unit": "each"
+      },
+      {
+       "type": "standalone",
+       "name": "Deck screws",
+       "label": "Deck screws",
+       "floor_level": "Level 1",
+       "category": "Hardware",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 1800,
+       "points": [],
+       "value": 2.0,
+       "qty": 2.0,
+       "unit": "box",
+       "takeoff_list": "tl-deck0001",
+       "work_area": ""
+      },
+      {
+       "type": "group",
+       "name": "Deck kit",
+       "label": "Deck kit",
+       "floor_level": "",
+       "category": "",
+       "sub_category": "",
+       "visible": true,
+       "color": [
+        0.2,
+        0.5,
+        0.9,
+        0.5
+       ],
+       "cost_type": "material",
+       "sort_order": 60,
+       "points": [],
+       "value": 0,
+       "group_item_id": "gi-deck",
+       "takeoff_list": "tl-deck0001",
+       "work_area": "wa-1"
       }
      ]
     ]
@@ -25754,6 +26968,4238 @@
     "old": "Partitions",
     "scope": {
      "takeoff": "",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       0
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       0
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       0,
+       "associated_items",
+       0
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       0,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       7
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       8
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       12
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "floor_level",
+      "shape"
+     ],
+     [
+      [
+       1,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0,
+       "framing_spec"
+      ],
+      "floor_level",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2,
+       "framing_spec"
+      ],
+      "floor_level",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       0
+      ],
+      "floor_level",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       2
+      ],
+      "floor_level",
+      "extra"
+     ]
+    ],
+    "counts": {
+     "items": 7,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 3,
+     "extras": 2,
+     "specs": 2
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       2
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       -1000,
+       3
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       10
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       11
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       5
+      ],
+      "floor_level",
+      "shape"
+     ],
+     [
+      [
+       2,
+       0
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 5,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       0
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       -1000,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       -1000,
+       2
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       -1000,
+       3
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       0
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       0,
+       "associated_items",
+       0
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       0,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       2
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       5
+      ],
+      "floor_level",
+      "aid"
+     ],
+     [
+      [
+       0,
+       7
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       8
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       9
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       10
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       11
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       12
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "floor_level",
+      "shape"
+     ],
+     [
+      [
+       1,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       3
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       5
+      ],
+      "floor_level",
+      "shape"
+     ],
+     [
+      [
+       2,
+       0
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0,
+       "framing_spec"
+      ],
+      "floor_level",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2,
+       "framing_spec"
+      ],
+      "floor_level",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       0
+      ],
+      "floor_level",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       2
+      ],
+      "floor_level",
+      "extra"
+     ]
+    ],
+    "counts": {
+     "items": 16,
+     "shapes": 2,
+     "aids": 1,
+     "lines": 3,
+     "extras": 2,
+     "specs": 2
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       2
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       9
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       3
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 4,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       0
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       0
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       0,
+       "associated_items",
+       0
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       0,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       7
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       0,
+       8
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "floor_level",
+      "shape"
+     ],
+     [
+      [
+       1,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0,
+       "framing_spec"
+      ],
+      "floor_level",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2,
+       "framing_spec"
+      ],
+      "floor_level",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       0
+      ],
+      "floor_level",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       2
+      ],
+      "floor_level",
+      "extra"
+     ]
+    ],
+    "counts": {
+     "items": 6,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 3,
+     "extras": 2,
+     "specs": 2
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [
+     [
+      [
+       0,
+       12
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [
+     [
+      [
+       0,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "floor_level",
+      "shape"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 1",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       1
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [
+     [
+      [
+       0,
+       0,
+       "associated_items",
+       2
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       2,
+       6
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 2,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 1,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       1,
+       4
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       4,
+       "associated_items",
+       0
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       7
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 2,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 1,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       0,
+       0,
+       "associated_items",
+       2
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       1,
+       4
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       1,
+       4,
+       "associated_items",
+       0
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       1,
+       6
+      ],
+      "floor_level",
+      "aid"
+     ],
+     [
+      [
+       2,
+       1
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       2,
+       6
+      ],
+      "floor_level",
+      "item"
+     ],
+     [
+      [
+       2,
+       7
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 4,
+     "shapes": 0,
+     "aids": 1,
+     "lines": 2,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [
+     [
+      [
+       0,
+       0,
+       "associated_items",
+       2
+      ],
+      "floor_level",
+      "line"
+     ],
+     [
+      [
+       2,
+       1
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 1,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [
+     [
+      [
+       2,
+       6
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Level 2",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [
+     [
+      [
+       2,
+       2
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       2,
+       2
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [
+     [
+      [
+       2,
+       2
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "level 2",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       2,
+       5
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       2,
+       5
+      ],
+      "floor_level",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "Upper Deck",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "floor_level",
+    "old": "",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [
+     [
+      [
+       0,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "category",
+      "shape"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       0,
+       10
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       11
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       5
+      ],
+      "category",
+      "shape"
+     ],
+     [
+      [
+       2,
+       0
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 3,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       2
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       10
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       11
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "category",
+      "shape"
+     ],
+     [
+      [
+       1,
+       3
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       5
+      ],
+      "category",
+      "shape"
+     ],
+     [
+      [
+       2,
+       0
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 7,
+     "shapes": 2,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       2
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       3
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 3,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [
+     [
+      [
+       0,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "category",
+      "shape"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [
+     [
+      [
+       0,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "category",
+      "shape"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Walls",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       1
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [
+     [
+      [
+       0,
+       7
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       8
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       12
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 3,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       0,
+       7
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       8
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       12
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 3,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [
+     [
+      [
+       0,
+       7
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       0,
+       8
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 2,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [
+     [
+      [
+       0,
+       12
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Doors & Windows",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       0,
+       4
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       3
+      ],
+      "category",
+      "shape"
+     ],
+     [
+      [
+       2,
+       8
+      ],
+      "category",
+      "aid"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 1,
+     "aids": 1,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       0,
+       4
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       3
+      ],
+      "category",
+      "shape"
+     ],
+     [
+      [
+       2,
+       8
+      ],
+      "category",
+      "aid"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 1,
+     "aids": 1,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Roofing",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       0
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2
+      ],
+      "category",
+      "line"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 1,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       3
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       4,
+       "associated_items",
+       0
+      ],
+      "category",
+      "line"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 1,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       0
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       -1000,
+       3
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       1,
+       4,
+       "associated_items",
+       0
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2
+      ],
+      "category",
+      "line"
+     ]
+    ],
+    "counts": {
+     "items": 2,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 2,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [
+     [
+      [
+       -1000,
+       0
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2
+      ],
+      "category",
+      "line"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 1,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Hardware",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [
+     [
+      [
+       2,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       1
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       1,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       3
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       0
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       1
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       2
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       2
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       6
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 3,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 3,
+     "extras": 3,
+     "specs": 3
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       2,
+       7
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       2,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       1
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       1,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       3
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       0
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       1
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       2
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       2
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       6
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       7
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 4,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 3,
+     "extras": 3,
+     "specs": 3
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [
+     [
+      [
+       2,
+       1
+      ],
+      "category",
+      "item"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       0,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       1
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       1,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       2,
+       "framing_spec"
+      ],
+      "category",
+      "spec"
+     ],
+     [
+      [
+       2,
+       1,
+       "associated_items",
+       3
+      ],
+      "category",
+      "line"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       0
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       1
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       1,
+       "framing",
+       "params",
+       "_extras",
+       2
+      ],
+      "category",
+      "extra"
+     ],
+     [
+      [
+       2,
+       2
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 2,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 3,
+     "extras": 3,
+     "specs": 3
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [
+     [
+      [
+       2,
+       6
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Framing",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       2,
+       5
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       2,
+       5
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Shade",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       0,
+       9
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [
+     [
+      [
+       0,
+       9
+      ],
+      "category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "category",
+    "old": "Wood Framing",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [
+     [
+      [
+       0,
+       1
+      ],
+      "sub_category",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "sub_category",
+      "shape"
+     ],
+     [
+      [
+       1,
+       1
+      ],
+      "sub_category",
+      "item"
+     ],
+     [
+      [
+       2,
+       1
+      ],
+      "sub_category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 3,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [
+     [
+      [
+       0,
+       10
+      ],
+      "sub_category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       0,
+       1
+      ],
+      "sub_category",
+      "item"
+     ],
+     [
+      [
+       0,
+       10
+      ],
+      "sub_category",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "sub_category",
+      "shape"
+     ],
+     [
+      [
+       1,
+       1
+      ],
+      "sub_category",
+      "item"
+     ],
+     [
+      [
+       2,
+       1
+      ],
+      "sub_category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 4,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [
+     [
+      [
+       0,
+       1
+      ],
+      "sub_category",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "sub_category",
+      "shape"
+     ],
+     [
+      [
+       1,
+       1
+      ],
+      "sub_category",
+      "item"
+     ],
+     [
+      [
+       2,
+       1
+      ],
+      "sub_category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 3,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [
+     [
+      [
+       0,
+       1
+      ],
+      "sub_category",
+      "item"
+     ],
+     [
+      [
+       1,
+       0
+      ],
+      "sub_category",
+      "shape"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 1,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Exterior",
+    "scope": {
+     "work_area": "wa-2",
+     "group": "gi-garage"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": "wa-1"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": " wa-1 "
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": null
+    },
+    "plan": [
+     [
+      [
+       0,
+       9
+      ],
+      "sub_category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": "wa-2"
+    },
+    "plan": [
+     [
+      [
+       0,
+       9
+      ],
+      "sub_category",
+      "item"
+     ]
+    ],
+    "counts": {
+     "items": 1,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": "wa-9"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": ""
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": "wa-1",
+     "takeoff": "tl-deck0001"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": "wa-1",
+     "category": "Walls"
+    },
+    "plan": [],
+    "counts": {
+     "items": 0,
+     "shapes": 0,
+     "aids": 0,
+     "lines": 0,
+     "extras": 0,
+     "specs": 0
+    }
+   },
+   {
+    "fixture": "wa",
+    "field": "sub_category",
+    "old": "Partitions",
+    "scope": {
+     "work_area": "wa-2",
      "group": "gi-garage"
     },
     "plan": [],

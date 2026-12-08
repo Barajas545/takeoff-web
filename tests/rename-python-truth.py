@@ -1546,6 +1546,7 @@ def r7_plans():
         out.append({"field": field, "old": old, "scope": None, "odd": True,
                     "plan": plan_paths(store, plan), "counts": gl._plan_counts(plan)})
     out += r7_tl_plans()
+    out += r7_wa_plans()
     return out
 
 
@@ -1572,6 +1573,32 @@ def r7_tl_plans():
                 gl = FlowGL(store, {})
                 plan = gl.classification_plan(field, old, scope)
                 out.append({"fixture": "tl", "field": field, "old": old, "scope": scope,
+                            "plan": plan_paths(store, plan), "counts": gl._plan_counts(plan)})
+    return out
+
+
+# 3.11: the plan inside one WORK AREA ({"work_area": id}): a heading
+# renamed while he is in an area reaches only that area's items (a takeoff
+# item of another area, or of none, keeps the old name, and the shared marks
+# keep it while one does). On the two-takeoff fixture with work-area tags
+# spread over everything -- padded, other areas, blank, on a Group's master
+# and not its runs, on rulers and notes and pins.
+WA_SCOPES = [{"work_area": "wa-1"}, {"work_area": " wa-1 "}, {"work_area": ""},
+             {"work_area": None}, {"work_area": "wa-2"}, {"work_area": "wa-9"},
+             {"work_area": "wa-1", "takeoff": ""}, {"work_area": "wa-1", "takeoff": DECK},
+             {"work_area": "wa-1", "category": "Walls"},
+             {"work_area": "wa-2", "group": "gi-garage"}]
+
+
+def r7_wa_plans():
+    out = []
+    for field, olds in TL_PLANS:
+        for old in olds:
+            for scope in WA_SCOPES:
+                store = r7_wa()
+                gl = FlowGL(store, {})
+                plan = gl.classification_plan(field, old, scope)
+                out.append({"fixture": "wa", "field": field, "old": old, "scope": scope,
                             "plan": plan_paths(store, plan), "counts": gl._plan_counts(plan)})
     return out
 
@@ -2013,9 +2040,28 @@ def r7_tl():
     return s
 
 
+def r7_wa():
+    """3.11: r7_tl() with work-area tags on every other piece of work, in a
+    fixed turn: the area he is in ('wa-1'), the same padded, another area,
+    none at all, a blank one. A Group's runs carry whatever their turn gives
+    (the plan reads the MASTER's)."""
+    s = r7_tl()
+    turn = ["wa-1", " wa-1 ", "wa-2", None, "", "wa-1", None]
+    k = 0
+    for pg in sorted(s, key=lambda x: (x == SA, x)):
+        for m in s[pg] or []:
+            if not isinstance(m, dict):
+                continue
+            t = turn[k % len(turn)]
+            k += 1
+            if t is not None:
+                m["work_area"] = t
+    return s
+
+
 R7_FIXTURES = {"build": r7_build, "trim": r7_trim, "only": r7_only,
                "pins": r7_pins, "openings": r7_openings, "ws": r7_ws,
-               "order": r7_order, "bare": r7_bare, "tl": r7_tl}
+               "order": r7_order, "bare": r7_bare, "tl": r7_tl, "wa": r7_wa}
 
 
 def r7_state(gl, panel, start_store):

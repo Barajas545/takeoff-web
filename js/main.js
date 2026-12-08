@@ -252,6 +252,9 @@ const itemsPanel = new ItemsPanel({
     // The takeoff he is in: the list shows its items only, as the drawing does
     // -- and in a work area only that area's (desktop in_listing).
     inActiveList: m => controller.inListing(m),
+    // ...the work area he is in: a heading's Rename and Set reach its items
+    // only (desktop 3.11 _rename_from_header / _assign_from_header).
+    workArea: () => controller.activeWorkArea,
     // The drawing on screen, for a list on one sheet; null with no sheet.
     view: () => sheetView(),
     // Where the chip is remembered: this browser's settings, never the file.

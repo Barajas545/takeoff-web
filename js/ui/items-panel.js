@@ -826,6 +826,13 @@ export class ItemsPanel extends EventTarget {
     return { id: WEB_TAKEOFF, label: takeoffListLabel(md, WEB_TAKEOFF) };
   }
 
+  /** The work area he is in ('' none): the canvas's answer, handed in as
+   *  host.workArea. A heading's Rename and Set reach that area's items only
+   *  (desktop _rename_from_header / _assign_from_header). */
+  _workAreaScope() {
+    try { return String(this.host.workArea?.() || '').trim(); } catch { return ''; }
+  }
+
   /**
    * Rename a floor level, category or sub-category from its heading (desktop
    * _rename_from_header). The whole job: renaming a heading is fixing a
@@ -853,6 +860,10 @@ export class ItemsPanel extends EventTarget {
     // scope, the form or the sentence).
     const tl = this._takeoffScope();
     if (tl) base.takeoff = tl.id;
+    // ...and inside a work area, the area's: whatever the takeoffs. Its
+    // items outside the area are not on screen to be renamed (desktop 3.11).
+    const wa = this._workAreaScope();
+    if (wa) base.work_area = wa;
     const listed = this._listedIds;
     const describe = opt => renameWhat(this.project.measurements, field, old, base, opt, listed,
       tl ? tl.label : '');
@@ -925,7 +936,9 @@ export class ItemsPanel extends EventTarget {
     // 'Every item with no floor' is every item of the takeoff the web is in:
     // the other takeoffs' are not on screen to be filed (decision 6).
     const tl = this._takeoffScope();
-    if (tl) unfiled = unfiled.filter(this._inList());
+    // ...and of this work area, when he is in one (desktop 3.11: the list's
+    // own test, in_listing).
+    if (tl || this._workAreaScope()) unfiled = unfiled.filter(this._inList());
     const sheets = sheetsOfGroups(store);
     const filtered = this._filtering() || this.sheetOnly();
     const describe = opt => assignWhat(field, opt === 'job' ? unfiled : listed,
