@@ -46,6 +46,13 @@
 //        a Deck run, a Delete sheet holding a Deck master (its run promoted),
 //        a canvas delete of a Main run and the Undo of a booking, the desktop
 //        reopening the web's save re-adds NO total -- Deck's included.
+//   T12e the letterhead (round R5a's review): the company typed into the
+//        real Settings form (Settings > Company, OK) is what savedCompany()
+//        hands back -- blanks with nothing saved or a store that cannot be
+//        read -- and the Material List the Report Center prints (its own
+//        list button, then Print / PDF) is buildReportHtml's with that
+//        company, not without it. Here because this suite carries the
+//        Report Center's stand-in elements.
 //
 // Run: node tests/takeoff-lists-outputs.mjs
 import { execFileSync } from 'node:child_process';
@@ -659,6 +666,82 @@ if (!(await haveDesktopSource())) {
     saves.forEach((s, k) => eq(`${s.name}: the desktop reopens the save re-adding no total (Deck's included)`,
       back.moved[k], []));
   }
+}
+
+// ═══ T12e: the letterhead, from Settings into the printed Material List ═══
+log('\n-- T12e: the Material List the Report Center prints carries this device\'s Settings > Company --');
+{
+  const store = new Map();
+  const hadStore = Object.prototype.hasOwnProperty.call(globalThis, 'localStorage');
+  const oldStore = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: k => { store.delete(k); },
+  };
+  // the Settings form paints its chrome on the page's root
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty = () => {};
+  const S = await import(pathToFileURL(path.join(ROOT, 'js/ui/settings.js')).href);
+  const BLANK = { company_name: '', company_address: '', company_phone: '', company_email: '', company_license: '' };
+  eq('savedCompany: nothing saved on this device -> no company lines', S.savedCompany(), BLANK);
+  for (const raw of ['{bad', 'null', '[]', '"text"']) {
+    store.set('ptt.settings.v1', raw);
+    eq(`savedCompany: a store reading ${raw} -> no company lines`, S.savedCompany(), BLANK);
+  }
+  store.clear();
+  // typed into the real Settings form, and OK pressed
+  const settings = new S.Settings();
+  const opened = settings.open();
+  await Promise.resolve();
+  const modal = document.getElementById('modal');
+  const layer = modal.children[modal.children.length - 1];
+  const boxAfter = name => {
+    const lab = layer.descendants().find(e => e.tagName === 'LABEL' && e.textContent === name);
+    const kin = lab ? lab.parentNode.children : [];
+    return lab ? kin[kin.indexOf(lab) + 1] : null;
+  };
+  const TYPED = { Company: '  DCR Test Co & Sons ', Address: '9 Mill Rd', Phone: '555-0100', Email: 'est@dcr.test',
+    'Licence #': 'B-42' };
+  const boxes = Object.keys(TYPED).map(boxAfter);
+  ok('the Settings form has its five Company boxes', boxes.every(b => b && b.tagName === 'INPUT'),
+    JSON.stringify(boxes.map(b => b && b.tagName)));
+  Object.values(TYPED).forEach((v, i) => { if (boxes[i]) boxes[i].value = v; });
+  ok('...and an OK button', topDialog().press('OK'));
+  await opened;
+  const SAVED = { company_name: 'DCR Test Co & Sons', company_address: '9 Mill Rd', company_phone: '555-0100',
+    company_email: 'est@dcr.test', company_license: 'B-42' };
+  eq('savedCompany: what the Settings form saved, trimmed', S.savedCompany(), SAVED);
+
+  // the Report Center: the Material List's own button, then Print / PDF
+  const p = await fresh({ edit: mainOnly });
+  const n = printed.length;
+  const pr = M.openReportCenter(p, labelOf(p));
+  await Promise.resolve();
+  const rc = modal.children[modal.children.length - 1];
+  const mlName = M.REPORTS.find(r => r[0] === 'matlist')[1];
+  const mlButton = rc.querySelectorAll('button').find(b => b.textContent === mlName);
+  ok(`the Report Center lists "${mlName}"`, !!mlButton);
+  if (mlButton) mlButton.fire('click');
+  topDialog().press('Print / PDF');
+  const html = printed.length > n ? printed[printed.length - 1].html : '';
+  topDialog().press('Close');
+  await pr;
+  // the dialog's own ticks, as it ticks them
+  const on = Object.fromEntries(M.REPORT_OPTIONS.map(([k, , v]) => [k, v]));
+  const filters = { floor: null, category: null, includeDims: on.dims };
+  const options = { groupBy: 'ft', notes: on.notes, sheets: on.sheets, materials: on.mats, subtotals: on.subs,
+    costs: on.costs, totalsOnly: on.totalsOnly };
+  const withCo = M.buildReportHtml(p, labelOf(p), 'matlist', filters, options, SAVED);
+  const withoutCo = M.buildReportHtml(p, labelOf(p), 'matlist', filters, options);
+  ok('the job is the case: the Material List with the company differs from the one without, and names it',
+    withCo !== withoutCo && withCo.includes('DCR Test Co &amp; Sons') && withCo.includes('Lic. B-42'));
+  ok('the printed Material List is the one with this device\'s company (its letterhead), whole',
+    html.includes(withCo), html.slice(0, 600));
+  ok('...and not the one without', !html.includes(withoutCo));
+
+  if (hadStore) globalThis.localStorage = oldStore; else delete globalThis.localStorage;
+  delete rootStyle.setProperty;
 }
 
 log(fails ? `\n${fails} of ${checks} checks FAILED`
