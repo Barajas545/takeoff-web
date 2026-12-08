@@ -34,6 +34,7 @@ import {
   countedBoxOf, countedBoxPrice, boxPriceWords, nailIdentity, jobPoolPlan, isLaborCost,
 } from '../core/framing-lines.js';
 import { NON_TAKEOFF } from '../core/revisions.js';
+import { classStrip } from '../core/classify.js';
 import {
   WEB_TAKEOFF, inTakeoffList, hasOtherTakeoffs, takeoffListLabel, otherTakeoffs, otherTakeoffsWords,
 } from '../core/takeoff-lists.js';
@@ -438,11 +439,55 @@ export function costTypeOf(v) {
   return isLaborCost(v) ? 'labor' : 'material';
 }
 
-function passes(m, { floor, category, costType } = {}) {
-  if (floor != null && (m.floor_level || '').trim() !== floor) return false;
-  if (category != null && (m.category || '').trim() !== category) return false;
+/**
+ * Does `m` (an item, or a line as {floor_level, category}) pass a floor,
+ * trade and cost filter? THE one test: the reports' rows (collectItems,
+ * collectRows) and the Items list (its rows and its footer) ask it, so a
+ * floor the list is filtered to is the floor the Estimate is filtered to.
+ * `floor` / `category`: null or undefined is no filter, '' is the blank
+ * one; compared with the stored value stripped as Python strips it
+ * (classStrip -- desktop _collect: (m.get("floor_level") or "").strip()).
+ * `costType`: 'labor' or 'material' (isLaborCost, the one rule); 'all',
+ * '' or none is no filter.
+ */
+export function filterPasses(m, { floor, category, costType } = {}) {
+  if (floor != null && classStrip(m.floor_level) !== floor) return false;
+  if (category != null && classStrip(m.category) !== category) return false;
   if (costType && costType !== 'all' && costTypeOf(m.cost_type) !== costType) return false;
   return true;
+}
+const passes = filterPasses;
+
+/**
+ * An item a floor or trade filter does not match can still have lines that
+ * do, by their own floor or trade: each such line is a row of its own
+ * (desktop _collect's standalone_mat rows), boxed and charged as the
+ * desktop does. `entry`: the item's report entry with its `materials`
+ * (lineEntries); `filters` the report's. The rows, in line order.
+ */
+function linesFiledHere(entry, filters) {
+  const out = [];
+  for (const mat of entry.materials) {
+    if (!passes({ floor_level: mat.floor, category: mat.category },
+      { floor: filters.floor, category: filters.category })) continue;
+    // a line's own row: no item type of its own (a window's line is
+    // no window on the schedule), said as its item's material
+    out.push({
+      ...mat, type: 'material', typeLabel: 'Material',
+      detail: `for ${H.rowName(entry)}`, standaloneMat: true, materials: [],
+    });
+  }
+  return out;
+}
+
+/**
+ * Is `m0` no row of the grouped reports at all, nor are its lines: a child
+ * shape (its master is the row), a note, a callout, a pitch, a Group, a
+ * reference distance -- and a Measure ruler unless the filters list them.
+ */
+function noReportRow(m0, filters) {
+  return !!m0.group_child || NO_ROW_TYPES.has(m0.type) || NEVER_YIELDED.has(m0.type)
+    || (m0.type === DIMENSION_TYPE && !listsDims(filters));
 }
 
 // ── the grouped model behind the printable reports ────────────────────────
@@ -461,9 +506,7 @@ export function collectItems(project, pageLabel, filters = {}) {
     const pageIdx = Number(key);
     for (const m0 of project.measurements[key]) {
       if (!keep(pageIdx, m0)) continue;
-      if (m0.group_child) continue;
-      if (NO_ROW_TYPES.has(m0.type) || NEVER_YIELDED.has(m0.type)) continue;
-      if (m0.type === DIMENSION_TYPE && !listsDims(filters)) continue;
+      if (noReportRow(m0, filters)) continue;
       // An item a floor or trade filter does not match can still have lines
       // that do, by their own floor or trade: each such line is a row of its
       // own (desktop _collect's standalone_mat rows), boxed and charged as
@@ -502,11 +545,12 @@ export function collectItems(project, pageLabel, filters = {}) {
         // Notes and no money; a yard sheet is not told what is not priced)
         ownNotes,
         purpose: String(m.purpose || '').trim(),
-        // stripped, as the desktop's _collect strips them: a floor of
-        // spaces is no floor ("(No Floor Level)"), and 'Level 1 ' is Level 1
-        floor: String(m.floor_level || '').trim(),
-        category: String(m.category || '').trim(),
-        sub: String(m.sub_category || '').trim(),
+        // stripped, as the desktop's _collect strips them (Python's strip:
+        // classStrip): a floor of spaces is no floor ("(No Floor Level)"),
+        // and 'Level 1 ' is Level 1
+        floor: classStrip(m.floor_level),
+        category: classStrip(m.category),
+        sub: classStrip(m.sub_category),
         costType: costTypeOf(m.cost_type),
         type: m.type,
         typeLabel: TYPE_LABEL[m.type] || '',
@@ -532,16 +576,7 @@ export function collectItems(project, pageLabel, filters = {}) {
 
       entry.materials = lineEntries(m, entry, sheet);
       if (linesOnly) {
-        for (const mat of entry.materials) {
-          if (!passes({ floor_level: mat.floor, category: mat.category },
-            { floor: filters.floor, category: filters.category })) continue;
-          // a line's own row: no item type of its own (a window's line is
-          // no window on the schedule), said as its item's material
-          out.push({
-            ...mat, type: 'material', typeLabel: 'Material',
-            detail: `for ${H.rowName(entry)}`, standaloneMat: true, materials: [],
-          });
-        }
+        out.push(...linesFiledHere(entry, filters));
         continue;
       }
       out.push(entry);
@@ -560,9 +595,10 @@ function lineEntries(m, entry, sheet) {
     name: line.name || '',
     notes: notesWithPurpose(line),
     purpose: String(line.purpose || '').trim(),
-    floor: String(line.floor_level || entry.floor || '').trim(),
-    category: String(line.category || entry.category || '').trim(),
-    sub: String(line.sub_category || entry.sub || '').trim(),
+    // (desktop _collect: (ai.get("floor_level") or fl or "").strip())
+    floor: classStrip(line.floor_level || entry.floor),
+    category: classStrip(line.category || entry.category),
+    sub: classStrip(line.sub_category || entry.sub),
     costType: costTypeOf(line.cost_type),
     qty: line.total,
     unit: line.unit || 'each',
@@ -593,7 +629,17 @@ function lineEntries(m, entry, sheet) {
  * whole boxes at the box price, pooled as the job pools them (poolPlanOf),
  * never its share of a box. The footer used to add the shares: $770 where
  * the Estimate said $813.00 for 100 nails out of a $45 box. `items`:
- * the measurements the list totals, as the totals see them (counted).
+ * the measurements the list totals, as the totals see them (counted) --
+ * the ones filterPasses lets through the list's filters.
+ * With a floor or group filter on (and the cost filter on All), the money
+ * is the Estimate filtered to that floor and trade: it also counts the
+ * lines filed on that floor or under that trade whose items are not
+ * listed (collectItems' rows of their own, desktop _collect's
+ * standalone_mat), so the footer and that Estimate agree to the cent --
+ * the estimator's decision of 2026-12-07 ($187.00 on both, where the
+ * listed items alone made $135.00). With the Labor or Material filter on
+ * no report is filtered that way: the money is the listed items' and
+ * everything they carry (the list says so when hovered).
  * `opts` (one object, every key optional):
  *   model    the counting model the list was built with, when it has one
  *            (the Items panel's own, made in the same rebuild from this
@@ -604,23 +650,78 @@ function lineEntries(m, entry, sheet) {
  *            one it asked until the job changes. Left out (undefined), it
  *            is asked here; null is a plan too (boxes decided over `items`
  *            alone) and is used as given.
- *   filters  what the list is filtered to ({costFilter, floorFilter,
- *            groupFilter}); not read yet -- the money is the listed items'.
+ *   filters  what the list is filtered to, in the Items panel's words
+ *            ({costFilter: 'all' | 'labor' | 'material', floorFilter,
+ *            groupFilter: null for none, '' for the blank one}); left out,
+ *            nothing is filtered. Never part of the plan: the plan is the
+ *            job's, whatever the list shows.
  */
-export function footMoney(project, items, { model = null, plan } = {}) {
+export function footMoney(project, items, { model = null, plan, filters = null } = {}) {
   const entries = [];
   for (const m of items) {
     if (!reportQty(m)) continue;
-    const entry = {
-      kind: 'item', name: m.name || m.label || '',
-      floor: String(m.floor_level || '').trim(), category: String(m.category || '').trim(),
-      sub: String(m.sub_category || '').trim(), costType: costTypeOf(m.cost_type),
-      cost: itemCost(m), materials: [],
-    };
+    const entry = footEntry(m);
+    entry.cost = itemCost(m);
     entry.materials = lineEntries(m, entry, '');
     entries.push(entry);
   }
+  const f = reportFiltersOf(filters);
+  if (f) {
+    model = model || countingOf(project);
+    entries.push(...filedHereRows(project, model, f));
+  }
   return H.grandMoney(entries, plan !== undefined ? plan : poolPlanOf(project, model));
+}
+
+/** An item's entry as the footer's money needs it (collectItems' fields
+ *  that lineEntries and the totals read). */
+function footEntry(m) {
+  return {
+    kind: 'item', name: m.name || m.label || '',
+    floor: classStrip(m.floor_level), category: classStrip(m.category),
+    sub: classStrip(m.sub_category), costType: costTypeOf(m.cost_type), materials: [],
+  };
+}
+
+/**
+ * The Items panel's filters as the reports' ({floor, category, costType}),
+ * when the footer must add what the Estimate filtered the same way adds:
+ * a floor or group filter with the cost filter on All. null otherwise
+ * (nothing filtered: the listed items are the whole Estimate; Labor or
+ * Material: no report is filtered that way). The list never shows a
+ * Measure ruler, so neither do these filters (the Report Center's default).
+ */
+function reportFiltersOf(filters) {
+  if (!filters) return null;
+  const { costFilter = 'all', floorFilter = null, groupFilter = null } = filters;
+  if (costFilter && costFilter !== 'all') return null;
+  if (floorFilter == null && groupFilter == null) return null;
+  return { floor: floorFilter, category: groupFilter, costType: 'all', includeDims: false };
+}
+
+/**
+ * The rows collectItems(project, _, filters) makes of the items the
+ * filters do NOT let through: their lines filed on the filters' floor and
+ * trade, each a row of its own (linesFiledHere) -- walked as collectItems
+ * walks the store (what counts, what is a row, the counted quantity).
+ */
+function filedHereRows(project, model, filters) {
+  const out = [];
+  const keep = mainKeep(model.countedFilter());
+  for (const key of Object.keys(project.measurements).sort(comparePageKeys)) {
+    const pageIdx = Number(key);
+    for (const m0 of project.measurements[key]) {
+      if (!keep(pageIdx, m0)) continue;
+      if (noReportRow(m0, filters)) continue;
+      if (passes(m0, filters) || !passes(m0, { costType: filters.costType })) continue;
+      const m = asCounted(model, pageIdx, m0);
+      if (!reportQty(m)) continue;
+      const entry = footEntry(m);
+      entry.materials = lineEntries(m, entry, '');
+      out.push(...linesFiledHere(entry, filters));
+    }
+  }
+  return out;
 }
 
 // ── the job's nail boxes: which names share them ───────────────────────────
@@ -1006,11 +1107,11 @@ export function distinct(project, field) {
     if (m.group_child) continue;
     // the floors and trades of the takeoff the reports are of
     if (!inTakeoffList(m, REPORT_TAKEOFF)) continue;
-    seen.add(String(m[field] || '').trim());
+    seen.add(classStrip(m[field]));
     if (field !== 'category') continue;
     if (NO_ROW_TYPES.has(m.type) || NEVER_YIELDED.has(m.type) || m.type === DIMENSION_TYPE) continue;
     for (const ai of Array.isArray(m.associated_items) ? m.associated_items : []) {
-      if (ai && typeof ai === 'object') seen.add(String(ai.category || m.category || '').trim());
+      if (ai && typeof ai === 'object') seen.add(classStrip(ai.category || m.category));
     }
   }
   return [...seen].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));

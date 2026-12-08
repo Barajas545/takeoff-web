@@ -33,7 +33,7 @@ import {
 } from '../core/takeoff-lists.js';
 import { pyFixed } from '../core/pyformat.js';
 import { isApplied, isLaborCost } from '../core/framing-lines.js';
-import { footMoney, poolPlanOf } from './reports.js';
+import { footMoney, poolPlanOf, filterPasses } from './reports.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
 const EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
@@ -451,6 +451,8 @@ export class ItemsPanel extends EventTarget {
     // per rebuild -- its top line, its empty state, its foot and its title
     // (null with Main alone, where every word is as before).
     this._tl = takeoffsSaid(p.metadata, p.measurements);
+    // The list's three filters in the reports' words, read once per rebuild
+    const filtersNow = { floor: this.floorFilter, category: this.groupFilter, costType: this.costFilter };
 
     for (const key of Object.keys(p.measurements)) {
       for (const m of p.measurements[key]) {
@@ -463,9 +465,9 @@ export class ItemsPanel extends EventTarget {
         // always list what is in the project even when it is filtered out.
         if (!floorsAll.includes(fl)) floorsAll.push(fl);
         if (!catsAll.includes(cat)) catsAll.push(cat);
-        if (this.costFilter !== 'all' && (isLaborCost(m.cost_type) ? 'labor' : 'material') !== this.costFilter) continue;
-        if (this.floorFilter !== null && fl !== this.floorFilter) continue;
-        if (this.groupFilter !== null && cat !== this.groupFilter) continue;
+        // the reports' own test (filterPasses): the floor this list is
+        // filtered to is the floor the Estimate is filtered to
+        if (!filterPasses(m, filtersNow)) continue;
         all.push([Number(key), m]);
         this._counts.set(m, this._model.itemCountsTowards(Number(key), m));
       }
@@ -480,9 +482,7 @@ export class ItemsPanel extends EventTarget {
       for (const m of p.measurements[key]) {
         if (m.type !== 'group' || m.group_child) continue;
         if (!inList(m)) continue;             // another takeoff's Group
-        if (this.costFilter !== 'all' && (isLaborCost(m.cost_type) ? 'labor' : 'material') !== this.costFilter) continue;
-        if (this.floorFilter !== null && classStrip(m.floor_level) !== this.floorFilter) continue;
-        if (this.groupFilter !== null && classStrip(m.category) !== this.groupFilter) continue;
+        if (!filterPasses(m, filtersNow)) continue;
         boxes.push(m);
       }
     }
@@ -1284,18 +1284,49 @@ export class ItemsPanel extends EventTarget {
 
   _updateFoot(pairs, wholeJob = false) {
     if (!this.footEl) return;
+    // What the filters make of the money, in his words, for the hover text
+    // (the estimator's decision of 2026-12-07). A floor or group filter
+    // with ALL: the money is the Estimate filtered to that floor and trade
+    // (reports.js footMoney adds the lines filed there under items the list
+    // does not show). LAB or MAT: no report is filtered that way, and the
+    // Labor Estimate / Material Takeoff sort the lines by their own type.
+    const cf = this.costFilter || 'all';
+    const placed = this.floorFilter != null || this.groupFilter != null;
+    const filterNote = cf === 'labor'
+      ? 'With LAB on, this is the money of the labor items listed and everything they carry, '
+        + 'their material lines too. No report is filtered this way: the Labor Estimate counts '
+        + 'every labor line, whatever item it is under, and no material lines.'
+      : cf === 'material'
+        ? 'With MAT on, this is the money of the material items listed and everything they carry, '
+          + 'their labor lines too. No report is filtered this way: the Material Takeoff counts '
+          + 'every material line, whatever item it is under, and no labor lines.'
+        : placed
+          ? 'With a floor or group filter on, this is the money of the Estimate Summary filtered '
+            + 'to the same floor and trade: it also counts the lines filed on this floor or group '
+            + 'under items that are not listed.'
+          : '';
     // Nothing listed, nothing totalled. In a job of several takeoffs no
     // tooltip either: "Totals of the takeoff House only …" would stand over
     // totals that are not there -- and so would one such a job left on the
     // foot when the next job, with Main alone, lists nothing. A job with
     // Main alone otherwise keeps v31's foot to the letter: the tooltip it
     // had stays, as it did in v31 (Main-only = v31).
-    if (!pairs.length) {
+    // ...but a floor and group no item is on can still have lines filed on
+    // it under other items: the Estimate filtered to them has money, and so
+    // has the foot (below), with the hover text that says where it comes from.
+    // (the filter's words go with the totals they were about: v31 left its
+    // tooltip standing over an emptied foot, but a LAB / MAT / floor note
+    // over the next filter's empty foot would speak of another filter)
+    const clear = () => {
       this.footEl.textContent = '';
       if (this._tl || this._footSaidTakeoffs) this.footEl.title = '';
+      else if (this._footSaidNote) {
+        this.footEl.title = this.footEl.title.split('\n').filter(l => l !== this._footSaidNote).join('\n');
+      }
       this._footSaidTakeoffs = false;
-      return;
-    }
+      this._footSaidNote = '';
+    };
+    if (!pairs.length && !(placed && cf === 'all')) { clear(); return; }
     // While the list shows one sheet the totals are still the whole job's
     // (the reports' and the exports'), and the line says so -- as filtered
     // when ALL / LAB / MAT, the floor or the group filter is narrowing them,
@@ -1331,24 +1362,31 @@ export class ItemsPanel extends EventTarget {
     // store as it stands -- and the model holds the store, it caches nothing),
     // not of a second model made for the footer -- and only when the job
     // changed since the last time it was asked (_footPlanNow).
+    // With a floor or group filter (and ALL) it is the Estimate filtered to
+    // that floor and trade, to the cent: the listed items' money and the
+    // lines filed there under items not listed (footMoney's filters).
     const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),
       filters: { costFilter: this.costFilter, floorFilter: this.floorFilter, groupFilter: this.groupFilter } });
+    // (nothing listed, and no line filed there either: nothing to say)
+    if (!pairs.length && !moneyShows(cost)) { clear(); return; }
     const nc = left ? `   ·   ${left} not counted` : '';
     // ...and printed when the Estimate's GRAND TOTAL prints it: whenever it
     // is not zero to the cent, a credit too (the estimator's decision
     // 2026-12-05) -- "$-250"
-    this.footEl.textContent = lead + (moneyShows(cost)
-      ? `${items.length} items   ·   ${totals}   ·   ${money(cost)}${nc}`
-      : `${items.length} items   ·   ${totals}${nc}`);
-    const why = left
+    this.footEl.textContent = lead + (!pairs.length ? `0 items   ·   ${money(cost)}`
+      : moneyShows(cost)
+        ? `${items.length} items   ·   ${totals}   ·   ${money(cost)}${nc}`
+        : `${items.length} items   ·   ${totals}${nc}`);
+    const why = [left
       ? `${left} item${left === 1 ? ' is' : 's are'} taken off on a drawing ${left === 1 ? 'its sheet does' : 'their sheets do'} not count from — marked NOT COUNTED above, and in no total.`
-      : '';
+      : '', filterNote].filter(Boolean).join('\n');
     const one = !!tl && tl.others.length === 1;
     this.footEl.title = tl
       ? `Totals of the takeoff ${tl.label} only — ${tl.words} ${one ? 'is' : 'are'} not in them; `
         + `the desktop app works on ${one ? 'it' : 'them'}.${why ? `\n${why}` : ''}`
       : why;
     this._footSaidTakeoffs = !!tl;
+    this._footSaidNote = filterNote;
   }
 }
 

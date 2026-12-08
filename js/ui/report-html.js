@@ -455,7 +455,11 @@ export function grandBoxOf(boxHome, plan = null) {
  * as they print, added up (sectionsAddedUp) -- each item and line, a
  * counted nail or screw line's share of a box replaced by the whole boxes
  * at the box price, pooled as the job's plan pools them. The Items list's
- * footer says this money, so the footer and the Estimate agree.
+ * footer says this money (reports.js footMoney), so the footer and the
+ * Estimate agree: unfiltered, and under the list's floor or group filter
+ * the Estimate filtered to that floor and trade, the lines filed there
+ * under items not listed too. Under its Labor or Material filter no
+ * report is filtered that way, and the footer's hover text says so.
  */
 export function grandMoney(items, plan = null) {
   const { boxHome } = boxHomeOf(items, true);
