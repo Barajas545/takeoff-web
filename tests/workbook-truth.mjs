@@ -8,7 +8,8 @@
 // exportWorkbook on the same job, its download caught -- both files read
 // back by the same openpyxl. Over the job below (every kind of item: an
 // area with a Sub-group, a slope roof costed ' Labor ', a ruler, a polyline
-// with a credit line filed on another floor and an older qty_per line, a
+// with a credit line filed on another floor, an older qty_per line and a
+// line whose name is null (a blank Material cell, as the desktop's), a
 // count named with spaces round it, an array, every pin, a grid, a tile, a
 // note, a callout and a pitch marker carrying lines, a reference distance,
 // a Group, a child shape, an item of no quantity, one named by its label,
@@ -85,7 +86,7 @@ const JOB = {
     shape('distance', 'Ruler', { value: 12.5, floor_level: 'Level 1', category: 'Framing' }),
     shape('polyline', 'Wall run', { value: 30.125, floor_level: 'Level 2', category: 'Framing', unit_cost: 3,
       associated_items: [line('Credit', 4, 'EA', -2.5, 'material', { floor_level: 'Level 1' }),
-        { name: 'Studs', qty_per: 0.75, unit: 'EA', unit_cost: 4 }] }),
+        { name: 'Studs', qty_per: 0.75, unit: 'EA', unit_cost: 4 }, line(null, 1, 'EA', 2)] }),
     shape('count', ' Posts ', { points: [[1, 1], [2, 2], [3, 3]], floor_level: 'Level 2', category: '', unit_cost: 25 }),
     shape('linear_count', 'Joists', { value: 7.9, spacing_in: 16, floor_level: '', category: 'Framing', unit_cost: 9 }),
     shape('window', 'W', { win_width: '3-0', win_height: '4-0', win_number: 'W1', floor_level: 'Level 1',
@@ -328,7 +329,10 @@ for (const c of CASES) {
     const isLine = /^ {3}↳ /.test(row[3] || '');
     const name = isLine ? strip(row[3].replace(/^ {3}↳ /, '')) : strip(row[3]);
     if (!isLine) { parent = name; parentType = row[4]; }
-    const cands = deskRow(name, isLine ? parent : '').filter(x => !used.has(x));
+    // (a line of no name: "↳ None" here, the desktop's f-string; its All
+    // Items name is its stored null, a blank cell)
+    const cands = [...deskRow(name, isLine ? parent : ''), ...(isLine && name === 'None' ? deskRow('', parent) : [])]
+      .filter(x => !used.has(x));
     const dr = cands[0];
     if (dr) used.add(dr);
     const [rate, cost] = [row[9], row[10]];

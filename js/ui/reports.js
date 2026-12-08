@@ -1151,7 +1151,9 @@ export function workbookSheets(project, pageLabel, filters = {}) {
         cell(classStrip(m.name || m.label || ''), st),
         cell(WB_TYPE_LABEL[m.type || ''] ?? pyTitle(m.type || ''), st),
         wbValueAndUnit(m, st)[0],
-        cell(pyText(getOr(ai, 'name', '')), st), cell(gNumber(total), st),
+        // the line's name as it is stored (desktop ai.get("name", "") as a
+        // cell's value): a null is a blank cell, not the f-string's "None"
+        cell(getOr(ai, 'name', ''), st), cell(gNumber(total), st),
         cell(getOr(ai, 'unit', 'each'), st), cell(notesWithPurpose(ai), st),
         ...moneyCells(mat && mat.rate, mat && mat.cost, st, !!(mat && mat.boxOf && mat.boxPrice)),
       ]);
