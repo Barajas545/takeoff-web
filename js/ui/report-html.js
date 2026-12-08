@@ -635,11 +635,20 @@ export function groupedHtml(items, options) {
     costs: !!options.costs && items.some(e => priced(e) || (e.materials || []).some(priced)),
   };
   const byFloorFirst = options.groupBy !== 'tf';
-  const g1 = e => (byFloorFirst ? e.floor : e.category) || '';
-  const g2 = e => (byFloorFirst ? e.category : e.floor) || '';
+  let g1 = e => (byFloorFirst ? e.floor : e.category) || '';
+  let g2 = e => (byFloorFirst ? e.category : e.floor) || '';
   // a blank level's own words (desktop g1_lbl / g2_lbl)
-  const g1Lbl = v => v || (byFloorFirst ? '(No Floor Level)' : '(Uncategorized)');
-  const g2Lbl = v => v || (byFloorFirst ? '(Uncategorized)' : '(No Floor Level)');
+  let g1Lbl = v => v || (byFloorFirst ? '(No Floor Level)' : '(Uncategorized)');
+  let g2Lbl = v => v || (byFloorFirst ? '(Uncategorized)' : '(No Floor Level)');
+  if (options.groupBy === 'wa' && options.areaNames) {
+    // Grouped by work area (desktop 3.11): each area's work under its name,
+    // the rest under "Not in a work area" -- the same rows and totals.
+    // `wa`: the entry's area by name, '' none (collectItems' areaNames).
+    g1 = e => e.wa || '';
+    g2 = e => e.category || '';
+    g1Lbl = v => (v ? `Work area ${v}` : 'Not in a work area');
+    g2Lbl = v => v || '(Uncategorized)';
+  }
 
   // desktop _grouped_html's order: cost type, the two groups, the Sub-group,
   // then the row's name in small letters -- compared as Python compares

@@ -37,8 +37,11 @@ import {
 import { NON_TAKEOFF } from '../core/revisions.js';
 import { classStrip, cmpCodePoints } from '../core/classify.js';
 import {
-  WEB_TAKEOFF, inTakeoffList, hasOtherTakeoffs, takeoffListLabel, otherTakeoffs, otherTakeoffsWords,
+  WEB_TAKEOFF, inTakeoffList, hasOtherTakeoffs, takeoffListLabel, otherTakeoffs, otherTakeoffsWords, idStr,
 } from '../core/takeoff-lists.js';
+import {
+  workAreaStore, workAreaKeep, workAreaOf, areaReportName, offersAreaGrouping,
+} from '../core/work-areas.js';
 
 export const REPORTS = [
   ['estimate', 'Estimate Summary',
@@ -124,13 +127,89 @@ function mainKeep(k) {
     { book: k.book, run: k.run, waiting: k.waiting });
 }
 
+// ── which work area (desktop 3.11, v37 R6b) ───────────────────────────────
+//
+// A WORK AREA's report (desktop _open_report(area_id)): the area's store --
+// its takeoff's items and marks filed in it, the same objects -- the counted
+// test with the area composed in (workAreaKeep), and the area's name
+// ("Work area Stairs") in every title, header and file name. It is handed to
+// every function here as a report view of the project (workAreaReport):
+// its `measurements` are the area's store, its counting model the whole
+// job's (which drawing a sheet counts from is every takeoff's and every
+// area's), and its nail boxes pooled over the area's own lines, as the
+// desktop's dialog pools them over the store it is handed.
+
+/** The project the reports' counting model is of: the whole job, also when
+ *  a report is of one area. */
+function wholeOf(project) {
+  return project.reportWhole || project;
+}
+
+/** The store of the takeoff the reports are of: its items and the shared
+ *  marks, the same objects (desktop takeoff_store("")). */
+function takeoffStore(project) {
+  const out = {};
+  for (const [k, lst] of Object.entries(project.measurements || {})) {
+    out[k] = Array.isArray(lst) ? lst.filter(m => inTakeoffList(m, REPORT_TAKEOFF)) : lst;
+  }
+  return out;
+}
+
+/**
+ * The report view of ONE work area of the takeoff the reports are of:
+ * {metadata, pageCount, measurements (the area's store), allItems(),
+ * reportWhole (the project), reportArea {id, label, name}} -- what every
+ * report, table and export here reads in place of the project.
+ * (desktop _open_report: work_area_store, _work_area_keep, takeoff_name)
+ */
+export function workAreaReport(project, areaId, label) {
+  const whole = wholeOf(project);
+  const aid = idStr(areaId);
+  const md = whole.metadata;
+  const store = workAreaStore(takeoffStore(whole), aid);
+  const many = hasOtherTakeoffs(md, whole.measurements);
+  return {
+    metadata: md,
+    pageCount: whole.pageCount,
+    measurements: store,
+    *allItems() {
+      for (const key of Object.keys(store).sort(comparePageKeys)) {
+        for (const it of store[key] || []) yield [Number(key), it];
+      }
+    },
+    reportWhole: whole,
+    reportArea: { id: aid, label: String(label || ''), name: areaReportName(label, many ? takeoffListLabel(md, REPORT_TAKEOFF) : null) },
+  };
+}
+
+/** counted_filter's keep with the takeoff composed in (mainKeep) and, in a
+ *  work area's report, the area (desktop _work_area_keep). */
+function reportKeep(project, k) {
+  const main = mainKeep(k);
+  return project.reportArea ? workAreaKeep(main, project.reportArea.id) : main;
+}
+
+/** Does this report offer "Group: Work Area → Trade" (`names` = {area id:
+ *  name} of the job's areas, null with none): the takeoff's store has work
+ *  in one of them. Never in an area's own report (the desktop hands that
+ *  one no names). */
+export function offersAreaGroupBy(project, names) {
+  if (project.reportArea || !names) return false;
+  return offersAreaGrouping(takeoffStore(project), names);
+}
+
 /**
  * The takeoff the reports are of, in a job with other takeoffs: its name
  * (`label`), the others (`others`, otherTakeoffs) and their words; null in a
  * job with Main alone -- every title, name and sentence then as it always
- * was. Read once per entry (one store scan).
+ * was. Read once per entry (one store scan). In a work area's report, the
+ * area's name ("Work area Stairs", the takeoff's before it in a job of
+ * several) and `area` -- no others: the report is of the area alone.
  */
 export function reportTakeoff(project) {
+  if (project.reportArea) {
+    return { label: project.reportArea.name, others: [], words: '', area: project.reportArea };
+  }
   const md = project.metadata;
   if (!hasOtherTakeoffs(md, project.measurements)) return null;
   const others = otherTakeoffs(md, project.measurements, REPORT_TAKEOFF);
@@ -145,6 +224,7 @@ function fileName(project, tl, ext) {
 
 /** What an export with no rows says. */
 function nothingWords(tl) {
+  if (tl && tl.area) return `No measurements found in ${tl.label}.`;
   return tl
     ? `No measurements found in ${tl.label}. This job's other takeoffs — ${tl.words} — are worked on in the desktop app.`
     : 'No measurements found.';
@@ -154,8 +234,9 @@ function nothingWords(tl) {
  *  whole store, every takeoff's -- never a Main-only store (only the rows
  *  the reports list are filtered). */
 export function countingOf(project) {
-  return new CountingModel({ metadata: project.metadata,
-    measurements: project.measurements, pageCount: project.pageCount });
+  const w = wholeOf(project);
+  return new CountingModel({ metadata: w.metadata,
+    measurements: w.measurements, pageCount: w.pageCount });
 }
 
 /**
@@ -291,7 +372,7 @@ export function collectRows(project, pageLabel, filters = {}) {
   const keys = Object.keys(project.measurements).sort(comparePageKeys);
   const model = countingOf(project);
   // (the takeoff the reports are of, composed into the rows' test only)
-  const keep = mainKeep(model.countedFilter());
+  const keep = reportKeep(project, model.countedFilter());
 
   for (const key of keys) {
     const pageIdx = Number(key);
@@ -531,7 +612,7 @@ export function collectItems(project, pageLabel, filters = {}) {
   const out = [];
   const keys = Object.keys(project.measurements).sort(comparePageKeys);
   const model = countingOf(project);
-  const keep = mainKeep(model.countedFilter());
+  const keep = reportKeep(project, model.countedFilter());
 
   for (const key of keys) {
     const pageIdx = Number(key);
@@ -599,6 +680,14 @@ export function collectItems(project, pageLabel, filters = {}) {
       };
 
       entry.materials = lineEntries(m, entry, sheet);
+      // the work area it is filed in, by name ('' none) -- asked only by a
+      // report grouped by area: its rows and its lines go under it
+      // (desktop _collect's "wa")
+      if (filters.areaNames) {
+        const wa = filters.areaNames[workAreaOf(m0)];
+        entry.wa = typeof wa === 'string' ? wa : '';
+        for (const mat of entry.materials) mat.wa = entry.wa;
+      }
       if (linesOnly) {
         out.push(...linesFiledHere(entry, filters));
         continue;
@@ -731,7 +820,7 @@ function reportFiltersOf(filters) {
  */
 function filedHereRows(project, model, filters) {
   const out = [];
-  const keep = mainKeep(model.countedFilter());
+  const keep = reportKeep(project, model.countedFilter());
   for (const key of Object.keys(project.measurements).sort(comparePageKeys)) {
     const pageIdx = Number(key);
     for (const m0 of project.measurements[key]) {
@@ -759,7 +848,7 @@ function filedHereRows(project, model, filters) {
  */
 export function jobLines(project, model = null) {
   model = model || countingOf(project);
-  const keep = mainKeep(model.countedFilter());
+  const keep = reportKeep(project, model.countedFilter());
   const out = [];
   const keys = Object.keys(project.measurements).map(Number).filter(Number.isInteger)
     .sort((a, b) => a - b);
@@ -960,7 +1049,7 @@ const pySorted = keys => [...keys].sort(cmpCodePoints);
  */
 function workbookWalk(project, filters) {
   const model = countingOf(project);
-  const keep = mainKeep(model.countedFilter());
+  const keep = reportKeep(project, model.countedFilter());
   const out = [];
   for (const key of Object.keys(project.measurements).sort(comparePageKeys)) {
     const pageIdx = Number(key);
@@ -1257,7 +1346,29 @@ export function dimsTip(nPriced) {
   return tip;
 }
 
-export async function openReportCenter(project, pageLabel) {
+/** Where the Report Center asks which work area it is of and what the job's
+ *  areas are called, when its caller does not say (the toolbar's Report):
+ *  fn() -> {active: the record of the area he is in or null, names: {area
+ *  id: name} of the job's areas, null with none}. Set once by the app. */
+let reportScopeHook = null;
+export function setReportScope(fn) { reportScopeHook = typeof fn === 'function' ? fn : null; }
+
+/**
+ * The Report Center. `area`: the record of the work area it reports (its
+ * Report button, its menu's This Area's Report…), null for the whole
+ * takeoff; left out, the area he is in (desktop _open_report: the toolbar's
+ * Report reports what the Items list shows). `areaNames`: {area id: name}
+ * of the job's areas, for "Group: Work Area → Trade"; left out, the app's.
+ */
+export async function openReportCenter(project, pageLabel, opts = {}) {
+  let scope = { active: null, names: null };
+  try { if (reportScopeHook) scope = { ...scope, ...(reportScopeHook() || {}) }; } catch { /* the whole takeoff */ }
+  const area = opts.area !== undefined ? opts.area : scope.active;
+  const areaNames = opts.areaNames !== undefined ? opts.areaNames : scope.names;
+  if (area && area.area_id) project = workAreaReport(project, area.area_id, area.label);
+  // "Group: Work Area → Trade": a job with areas whose takeoff has work in
+  // one (desktop ReportCenterDialog); an area's own report has none
+  const byArea = offersAreaGroupBy(project, areaNames);
   const floors = distinct(project, 'floor_level');
   const cats = distinct(project, 'category');
   const tl = reportTakeoff(project);
@@ -1299,7 +1410,8 @@ export async function openReportCenter(project, pageLabel) {
       ...floors.map(f => [f, f || '(No Floor Level)'])], ' ALL');
     const tradeSel = D.select([[' ALL', 'All Trades'],
       ...cats.map(c => [c, c || '(Uncategorized)'])], ' ALL');
-    const groupSel = D.select([['ft', 'Group: Floor → Trade'], ['tf', 'Group: Trade → Floor']], 'ft');
+    const groupSel = D.select([['ft', 'Group: Floor → Trade'], ['tf', 'Group: Trade → Floor'],
+      ...(byArea ? [['wa', 'Group: Work Area → Trade']] : [])], 'ft');
     for (const s of [floorSel, tradeSel, groupSel]) s.className = 'tb-select';
     const checks = {};
     const addCheck = (key, label, on) => {
@@ -1331,7 +1443,7 @@ export async function openReportCenter(project, pageLabel) {
     for (const s of [floorSel, tradeSel, groupSel]) s.addEventListener('change', preview);
     right.appendChild(opts);
 
-    if (tl) {
+    if (tl && !tl.area) {
       // Which takeoff these reports are of, above the preview: the others
       // are in none of them.
       const note = D.el('div', 'takeoff-note', `This is the takeoff ${tl.label}. This job also has `
@@ -1355,6 +1467,7 @@ export async function openReportCenter(project, pageLabel) {
       };
       const options = {
         groupBy: groupSel.value,
+        areaNames: byArea ? areaNames : null,
         notes: checks.notes.checked,
         sheets: checks.sheets.checked,
         materials: checks.mats.checked,
@@ -1463,8 +1576,11 @@ function flattenFor(items, wantType) {
 export function buildReportHtml(project, pageLabel, key, filters, options, company = null) {
   const model = countingOf(project);
   // The takeoff the reports are of, in the closing band and tables too:
-  // another takeoff's work on another version is not this report's to list.
+  // another takeoff's work on another version is not this report's to list
+  // -- nor, in a work area's report, the work of the rest of the takeoff.
+  const area = project.reportArea ? project.reportArea.id : null;
   const listsRow = m => inTakeoffList(m, REPORT_TAKEOFF)
+    && (area === null || workAreaOf(m) === area)
     && (m.type !== DIMENSION_TYPE || listsDims(filters || {}));
   // the versions line under the filter line, the work not counted after
   // the body (the desktop's places for them)
@@ -1557,7 +1673,9 @@ function buildReportBody(project, pageLabel, key, filters, options, { band = '',
 
   // Always collect everything; the cost split happens after the materials have
   // been promoted, never before.
-  const all = collectItems(project, pageLabel, { ...filters, costType: 'all' });
+  // (grouped by work area: each entry carries its area's name)
+  const byArea = options.groupBy === 'wa' && options.areaNames ? { areaNames: options.areaNames } : {};
+  const all = collectItems(project, pageLabel, { ...filters, costType: 'all', ...byArea });
   // which names of one nail share boxes: the job's, whatever the filters
   const plan = poolPlanOf(project);
 

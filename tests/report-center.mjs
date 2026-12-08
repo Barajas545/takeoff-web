@@ -281,14 +281,14 @@ const SPLIT_JOB = { 0: [
   item('Crew', 'Level 1', 'Framing', [], 'labor', 1.0),
 ] };
 
-async function deskRun(job, cases, { rows = false, metadata, settings, takeoffName } = {}) {
+async function deskRun(job, cases, { rows = false, metadata, settings, takeoffName, more = {} } = {}) {
   const out = await new Promise((resolve, reject) => {
     const p = execFile('python', ['-B', path.join(here, 'report-center-python-truth.py'), DESKTOP_SRC],
       { maxBuffer: 1 << 28, windowsHide: true }, (err, o, errText) => {
         if (!String(o || '').trim()) { reject(new Error(errText || (err && err.message) || 'no output')); return; }
         resolve(JSON.parse(o));
       });
-    p.stdin.end(JSON.stringify({ job, cases, rows, metadata, settings, takeoff_name: takeoffName }));
+    p.stdin.end(JSON.stringify({ job, cases, rows, metadata, settings, takeoff_name: takeoffName, ...more }));
   });
   if (out.error) {
     console.log(`    FAIL the desktop's Report Center could not be run:\n    ${out.error}`);
@@ -694,8 +694,8 @@ const PANEL_EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 're
 {
   const ITEMS_SRC = (await readFile(path.join(here, '..', 'js/ui/items-panel.js'), 'utf-8')).replace(/\r\n/g, '\n');
   ok('the Items footer\'s money is reports.js footMoney over its job',
-    ITEMS_SRC.includes('    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),\n')
-    && ITEMS_SRC.includes("import { footMoney, poolPlanOf, filterPasses } from './reports.js';\n")
+    ITEMS_SRC.includes('    const cost = footMoney(this._footProject(), items, { model: this._model, plan: this._footPlanNow(),\n')
+    && ITEMS_SRC.includes("import { footMoney, poolPlanOf, filterPasses, workAreaReport } from './reports.js';\n")
     && ITEMS_SRC.includes(`const EXCLUDED = new Set([${[...PANEL_EXCLUDED].map(t => `'${t}'`).join(', ')}]);`));
   // The model the footer is handed is never stale: a model reads the store
   // and metadata it was made with, so one made before undo / open replaced
@@ -1624,6 +1624,12 @@ const CANCEL_JOB = { 0: [
   const fp1 = ITEMS_SRC.indexOf('\n  }\n', fp0);
   // eslint-disable-next-line no-new-func
   const footPlanNow = new Function('poolPlanOf', `return function ${ITEMS_SRC.slice(fp0 + 2, fp1 + 4)};`)(R.poolPlanOf);
+  // (v37 R6b) _footProject, lifted the same way: outside a work area, the
+  // project itself -- the panels here are in none
+  const FOOT_AREA = { _workAreaScope: () => '', _waInfo: new Map(),
+    // eslint-disable-next-line no-new-func
+    _footProject: new Function('workAreaReport', `return function ${ITEMS_SRC.slice(ITEMS_SRC.indexOf('  _footProject() {') + 2,
+      ITEMS_SRC.indexOf('\n  }\n', ITEMS_SRC.indexOf('  _footProject() {')) + 4)};`)(R.workAreaReport) };
   ok('the Items footer prints its money by moneyShows, the GRAND TOTAL\'s rule',
     /import \{ unitTotals, moneyShows(, \w+)* \} from '\.\/report-html\.js';\n/.test(ITEMS_SRC)
     && /this\.footEl\.textContent = lead \+ \(!pairs\.length \? `0 items {3}· {3}\$\{money\(cost\)\}`\n {6}: moneyShows\(cost\)\n/.test(ITEMS_SRC)
@@ -1633,7 +1639,7 @@ const CANCEL_JOB = { 0: [
     [CANCEL_JOB, null], [MAT_NEG_JOB, '$288']]) {
     const pj = project(job);
     const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
-      _filtering: () => false, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow };
+      _filtering: () => false, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow, ...FOOT_AREA };
     const all = Object.entries(pj.measurements).flatMap(([k, l]) => l.filter(m => !PANEL_EXCLUDED.has(m.type))
       .map(m => [Number(k), m]));
     updateFoot.call(foot, all, false);
@@ -1651,7 +1657,7 @@ const CANCEL_JOB = { 0: [
   for (const [amt, want] of [[-1.4, '$-0.40'], [-1.5, '$-0.50'], [-0.7, '$0.30'], [-2.6, '$-2'], [-1.004, null]]) {
     const pj = project(FOOT_CENTS(amt));
     const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
-      _filtering: () => false, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow };
+      _filtering: () => false, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow, ...FOOT_AREA };
     const all = Object.entries(pj.measurements).flatMap(([k, l]) => l.filter(m => !PANEL_EXCLUDED.has(m.type))
       .map(m => [Number(k), m]));
     updateFoot.call(foot, all, false);
@@ -2018,8 +2024,14 @@ console.log('-- 18. the Items footer under the list\'s floor and group filters =
   const [footFn, panelMoney] = updateFoot;
   // eslint-disable-next-line no-new-func
   const footPlanNow = new Function('poolPlanOf', `return function ${span17('  _footPlanNow() {')};`)(R.poolPlanOf);
+  // (v37 R6b) _footProject, lifted the same way: outside a work area, the
+  // project itself -- the panels here are in none
+  const FOOT_AREA = { _workAreaScope: () => '', _waInfo: new Map(),
+    // eslint-disable-next-line no-new-func
+    _footProject: new Function('workAreaReport', `return function ${ITEMS_SRC.slice(ITEMS_SRC.indexOf('  _footProject() {') + 2,
+      ITEMS_SRC.indexOf('\n  }\n', ITEMS_SRC.indexOf('  _footProject() {')) + 4)};`)(R.workAreaReport) };
   ok('the Items list filters by the reports\' own test (filterPasses), its rows and its Group boxes',
-    ITEMS_SRC.includes("import { footMoney, poolPlanOf, filterPasses } from './reports.js';\n")
+    ITEMS_SRC.includes("import { footMoney, poolPlanOf, filterPasses, workAreaReport } from './reports.js';\n")
     && (ITEMS_SRC.match(/if \(!filterPasses\(m, filtersNow\)\) continue;/g) || []).length === 2
     && ITEMS_SRC.includes('const filtersNow = { floor: this.floorFilter, category: this.groupFilter, costType: this.costFilter };')
     && !/this\.(floor|group|cost)Filter !== (null|'all') &&/.test(ITEMS_SRC));
@@ -2092,7 +2104,7 @@ console.log('-- 18. the Items footer under the list\'s floor and group filters =
       // the footer itself, as the panel says it
       const panel = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
         _filtering() { return this.costFilter !== 'all' || this.floorFilter !== null || this.groupFilter !== null; },
-        project: pj, _model: model, _footPlanNow: footPlanNow, costFilter: 'all', floorFilter: f, groupFilter: g };
+        project: pj, _model: model, _footPlanNow: footPlanNow, ...FOOT_AREA, costFilter: 'all', floorFilter: f, groupFilter: g };
       footFn.call(panel, pairs, false);
       const text = panel.footEl.textContent;
       const placed = f !== null || g !== null;
@@ -2147,7 +2159,7 @@ console.log('-- 18. the Items footer under the list\'s floor and group filters =
         foot === R.footMoney(pj, listed), `${foot} vs ${R.footMoney(pj, listed)}`);
       if (!pairs.length) continue;
       const panel = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
-        _filtering: () => true, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow,
+        _filtering: () => true, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow, ...FOOT_AREA,
         costFilter: 'labor', floorFilter: f, groupFilter: null };
       footFn.call(panel, pairs, false);
       ok(`${tag} LAB, floor ${J(f)}: the hover text says no report is filtered that way`, panel.footEl.title === NOTE_LAB,
@@ -2270,7 +2282,7 @@ console.log('-- 18. the Items footer under the list\'s floor and group filters =
     combos.forEach(([f, g], i) => {
       const what = `${tag}, floor ${J(f)} group ${J(g)}`;
       const pairs = listedHere(f, g);
-      const panel = { footEl: { textContent: '', title: '' }, _model: model, project: pj, _footPlanNow: footPlanNow,
+      const panel = { footEl: { textContent: '', title: '' }, _model: model, project: pj, _footPlanNow: footPlanNow, ...FOOT_AREA,
         _counts: new Map(pairs.map(([pg, m]) => [m, model.itemCountsTowards(pg, m)])), _counted: counted17,
         _filtering() { return this.costFilter !== 'all' || this.floorFilter !== null || this.groupFilter !== null; },
         costFilter: 'all', floorFilter: f, groupFilter: g };
@@ -2472,18 +2484,23 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
   const WEB_FONT = "font-family:'Segoe UI', system-ui, sans-serif;";
   let deskBodyStyle = null;
   // one job's every case: the web's page == the desktop's
+  // (v37 R6b) `area` {id, label}: the report of that work area alone, as
+  // the desktop's _open_report(area_id) hands it (deskMore: its work_area);
+  // `areaNames`: the job's areas, for a case grouped by area (groupBy 2)
   const wordsJob = async (tag, job, cases, { md = { project_name: 'Job' }, company = null, takeoffName = null,
-    webJob = job, webMd = md } = {}) => {
-    const d = await deskRun(job, cases, { metadata: md, settings: company, takeoffName });
-    const p = new Project();
-    p.loadFrom({ metadata: { ...webMd, page_labels: ['X1.0'], dpi: 150 }, measurements: structuredClone(webJob),
+    webJob = job, webMd = md, area = null, areaNames = null, deskMore = {} } = {}) => {
+    const d = await deskRun(job, cases, { metadata: md, settings: company, takeoffName, more: deskMore });
+    const p0 = new Project();
+    p0.loadFrom({ metadata: { ...webMd, page_labels: ['X1.0'], dpi: 150 }, measurements: structuredClone(webJob),
       annotations: {}, pageCount: 1 });
+    const p = area ? R.workAreaReport(p0, area.id, area.label) : p0;
     const seen = { compared: 0, grand: 0, empty: 0, footers: 0, bareAmp: 0 };
     for (const c of cases) {
       const dh = d.html[c.id];
       if (dh === null || dh === undefined) continue;
       const wh = R.buildReportHtml(p, label, c.key, { floor: c.floor, category: c.trade, includeDims: false },
-        { groupBy: c.groupBy ? 'tf' : 'ft', notes: c.notes, sheets: c.sheets, materials: c.materials,
+        { groupBy: ['ft', 'tf', 'wa'][c.groupBy], areaNames: c.groupBy === 2 ? areaNames : null,
+          notes: c.notes, sheets: c.sheets, materials: c.materials,
           subtotals: c.subtotals, costs: c.costs, totalsOnly: c.totals }, company);
       const t = `${tag}${c.key} floor=${J(c.floor)} trade=${J(c.trade)} notes=${c.notes} sheets=${c.sheets} `
         + `totals=${c.totals} group=${c.groupBy} materials=${c.materials} costs=${c.costs}`;
@@ -2525,7 +2542,7 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
       } else ok(`${t}: the page`, true);
       seen.compared += 1;
     }
-    return { d, seen };
+    return { d, seen, p };
   };
 
   // the job with every type, its letterhead and the company's
@@ -2595,6 +2612,138 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
     wordCases(KEYS, [[null, null], ['Level 1', null]], [[true, true, false]]),
     { md: MD, company: COMPANY, takeoffName: 'House & Co', webJob: tlJob, webMd: TL_MD });
   ok('two takeoffs: every report compared', sT.compared === KEYS.length * 2 * 8, J(sT));
+
+  // ── (v37 R6b) work areas: the Group box's third choice, and an area's own
+  // report, == the desktop's ReportCenterDialog as _open_report hands it ──
+  console.log('-- 19b. (v37 R6b) work areas: "Group: Work Area → Trade" and an area\'s own report == the desktop\'s --');
+  {
+    const WA = await import('../js/core/work-areas.js');
+    const tag = (m, aid) => ({ ...m, work_area: aid });
+    // Kitchen: 16d at $45 a box twice (its boxes pooled over the area);
+    // Stairs: the same 16d at $50; the rest: 16d at $45, an item filed in
+    // an area the job no longer has (no area of its own: "Not in a work
+    // area" when grouped, in no area's report), a ruler in Kitchen and one
+    // in none, a window in Kitchen and one in none
+    const AREA_JOB = { 0: [
+      tag(item('Floor A', 'Level 1', 'Framing', [
+        line('2x10 joist', 100, 'LF', 2.0, 'material', { purpose: 'joists' }),
+        nails('16d Common nails', 1841, 2500, 45.0, 'material', { framing_key: K16 }),
+        line('Framing labor', 768, 'sq ft', 1.25, 'labor'),
+      ], 'material', 0.5), 'wa-kitchen'),
+      tag({ type: 'linear_count', name: 'Blocking', label: 'Blocking', floor_level: 'Level 1', category: 'Framing',
+        cost_type: 'Labor', value: 12, spacing_in: 16, ppf: 10, visible: true, unit_cost: 3,
+        points: [[0, 0], [100, 0]], associated_items: [nails('Gun nail 16d', 700, 2500, 45.0, 'material', { framing_key: K16 })] },
+      'wa-kitchen'),
+      tag(item('Stair stringers', 'Level 1', 'Stairs', [
+        line('2x12 stringer', 3, 'EA', 22.0),
+        nails('16d Common nails', 400, 2500, 50.0, 'material', { framing_key: K16 }),
+      ], 'material', 0), 'wa-stairs'),
+      item('Deck', 'Level 2', 'Decking', [
+        line('5/4 decking', 300, 'LF', 2.5),
+        nails('16d Common nails', 900, 2500, 45.0, 'material', { framing_key: K16 }),
+      ], 'material', 0),
+      tag(item('Porch', 'Level 2', '', [line('Post', 4, 'EA', 30.0)], 'material', 0), 'wa-gone'),
+      tag({ type: 'distance', value: 18, ppf: 10, visible: true, points: [[0, 0], [180, 0]] }, 'wa-kitchen'),
+      { type: 'distance', value: 7, ppf: 10, visible: true, unit_cost: 2, points: [[0, 0], [70, 0]] },
+      tag(PIN('window', 'W1', 'Level 1', 'Openings', 'win_', 1, 'A', '3-0', '4-0'), 'wa-kitchen'),
+      PIN('window', 'W2', 'Level 2', 'Openings', 'win_', 2, 'B', '2-0', '2-0'),
+    ] };
+    const NAMES = { 'wa-kitchen': 'Kitchen', 'wa-stairs': 'Stairs & Landing' };
+    const AREA_MD = { ...MD, work_areas: [
+      { area_id: 'wa-kitchen', label: 'Kitchen', page: 0, list_id: '', color: [0.2, 0.6, 0.9], rect: [0, 0, 10, 10] },
+      { area_id: 'wa-stairs', label: 'Stairs & Landing', page: 0, list_id: '', color: [0.9, 0.3, 0.1], rect: [0, 0, 10, 10] }] };
+    const withArea = cs => cs.flatMap(c => c.groupBy === 0 ? [c, { ...c, groupBy: 2 }] : [c]).map((c, i) => ({ ...c, id: `a${i}` }));
+    // the whole takeoff, grouped every way (Group: Work Area → Trade among them)
+    const A_CASES = withArea(wordCases(KEYS, [[null, null], ['Level 1', null], [null, 'Framing'], ['Level 2', null]],
+      [[true, true, false], [false, false, false], [true, false, true]]));
+    const { d: dA, seen: sA, p: pA } = await wordsJob('areas grouped: ', AREA_JOB, A_CASES,
+      { md: MD, webMd: AREA_MD, company: COMPANY, areaNames: NAMES, deskMore: { work_area_names: NAMES } });
+    ok('areas grouped: every case compared, the Work Area grouping among them',
+      sA.compared === A_CASES.length && A_CASES.filter(c => c.groupBy === 2).length > 0, J(sA));
+    eq('the Group box with work areas whose work is in the takeoff: the desktop\'s three choices',
+      ['Group: Floor → Trade', 'Group: Trade → Floor', ...(R.offersAreaGroupBy(pA, NAMES) ? ['Group: Work Area → Trade'] : [])],
+      dA.groupby);
+    {
+      // the job is the case: the desktop's grouped page bands by area, its
+      // rest (an untagged item, one filed in an area the job no longer has)
+      // under "Not in a work area", a blank trade "(Uncategorized)"
+      const grouped = A_CASES.filter(c => c.groupBy === 2 && c.key === 'estimate' && c.floor === null && c.trade === null)
+        .map(c => strip(dA.html[c.id].replace(/</g, ' <'))).join(' ');
+      for (const re of [/Work area Kitchen/, /Work area Stairs & Landing/, /Not in a work area/, /\(Uncategorized\)/]) {
+        ok(`areas grouped: the desktop's page says ${re}`, re.test(grouped));
+      }
+    }
+    // names of areas none of whose work is in the takeoff (only a tag the
+    // job does not name): two choices, on both
+    {
+      const NONE_JOB = { 0: AREA_JOB[0].filter(m => !['wa-kitchen', 'wa-stairs'].includes(m.work_area)) };
+      const dN = await deskRun(NONE_JOB, [], { metadata: MD, more: { work_area_names: NAMES } });
+      const pN = new Project();
+      pN.loadFrom({ metadata: { ...AREA_MD, page_labels: ['X1.0'], dpi: 150 }, measurements: structuredClone(NONE_JOB),
+        annotations: {}, pageCount: 1 });
+      eq('the Group box with areas but no work in one: the desktop\'s two choices',
+        ['Group: Floor → Trade', 'Group: Trade → Floor', ...(R.offersAreaGroupBy(pN, NAMES) ? ['Group: Work Area → Trade'] : [])],
+        dN.groupby);
+      eq('...and with no area at all: two choices', R.offersAreaGroupBy(pN, null), false);
+    }
+    // an area's own report: its store, its counted test, its name -- and its
+    // nails boxed over its own lines
+    for (const [aid, lbl] of [['wa-kitchen', 'Kitchen'], ['wa-stairs', 'Stairs & Landing']]) {
+      const cases = wordCases(KEYS, [[null, null], ['Level 1', null], [null, 'Framing']],
+        [[true, true, false], [false, false, false], [true, false, true]]).map((c, i) => ({ ...c, id: `k${i}` }));
+      const name = WA.areaReportName(lbl);
+      const { d: dK, seen: sK, p: pK } = await wordsJob(`${name}: `, AREA_JOB, cases,
+        { md: MD, webMd: AREA_MD, company: COMPANY, takeoffName: 'Work area ' + lbl, area: { id: aid, label: lbl },
+          deskMore: { work_area: { area_id: aid, label: lbl, list_id: '' } } });
+      ok(`${name}: every report compared`, sK.compared === cases.filter(c => dK.html[c.id] != null).length && sK.compared > 0, J(sK));
+      eq(`${name}: its report is named as the desktop's _open_report names it ("Work area %s")`, name, 'Work area ' + lbl);
+      eq(`${name}: no "Group: Work Area → Trade" in an area's own report (the desktop hands it no names)`,
+        ['Group: Floor → Trade', 'Group: Trade → Floor', ...(R.offersAreaGroupBy(pK, NAMES) ? ['Group: Work Area → Trade'] : [])],
+        dK.groupby);
+      const all = Object.values(dK.html).filter(Boolean).map(h => strip(h.replace(/</g, ' <'))).join(' ');
+      ok(`${name}: the desktop's pages name the area and list none of the rest`,
+        all.includes('Work area ' + lbl) && !/\bDeck\b|Porch/.test(all), all.slice(0, 300));
+    }
+    // the nails: Kitchen's 16d (one box price) are boxed together over the
+    // area; over the whole takeoff the same nail has two prices
+    {
+      const p0 = new Project();
+      p0.loadFrom({ metadata: { ...AREA_MD, page_labels: ['X1.0'], dpi: 150 }, measurements: structuredClone(AREA_JOB),
+        annotations: {}, pageCount: 1 });
+      const kPlan = R.poolPlanOf(R.workAreaReport(p0, 'wa-kitchen', 'Kitchen'));
+      // (a plan is a Map: each of Kitchen's nails, as the area decides it
+      // and as the whole takeoff does -- where Stairs prices the 16d at $50)
+      const whole = R.poolPlanOf(p0);
+      const kw = [...kPlan.keys()].map(k => [k, whole.get(k)]);
+      ok('the job is the case: Kitchen\'s nails pool otherwise over the area than over the whole takeoff',
+        kPlan.size > 0 && J([...kPlan]) !== J(kw), `${J([...kPlan])}\n         vs ${J(kw)}`);
+    }
+    // a job of several takeoffs: "<takeoff> · Work area X" (the desktop's
+    // _open_report), and the area's report is of its takeoff's store alone
+    {
+      const TL_AREA_MD = { ...AREA_MD, takeoff_main_label: 'House', takeoff_lists: [{ list_id: 'tl-deck0001', label: 'Deck' }] };
+      const tl = structuredClone(AREA_JOB);
+      tl[0].push({ ...item('Deck rail', 'Level 1', 'Framing', [], 'material', 9), takeoff_list: 'tl-deck0001', work_area: 'wa-kitchen' });
+      const cases = wordCases(['estimate', 'matlist'], [[null, null]], [[true, true, false]]).map((c, i) => ({ ...c, id: `t${i}` }));
+      const { seen: sT2, p: pT } = await wordsJob('two takeoffs, Kitchen: ', tl, cases,
+        { md: MD, webMd: TL_AREA_MD, company: COMPANY, takeoffName: 'House · Work area Kitchen',
+          area: { id: 'wa-kitchen', label: 'Kitchen' }, deskMore: { work_area: { area_id: 'wa-kitchen', label: 'Kitchen', list_id: '' } } });
+      ok('two takeoffs, Kitchen: every report compared', sT2.compared === cases.length, J(sT2));
+      eq('two takeoffs: the area\'s report is named "<takeoff> · Work area X", as the desktop names it',
+        R.reportTakeoff(pT).label, 'House · Work area Kitchen');
+    }
+    // the desktop's _open_report names an area's report so (read in its source)
+    {
+      const src = await readFile(DESKTOP_SRC, "utf8");
+      const body = src.slice(src.indexOf('    def _open_report(self, area_id=None):'));
+      const fn = body.slice(0, body.indexOf('\n    def ', 10));
+      ok('the desktop\'s _open_report names an area\'s report "Work area %s", "%s · %s" after its takeoff in a job of several',
+        fn.includes('_nm = "Work area %s" % _rec["label"]') && fn.includes('_nm = "%s · %s" % (self.takeoff_list_label(_lid), _nm)')
+        && fn.includes('counted=self._work_area_keep(_keep, _rec["area_id"])')
+        && fn.includes('lambda a=_rec["area_id"]: self.work_area_store(a)'), fn.slice(0, 200));
+    }
+  }
+
   // the date: the desktop's strftime("%B %d, %Y")
   eq('the letterhead\'s date as the desktop writes it', [H.reportDate(new Date(2026, 11, 7)), H.reportDate(new Date(2027, 0, 31))],
     ['December 07, 2026', 'January 31, 2027']);
