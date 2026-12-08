@@ -67,7 +67,7 @@ const PORTABLE = [
   'hanger-parts-browser', // by real taps: one hanger line for two purposes listed, removed and typed over as the desktop does; saved exactly (skips without Chrome)
   'framing-lines',      // a framed item's lines: keys, roles, extras, applied, room pins, nail boxes == the desktop's framing.py + viewer (skips without its source)
   'nail-pool',          // the job's nail boxes == the desktop 3.10's pool_boxes and words over its own 9,000 random jobs; never up against 3.09 (skips without its source)
-  'workbook-truth',     // the Excel workbook == the desktop's REAL _export_excel cell for cell, Rate and Total $ at the right end, GRAND TOTAL == the Estimate (skips without its source)
+  'workbook-truth',     // the Excel workbook == the desktop's REAL _export_excel cell for cell and colour for colour, Rate and Total $ at the right end and each row's its own line's, GRAND TOTAL == the Estimate (skips without its source)
   'report-center',      // every report's money, filtered or not, == the desktop's REAL Report Center; the workbook's GRAND TOTAL == the Estimate's (skips without its source)
   'work-areas-keep',    // the desktop's work areas stay on their sheets through every iPad sheet edit; its own proof and heal say nothing (desktop part skips without its source)
   'dialogs-price',      // an item's price box holds what the desktop's holds when the same keys are typed; a minus price is refused and said (skips without its source, PyQt5 or Chrome)
