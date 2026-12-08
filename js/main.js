@@ -7055,16 +7055,23 @@ async function followUndoArea({ direction, touched, madeIn }) {
 }
 
 /** A hold on an outline (desktop _show_work_area_menu, its T1 half): go in,
- *  the rest faded, and the items the area won the hold over -- each one's
- *  Properties and its own menu, so none becomes unreachable. */
+ *  the rest faded, Leave Work Area while he is in one, and the items the
+ *  area won the hold over -- each one's Properties and its own menu, so
+ *  none becomes unreachable. */
 function showWorkAreaMenu(aid, ev, passed = []) {
   const rec = aid ? workAreaRecord(controller.workAreaRecords(), aid) : null;
   const rest = !!app.settings.get('work_area_show_rest');
+  // Leave, at the end of the area's own entries whenever he is in an area
+  // (desktop: `if gl.active_work_area(): ... "Leave Work Area"`), the
+  // bar's Leave by another door
+  const leave = controller.activeWorkArea
+    ? ['-', { label: 'Leave Work Area', run: () => { leaveWorkArea(); } }] : [];
   // The AREA row's ⋯ with Whole takeoff picked: only the rest faded is
   // his to set (desktop: the rest say "Pick a work area first").
   if (!rec) {
     if (aid) return null;
-    return showMenu([{ label: `${rest ? '✓ ' : ''}Show the Rest Faded`, run: () => setWorkAreaRest(!rest) }], ev);
+    return showMenu([{ label: `${rest ? '✓ ' : ''}Show the Rest Faded`, run: () => setWorkAreaRest(!rest) },
+      ...leave], ev);
   }
   const entries = [];
   if (controller.activeWorkArea !== rec.area_id) {
@@ -7072,6 +7079,7 @@ function showWorkAreaMenu(aid, ev, passed = []) {
   }
   entries.push({ label: 'This Area’s Report…', run: () => { void openWorkAreaReport(rec.area_id); } });
   entries.push({ label: `${rest ? '✓ ' : ''}Show the Rest Faded`, run: () => setWorkAreaRest(!rest) });
+  entries.push(...leave);
   const items = (passed || []).filter(Boolean);
   if (items.length) {
     entries.push('-');

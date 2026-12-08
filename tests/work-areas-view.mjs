@@ -868,7 +868,7 @@ if (await haveDesktopSource()) {
     return at === undefined ? '' : MAIN.slice(at + 1, MAIN.indexOf('\n}\n', at) + 2);
   };
   const FNS = ['enterWorkArea', 'enterWorkAreaAsked', 'leaveWorkArea', 'workAreaSheetCheck', 'followUndoArea',
-    'deleteCurrentPage', 'addBlankSheet', 'pickWorkArea', 'enterAreaOf'];
+    'deleteCurrentPage', 'addBlankSheet', 'pickWorkArea', 'enterAreaOf', 'showWorkAreaMenu'];
   ok('the main.js functions are found to lift', FNS.every(n => lift(n)), FNS.filter(n => !lift(n)).join(', '));
   const SIZE = [2592, 1728];
   function rigMain({ page = 0, records, measurements = {}, lists = null, labels = ['A1', 'A2', 'A3'] } = {}) {
@@ -1063,6 +1063,41 @@ if (await haveDesktopSource()) {
     eq('...in Kitchen already, or an item in no area, or of an area the job does not have: stays',
       [await r.fns.enterAreaOf(floor('F', 'wa-k')), await r.fns.enterAreaOf(floor('F')),
         await r.fns.enterAreaOf(floor('F', 'wa-zz')), r.controller.activeWorkArea], [false, false, false, 'wa-k']);
+  }
+  // (R6b review) the area's menu -- a hold on its outline, the AREA row's
+  // ⋯ -- main.js's own showWorkAreaMenu, read for its entries (desktop
+  // _show_work_area_menu, its T1 half): "Work in" only for an area he is
+  // not in; "Leave Work Area" at the end whenever he is in one, and it
+  // leaves; the ⋯ with Whole takeoff picked has the rest faded alone.
+  {
+    const r = rigMain({ page: 0, records: [rec('wa-k', 'Kitchen', 0), rec('wa-s', 'Stairs', 0)],
+      measurements: { 0: [floor('Floor', 'wa-k')] } });
+    let shown = null;
+    Object.assign(r.env, {
+      showMenu: entries => { shown = entries; return entries; },
+      setWorkAreaRest() {}, openWorkAreaReport: async () => {}, openProperties() {}, showItemMenu() {},
+    });
+    const words = () => (shown || []).map(e => (e === '-' ? '-' : e.label));
+    r.fns.showWorkAreaMenu('wa-k', {});
+    eq('outside every area, Kitchen\'s menu: go in, its report, the rest faded -- no Leave',
+      words(), ['Work in “Kitchen”', 'This Area’s Report…', 'Show the Rest Faded']);
+    r.fns.showWorkAreaMenu('', {});
+    eq('...the AREA row\'s ⋯ with Whole takeoff picked: the rest faded alone', words(), ['Show the Rest Faded']);
+    await r.fns.enterWorkArea('wa-k');
+    r.fns.showWorkAreaMenu('wa-k', {});
+    eq('in Kitchen, Kitchen\'s menu: no "Work in" the area he is in; "Leave Work Area" at the end, as the desktop\'s',
+      words(), ['This Area’s Report…', 'Show the Rest Faded', '-', 'Leave Work Area']);
+    r.fns.showWorkAreaMenu('wa-s', {});
+    eq('...Stairs\' menu, held while in Kitchen: go into Stairs, and Leave', words(),
+      ['Work in “Stairs”', 'This Area’s Report…', 'Show the Rest Faded', '-', 'Leave Work Area']);
+    r.fns.showWorkAreaMenu('wa-k', {}, [floor('Under', '')]);
+    eq('...with an item the hold passed over: Leave before the item\'s entries', words().slice(0, 4),
+      ['This Area’s Report…', 'Show the Rest Faded', '-', 'Leave Work Area']);
+    r.fns.showWorkAreaMenu('wa-k', {});
+    const lv = (shown || []).find(e => e !== '-' && e.label === 'Leave Work Area');
+    if (lv) lv.run();
+    eq('...and its Leave leaves, in the words of the bar\'s Leave', [r.controller.activeWorkArea, r.said.at(-1)[1]],
+      ['', 'Left work area Kitchen — its 1 item shows only inside it. Double-tap inside it to go back.']);
   }
   // a page turn by his choice: 'sheet' words, at once
   {
