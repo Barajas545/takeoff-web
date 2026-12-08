@@ -700,7 +700,7 @@ ok('the zoom readout is the zoom floor\'s label() (main.js drawFrame)',
 // (and whether its money prints is report-html's moneyShows, the GRAND
 // TOTAL's rule: a credit prints, exactly zero does not)
 ok('the footer\'s totals are report-html\'s unitTotals, its money the panel\'s own',
-  /import \{ unitTotals, moneyShows \} from '\.\/report-html\.js';/.test(ITEMS) && /\$\{money\(cost\)\}/.test(ITEMS)
+  /import \{ unitTotals, moneyShows(, \w+)* \} from '\.\/report-html\.js';/.test(ITEMS) && /\$\{money\(cost\)\}/.test(ITEMS)
   // (nothing listed but lines filed on the floor or group: "0 items" and
   // their money, reached only when moneyShows says it prints -- v37 R4)
   && /\(!pairs\.length \? `0 items {3}· {3}\$\{money\(cost\)\}`\n {6}: moneyShows\(cost\)\n/.test(ITEMS)
