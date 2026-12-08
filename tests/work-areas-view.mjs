@@ -36,6 +36,12 @@
 //      the area they were made in and 'undo-area' says what they touched;
 //      none of it in the file, and a job opens outside every area;
 //   9. main.js wires it (text checks of the DOM-bound functions).
+//  11. main.js going in and out by behaviour (its own functions lifted),
+//      and the area's menu: no "Work in" for the area he is in, Leave
+//      Work Area at its end whenever he is in one;
+//  12. the REAL Items panel: the area's square outside the area and none
+//      inside, an empty area's words, the footer naming the area -- and
+//      those two sentences against the desktop's source (ast).
 //
 // Without the desktop source (PTT_DESKTOP_SRC) the differential parts are
 // skipped and said; the web-only checks still run.
@@ -1156,6 +1162,107 @@ if (await haveDesktopSource()) {
   ok('every canvas reader asks inView: _onScreen is the takeoff AND area test',
     /_onScreen\(m\) \{\s*return onThisVersion\([^)]*\)\s*&& this\.inView\(m\);/.test(ctl));
 }
+
+// ── 12. the Items list in and out of an area, by its REAL panel (R6b review)
+// items-panel.js's ItemsPanel on heading-menu's stand-in document (lifted
+// by text): outside every area an item of Kitchen carries the area's
+// square, its hover words the desktop's (_item_row's chip, D:57155, with
+// "Double-tap" for "Double-click"); inside the area no square (the desktop
+// hides it there: `if _wa and not self._active_work_area()`); an empty
+// area lists the desktop's words (D:56337); and the footer inside names
+// the area. The desktop's two sentences are read out of its source by
+// Python's ast (the string the `%` formats), never typed here.
+{
+  const HM = await readFile(path.join(here, 'heading-menu.mjs'), 'utf8');
+  const a = HM.indexOf('\nclass StubEl {');
+  const b = HM.indexOf('\n}\n', HM.indexOf('\nfunction stubDocument() {'));
+  ok('heading-menu.mjs\'s stand-in document is found to lift', a >= 0 && b > a);
+  // eslint-disable-next-line no-new-func
+  const { stubDocument } = new Function(`${HM.slice(a + 1, b + 2)}\nreturn { stubDocument };`)();
+  const hadDoc = globalThis.document;
+  const doc = stubDocument();
+  globalThis.document = doc;
+  try {
+    const { ItemsPanel } = await import('../js/ui/items-panel.js');
+    const item = (name, wa) => ({ type: 'area', name, label: name, floor_level: 'Level 1', category: 'Framing',
+      cost_type: 'material', value: 100, ppf: 10, visible: true, unit_cost: 1.2,
+      points: [[0, 0], [100, 0], [100, 100], [0, 100]], associated_items: [], sort_order: 100,
+      ...(wa ? { work_area: wa } : {}) });
+    const p = new Project();
+    p.loadFrom({ metadata: { project_name: 'Job', page_labels: ['X1.0'], dpi: 150, work_areas: [
+      { area_id: 'wa-k', label: 'Kitchen', page: 0, list_id: '', color: [0.2, 0.6, 0.9], points: [[0, 0], [400, 0], [400, 400], [0, 400]] },
+      { area_id: 'wa-e', label: 'Empty', page: 0, list_id: '', color: [0.9, 0.3, 0.1], points: [[0, 0], [300, 0], [300, 300], [0, 300]] }] },
+    measurements: { 0: [item('K floor', 'wa-k'), item('Out floor', null)] }, annotations: {}, pageCount: 1 });
+    let active = '';
+    const host = {
+      pageLabel: i => `X${i + 1}.0`, readOnly: () => false, canClassifyFromHeadings: () => false, touchLayout: () => false,
+      listShown: () => true, hint: () => {}, say: () => {},
+      workArea: () => active,
+      get inActiveList() { return m => WA.inListing(m, active, x => !x.takeoff_list); },
+      workAreaRows: () => WA.workAreaPanelRows(WA.areaRecords(p.metadata), '', p.measurements, () => 'X1.0'),
+    };
+    const listEl = doc.add('div', 'itemList');
+    const footEl = doc.add('div', 'itemsFoot');
+    const panel = new ItemsPanel({ root: doc.body, listEl, floorFilterEl: doc.add('select', 'f'), groupFilterEl: doc.add('select', 'g'),
+      costToggleEl: null, footEl, project: p, host, areaBarEl: doc.add('div', 'ab'), areaPickEl: doc.add('select', 'ap'),
+      areaMoreEl: doc.add('button', 'am'), areaSwatchEl: doc.add('span', 'as') });
+    const rows = () => listEl.descendants().filter(e => e.classList.contains('row'));
+    const chips = () => listEl.descendants().filter(e => e.classList.contains('wa-chip'));
+    const rowOf = name => rows().find(r => r.textContent.includes(name));
+    panel.refresh();
+    const kRow = rowOf('K floor');
+    const kChip = kRow ? kRow.descendants().find(e => e.classList.contains('wa-chip')) : null;
+    eq('outside every area: Kitchen\'s item carries the area\'s square with the desktop\'s words (Double-tap), the other none',
+      [!!kChip && kChip.title, (rowOf('Out floor') || { descendants: () => [] }).descendants()
+        .some(e => e.classList.contains('wa-chip'))],
+      ['In work area Kitchen (X1.0) — drawn only inside it.\nDouble-tap to work in it.', false]);
+    active = 'wa-k';
+    panel.refresh();
+    eq('in Kitchen: its item listed, with no square (the desktop hides it inside the area)',
+      [rows().length, chips().length], [1, 0]);
+    ok('...and the footer names Kitchen', footEl.textContent.startsWith('Work area Kitchen: 1 items'), footEl.textContent);
+    active = 'wa-e';
+    panel.refresh();
+    const empty = listEl.descendants().find(e => e.classList.contains('empty-list'));
+    eq('in an area with nothing in it: no row, and the list says the desktop\'s words, not "No items yet"',
+      [rows().length, empty ? empty.textContent : null], [0, WA.emptyAreaWords('Empty')]);
+  } finally {
+    globalThis.document = hadDoc;
+  }
+  // the two sentences against the desktop's own source text
+  if (await haveDesktopSource()) {
+    const py = [
+      'import ast, json, sys',
+      'src = open(sys.argv[1], encoding="utf-8").read()',
+      'out = {}',
+      'for n in ast.walk(ast.parse(src)):',
+      '    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod) and isinstance(n.left, ast.Constant) and isinstance(n.left.value, str):',
+      '        s = n.left.value',
+      '        if s.startswith("Nothing in work area %s yet."): out.setdefault("empty", []).append(s)',
+      '        if s.startswith("In work area %s (%s)"): out.setdefault("chip", []).append(s)',
+      'print(json.dumps(out))',
+    ].join('\n');
+    const dir = await mkdtemp(path.join(tmpdir(), 'wa-words-'));
+    try {
+      await writeFile(path.join(dir, 'words.py'), py);
+      const { stdout } = await run('python', ['-B', path.join(dir, 'words.py'), DESKTOP_SRC], { windowsHide: true });
+      const got = JSON.parse(stdout);
+      const pyPct = (fmt, ...args) => { let i = 0; return fmt.replace(/%s/g, () => String(args[i++])); };
+      eq('the desktop has one empty-area sentence and one area-square sentence', [(got.empty || []).length, (got.chip || []).length], [1, 1]);
+      for (const nm of ['Kitchen', 'Stairs & Landing', 'É 1']) {
+        eq(`the empty area's words == the desktop's (_items list, D:56337), "${nm}"`, WA.emptyAreaWords(nm),
+          pyPct((got.empty || [''])[0], nm));
+        eq(`the area square's words == the desktop's with Double-tap for Double-click (D:57155), "${nm}"`,
+          WA.areaChipTip(nm, 'A2.1'), pyPct((got.chip || [''])[0], nm, 'A2.1').replace('Double-click', 'Double-tap'));
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  } else {
+    console.log('-- the empty-area and area-square words against the desktop SKIPPED (set PTT_DESKTOP_SRC) --');
+  }
+}
+
 
 if (fails) {
   console.log(`\n${fails} of ${checks} checks FAILED`);
