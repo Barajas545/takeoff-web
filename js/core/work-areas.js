@@ -588,13 +588,19 @@ export function unprovenWords(lost) {
     + 'open the job on the desktop to check.';
 }
 
-/** A sheet's true pixel size [w, h] from the page store -- the PNG's own
- *  (nativeSize), a full decode (pageSize) only when that is not known; null
- *  when neither answers. Never a reduced copy's size. (desktop
+/** A sheet's true pixel size [w, h] from the page store -- the PNG's own,
+ *  read from its head (headerSize: a few KB, never the whole sheet), then
+ *  nativeSize, a full decode (pageSize) only when that is not known; null
+ *  when none answers. Never a reduced copy's size. (desktop
  *  _sheet_px_size: the image's own size) */
 export async function sheetPxSize(pages, i) {
   let nat = null;
-  try { nat = await pages.nativeSize(i); } catch { nat = null; }
+  if (typeof pages.headerSize === 'function') {
+    try { nat = await pages.headerSize(i); } catch { nat = null; }
+  }
+  if (!nat || !nat.width || !nat.height) {
+    try { nat = await pages.nativeSize(i); } catch { nat = null; }
+  }
   if (!nat || !nat.width || !nat.height) {
     try { nat = await pages.pageSize(i); } catch { nat = null; }
   }

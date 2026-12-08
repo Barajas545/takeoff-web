@@ -147,6 +147,47 @@ console.log('-- 5. the deleted sheet\'s true size: the page store against the de
   eq('a sheet the store does not have: null, never a guess', await WA.sheetPxSize(s2, 9), null);
 }
 
+console.log('-- 5b. a sheet\'s size is read from its PNG\'s HEAD, never the whole sheet --');
+{
+  // The iPad asks every area sheet's size when a job with areas opens (the
+  // desktop's proof, R6a) and Delete Sheet asks up to 24: each must be a
+  // read of the sheet's first few KB, as revisionPageSize reads one -- not
+  // the whole sheet (megabytes over the portal's range reads) inflated.
+  const { deflateSync } = await import('node:zlib');
+  const { randomBytes } = await import('node:crypto');
+  const sheet = (w, h) => {
+    const b = new Uint8Array(33 + 600000);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    const dv = new DataView(b.buffer);
+    dv.setUint32(8, 13); b.set([0x49, 0x48, 0x44, 0x52], 12);
+    dv.setUint32(16, w); dv.setUint32(20, h);
+    b.set(randomBytes(600000), 33);                 // pixels that do not deflate
+    return new Uint8Array(deflateSync(b));
+  };
+  const read = { bytes: 0 };
+  const counted = blob => ({
+    size: blob.size,
+    slice: (a, b) => { const part = blob.slice(a, b); read.bytes += part.size; return part; },
+    arrayBuffer: () => { read.bytes += blob.size; return blob.arrayBuffer(); },
+    stream: () => { read.bytes += blob.size; return blob.stream(); },
+  });
+  const s = new PageStore();
+  const dims = [[5400, 3600], [2592, 1728], [1728, 2592]];
+  s.sources = dims.map(([w, h]) => ({ kind: 'slice', data: counted(new Blob([sheet(w, h)])), width: 0, height: 0 }));
+  const got = [];
+  for (let i = 0; i < dims.length; i++) got.push(await WA.sheetPxSize(s, i));
+  eq('5b. each sheet\'s true size, from its head', got, dims);
+  ok('5b. ...reading at most 8 KB of each sheet (never the whole 600 KB sheet)', read.bytes <= 8192 * dims.length,
+    `${read.bytes} bytes read for ${dims.length} sheets`);
+  const before = read.bytes;
+  for (let i = 0; i < dims.length; i++) await WA.sheetPxSize(s, i);
+  eq('5b. ...and once read, kept with the sheet (no second read)', read.bytes, before);
+  // a sheet whose head is not a PNG: the whole-sheet reads still answer
+  const bad = new PageStore();
+  bad.addPage({ kind: 'png', data: png.small });
+  eq('5b. a sheet already in memory answers as before', await WA.sheetPxSize(bad, 0), SIZE.small);
+}
+
 // ── the job ────────────────────────────────────────────────────────────────
 const SEEN = {
   cost_types_read_seen: 'ct:9f2c41a07be3',
