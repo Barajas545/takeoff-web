@@ -2193,6 +2193,42 @@ log('\n-- 8b. the footer under the Floor and Group boxes --');
   } finally {
     s.restore();
   }
+  // The SHEET chip on (the list on one sheet): the footer's money is the
+  // whole job's, and every chip-on footer says so -- the "0 items · $7" of
+  // a floor and group no item is on, with a line filed there, too (R4
+  // review: it lost its lead and read as the sheet's $7). Main alone says
+  // 'Whole job, filtered:'; a job of two takeoffs 'Main only, all sheets,
+  // filtered:'.
+  for (const [tag, md, extra] of [['Main alone', {}, []],
+    ['two takeoffs', { takeoff_lists: [{ list_id: 'tl-deck', label: 'Deck' }] },
+      [{ ...area('Deck boards', 'L1', 'Hardware', 3.0, []), takeoff_list: 'tl-deck' }]]]) {
+    const c = new Project();
+    c.loadFrom({ metadata: { project_name: 'Sheet chip', page_labels: ['X1.0'], dpi: 150, ...md },
+      measurements: { 0: [area('A on L1', 'L1', 'Framing', 1.0, []), area('H on L2', 'L2', 'Hardware', 1.0, []),
+        area('B on L2', 'L2', 'Framing', 1.0, [ln('B hw', 7, 'EA', 1.0, { floor_level: 'L1', category: 'Hardware' })]),
+        ...extra] },
+      annotations: {}, pageCount: 1 });
+    const t = panelRig({ project: c });
+    const pick = (el, v) => { el.value = v === null ? '\x00ALL' : v; t.doc.dispatch(el, 'change'); };
+    const lead = tag === 'Main alone' ? 'Whole job, filtered: ' : 'Main only, all sheets, filtered: ';
+    try {
+      t.panel.host.view = () => ({ page: 0 });
+      t.panel.sheetChip = true;
+      t.panel.refresh();
+      pick(t.panel.floorFilterEl, 'L1');
+      eq(`${tag}, the SHEET chip on, L1: one item listed, the whole job's L1 money, said so`,
+        [t.rows().length, t.panel.footEl.textContent], [1, `${lead}1 items   ·   100 sq ft   ·   $107`]);
+      pick(t.panel.groupFilterEl, 'Hardware');
+      eq(`${tag}, the SHEET chip on, L1 + Hardware: nothing listed, B's line filed there -- the same lead over its $7`,
+        [t.rows().length, t.panel.footEl.textContent], [0, `${lead}0 items   ·   $7`]);
+      t.panel.sheetChip = false;
+      t.panel.refresh();
+      eq(`${tag}, the chip off, L1 + Hardware: no lead (the list is the whole job's)`,
+        t.panel.footEl.textContent, `${tag === 'Main alone' ? '' : 'Main only: '}0 items   ·   $7`);
+    } finally {
+      t.restore();
+    }
+  }
 }
 
 // ═══ 9. live ═════════════════════════════════════════════════════════════
