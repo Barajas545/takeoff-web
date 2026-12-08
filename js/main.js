@@ -46,6 +46,8 @@ import { takeoffNamingOf, WEB_TAKEOFF, hasOtherTakeoffs, takeoffsOpenWords, othe
 import { deleteItemQuestion } from './core/counting.js';
 import {
   workAreaPageWords, workAreasOpenWords, sheetDeleteJudge, workAreaDeleteSizes,
+  workAreaRecord, workAreaPoints, workAreaColour, workAreaItems, fadedRestItems,
+  enterWords, leaveWords, leavePlaceWords, undoAreaWant, undoAreaWords,
 } from './core/work-areas.js';
 import { importPdf, canvasToPng } from './core/pdf-import.js';
 import {
@@ -168,6 +170,12 @@ const savedOv = new SavedOverlay({
   retire: () => retireOverlayWords(),
 });
 
+// The work-area window state (see 'work areas: going in and out' below).
+let waEntering = false;      // enterWorkArea is turning to the area's sheet
+let waView = null;           // the view Leave puts back {page, rev, view}
+let waDropped = null;        // the area a sheet delete took {id, label, sheet}
+let waPageOp = false;        // a sheet op (Delete Sheet) moved the page
+
 const controller = new ToolController({
   canvas, viewport,
   project: app.project,
@@ -195,8 +203,17 @@ const controller = new ToolController({
     // (goToPage): nothing may be put on it or picked off it as this one's.
     sheetOpening: () => (pageImage && shownPage !== app.currentPage
       ? `${pageFinalLabel(app.currentPage)} is still opening — draw on it once it is on screen` : ''),
+    // A double-tap on an outline (the smaller thing winning): go in.
+    enterWorkArea: aid => { void enterWorkAreaAsked(aid); },
+    // A hold on an outline: its menu (desktop _show_work_area_menu).
+    showWorkAreaMenu: (aid, ev, passed) => showWorkAreaMenu(aid, ev, passed),
   },
 });
+// The outlines are drawn over the drawing they were made on: the sheet's own,
+// or a reissue on the same paper (desktop _work_area_paper_ok).
+controller.workAreaPaperOk = () => workAreaPaperOk();
+// The name tags where paint put them, for the tap rule.
+controller.areaTagBoxes = () => renderer.areaTagBoxes;
 
 // Zooming out stops at the whole sheet (desktop 3.06; js/render/zoom-floor.js).
 // It measures the drawing ON SCREEN -- a revision up on other paper is
@@ -232,8 +249,9 @@ const itemsPanel = new ItemsPanel({
     pageLabel: idx => pageFinalLabel(idx),
     // The panel asks before it offers a control that writes.
     readOnly: () => controller.readOnly,
-    // The takeoff he is in: the list shows its items only, as the drawing does.
-    inActiveList: m => controller.inActiveList(m),
+    // The takeoff he is in: the list shows its items only, as the drawing does
+    // -- and in a work area only that area's (desktop in_listing).
+    inActiveList: m => controller.inListing(m),
     // The drawing on screen, for a list on one sheet; null with no sheet.
     view: () => sheetView(),
     // Where the chip is remembered: this browser's settings, never the file.
@@ -322,8 +340,9 @@ const thumbs = new Thumbnails({
   // A turn even onto the sheet on screen: the desktop's go_to_page centres
   // it and settles it again (set_page, _turn_zoom_settle).
   onPick: idx => goToPage(idx, { view: 'turn' }),
-  // The badge counts the items of the takeoff he is in, as the drawing paints.
-  inView: m => controller.inActiveList(m),
+  // The badge counts the items of the takeoff he is in, as the drawing paints
+  // (and in a work area, that area's: desktop in_view).
+  inView: m => controller.inView(m),
   // How many versions each sheet has beyond its own drawing, for the pips on
   // the cards. Recomputed only when the revision model changes — not per row.
   revisionCounts: () => revCountsBySheet,
@@ -407,6 +426,8 @@ let revCountsBySheet = new Map();
  * exactly what they drew before this feature existed.
  */
 function syncVersionUi({ rebuild = false } = {}) {
+  // A drawing of the area's sheet on other paper: out of the area, said.
+  workAreaSheetCheck();
   if (rebuild) {
     revCountsBySheet = sheetsWithRevisions(app.pages.pageCount, allRevisions(), sheetOrigin());
     syncTiles({ paint: false });
@@ -573,10 +594,14 @@ function drawFrame() {
   // that are not under it.
   const temp = versionItems(app.scratch.forPage(app.currentPage),
     versionView.revId, versionView.revPage);
+  const waRecs = controller.workAreaRecords();
   renderer.draw({
     pageImage: shown,
     items: temp.length ? [...real, ...temp] : real,
-    annotations: onRev ? [] : (app.project.annotations[app.currentPage] || []),
+    // ...markup in no area, or in the one he is in (desktop mark_in_view)
+    annotations: onRev ? [] : (app.project.annotations[app.currentPage] || [])
+      .filter(a => controller.markInView(a)),
+    workAreas: waRecs.length ? workAreasFrame(waRecs, real) : null,
     overlay: overlayFrame(),
     // The sheet's saved overlay: null while another version is up or Compare
     // is, and off its own sheet (js/core/saved-overlay.js frame()). While it
@@ -590,7 +615,8 @@ function drawFrame() {
     // ...and an item of another takeoff is not painted: what is painted is
     // what a tap can find (ToolController.inActiveList, the desktop's
     // version_items). One property read per item on a job with no tags.
-    isVisible: m => (m.scratch ? m.visible !== false : app.project.isVisible(m) && controller.inActiveList(m)),
+    // ...nor one of a work area he is not in (desktop in_view).
+    isVisible: m => (m.scratch ? m.visible !== false : app.project.isVisible(m) && controller.inView(m)),
     selected: controller.selected,
     hoverId: controller.hoverId,
     hoverVertex: controller.hoverVertex,
@@ -894,6 +920,8 @@ async function goToPage(index, { version, view, chose: leftChose, from, settle: 
   const movedSheet = app.currentPage !== index;
   app.currentPage = index;
   app.project.metadata.last_viewed_page = index;
+  // Off the area's sheet: out of the area, said (desktop _work_area_sheet_check).
+  workAreaSheetCheck();
   // The version on screen belonged to the sheet we just left, and so did the
   // overlay. Both are dropped here; what the new sheet shows is decided below,
   // after its own drawing has been decoded.
@@ -1823,6 +1851,10 @@ function goToPageOwnVersion(index) {
  */
 let shapeCycle = null;
 app.project.addEventListener('reset', () => { shapeCycle = null; });
+// Another job: outside every area (the controller put it down), the bar too.
+app.project.addEventListener('reset', () => { waView = null; waDropped = null; syncWorkAreaBar(); });
+// An undo or redo of a step made in another view follows it there.
+app.project.addEventListener('undo-area', ev => { void followUndoArea(ev.detail || {}); });
 
 /** The gesture a row's stepping is done with, as the status line names it
  *  (the desktop's 'double-click'). */
@@ -5984,6 +6016,9 @@ async function runAction(act) {
     case 'overlay-off': clearOverlay(); break;
 
     case 'catalog': await openCatalog(); break;
+    // The work area bar (desktop _WorkAreaBanner): Leave, and the rest faded.
+    case 'work-area-leave': leaveWorkArea(); break;
+    case 'work-area-faded': setWorkAreaRest(!app.settings.get('work_area_show_rest')); break;
     case 'add-standalone': {
       const spec = await D.askStandalone();
       if (spec) {
@@ -6202,6 +6237,11 @@ async function deleteCurrentPage() {
   // a smaller sheet raised -- not at the default zoom.
   const chose = leftByChoice();
   const before = countingModel().countedQuantities();
+  // In a work area on this sheet: the check after the turn says it went with
+  // the sheet (desktop _wa_dropped), or that he is on another sheet now.
+  const inArea = controller.activeWorkAreaRecord();
+  if (inArea) waDropped = { id: inArea.area_id, label: inArea.label, sheet: askedSheet };
+  waPageOp = true;
   app.pages.removePage(idx);
   app.project.notePageRemoved(idx, { sizes: askedSizes });
   const moved = takeoffMoveWords(before, countingModel().countedQuantities());
@@ -6616,6 +6656,249 @@ for (const grip of document.querySelectorAll('.grip')) {
     // the move handler live and the panel resizes on plain hover.
     grip.addEventListener('pointercancel', up);
   });
+}
+
+// ── work areas: going in and out (desktop 3.11, v37 R6) ─────────────────
+//
+// Which area he is in is the controller's (activeWorkArea, view state). This
+// is the window's half: going in and out with the desktop's sentences, the
+// bar over the canvas, the checks that take him out (another sheet, other
+// paper, the area gone), and an undo that follows its step into its area.
+
+// (its state: waEntering, waView, waDropped, waPageOp -- declared before the
+// controller, as listeners and the first goToPage read them)
+
+/** Is the drawing on screen paper an outline fits: the sheet's own, or a
+ *  reissue on the same paper (desktop _work_area_paper_ok)? */
+function workAreaPaperOk() {
+  if (!browsingOtherVersion()) return true;
+  return sizesMatch(pageImage ? { width: pageImage.width, height: pageImage.height } : null,
+    versionView.size);
+}
+
+/** The sheet's words in a sentence (desktop _sheet_words). */
+function sheetWords(page) {
+  try { return pageFinalLabel(page) || 'this sheet'; } catch { return 'this sheet'; }
+}
+
+/** What the renderer paints of the areas this frame: the one he is in (its
+ *  wash), the outlines of the normal view, the rest faded when asked. */
+function workAreasFrame(recs, items) {
+  const painted = controller.workAreaPainted(recs);
+  const outlines = painted ? [] : controller.outlinesHere(recs);
+  if (!painted && !outlines.length && !controller.activeWorkArea) return null;
+  const faded = app.settings.get('work_area_show_rest')
+    ? fadedRestItems(items, {
+      shown: m => app.project.isVisible(m) && controller.inActiveList(m),
+      inView: m => controller.inView(m),
+    })
+    : null;
+  return { painted, outlines, faded };
+}
+
+/** Frame the area's outline on screen (desktop _frame_work_area). */
+function frameWorkArea(rec) {
+  const pts = workAreaPoints(rec);
+  if (!pts.length) return;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  if (viewport.fit({ x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 }, 40)) requestDraw();
+}
+
+/** Everything that shows which area he is in. */
+function refreshWorkAreaViews() {
+  syncWorkAreaBar();
+  itemsPanel.refresh();
+  thumbs.refresh(app.currentPage);
+  requestDraw();
+}
+
+/** The bar over the canvas while he is in an area (desktop _WorkAreaBanner):
+ *  its name in its colour, "only this area's work is shown", Faded, Leave. */
+function syncWorkAreaBar() {
+  const bar = $('workAreaBar');
+  if (!bar) return;
+  const rec = controller.activeWorkAreaRecord();
+  if (!rec) { bar.hidden = true; return; }
+  const [r, g, b] = workAreaColour(rec.color).map(v => Math.round(v * 255));
+  const full = String(rec.label || '');
+  const chars = Array.from(full);
+  const shown = chars.length <= 32 ? full : `${chars.slice(0, 31).join('').trimEnd()}…`;
+  const name = $('waName');
+  name.textContent = `■ WORK AREA: ${shown}`;
+  name.title = full;
+  name.style.color = `rgb(${r},${g},${b})`;
+  const rest = !!app.settings.get('work_area_show_rest');
+  const fb = $('waFaded');
+  fb.setAttribute('aria-pressed', rest ? 'true' : 'false');
+  fb.classList.toggle('on', rest);
+  bar.hidden = false;
+}
+
+/** "Show the rest faded": a setting of this device, never an edit of the
+ *  job (desktop set_work_area_rest; never in the file). */
+function setWorkAreaRest(on) {
+  app.settings.set('work_area_show_rest', !!on);
+  syncWorkAreaBar();
+  requestDraw();
+}
+
+/** A double-tap or a menu pick: go in, unless a half-drawn shape would be
+ *  lost without his say -- the desktop asks (_trace_may_go); the iPad puts it
+ *  down and says so, as a page turn does. */
+async function enterWorkAreaAsked(aid) {
+  try { await enterWorkArea(aid); } catch (err) { console.error(err); }
+}
+
+/**
+ * Work in one area: its sheet (its own drawing when the one up is other
+ * paper), the outline framed, the rest of the sheet greyed and every other
+ * piece of work hidden; what he makes is filed in it. A VIEW: no undo level,
+ * no unsaved mark. False for an area the job does not have, or one of a
+ * takeoff the iPad does not show. (desktop enter_work_area)
+ */
+async function enterWorkArea(aid, { say = true } = {}) {
+  const rec = workAreaRecord(controller.workAreaRecords(), aid);
+  if (!rec || !(rec.page >= 0 && rec.page < app.pages.pageCount)) return false;
+  if (rec.list_id !== controller.activeTakeoffList) return false;
+  if (controller.activeWorkArea === rec.area_id && app.currentPage === rec.page) {
+    frameWorkArea(rec);
+    return true;
+  }
+  let had = false;
+  waEntering = true;
+  try {
+    if (app.project.isolating) app.project.clearIsolation();
+    // The view Leave puts back: only from the normal view.
+    if (!controller.activeWorkArea) {
+      waView = { page: app.currentPage, rev: String(versionView.revId || ''), view: viewport.serialize() };
+    }
+    had = controller.dropTransientForWorkArea();
+    if (app.currentPage !== rec.page) await goToPage(rec.page, { version: '', view: 'turn' });
+    else if (!workAreaPaperOk()) await showSheetVersion(rec.page, '', { announce: false });
+    if (app.currentPage !== rec.page) return false;
+    had = controller.dropTransientForWorkArea() || had;
+    controller.activeWorkArea = rec.area_id;
+    frameWorkArea(rec);
+  } finally {
+    waEntering = false;
+  }
+  refreshWorkAreaViews();
+  if (say) {
+    const n = workAreaItems(app.project.measurements, rec.area_id).length;
+    let where = sheetWords(rec.page);
+    if (controller.manyTakeoffs()) where += `, takeoff ${controller.takeoffLabel()}`;
+    sayToFinger(enterWords({ label: rec.label, where, n, putDown: had }));
+  }
+  return true;
+}
+
+/**
+ * Back to the whole sheet. `why` null is his choice (the bar's Leave, the
+ * menu): the view he had before he went in comes back when it is on this
+ * sheet and drawing. 'sheet', 'page', 'paper', 'gone', 'deleted', 'undone'
+ * are said in their own words. (desktop leave_work_area)
+ */
+function leaveWorkArea(why = null, { say = true, name = null } = {}) {
+  const aid = controller.activeWorkArea;
+  if (!aid) return false;
+  const rec = workAreaRecord(controller.workAreaRecords(), aid);
+  const nm = name || (rec ? rec.label : '') || 'the work area';
+  if (app.project.isolating) app.project.clearIsolation();
+  const had = controller.dropTransientForWorkArea();
+  controller.activeWorkArea = '';
+  const view = waView;
+  waView = null;
+  if (why === null && view && view.page === app.currentPage && view.rev === String(versionView.revId || '')) {
+    viewport.restore(view.view);
+  }
+  refreshWorkAreaViews();
+  if (say) {
+    const n = workAreaItems(app.project.measurements, aid).length;
+    // two sheets with one number: the page numbers tell them apart
+    const { sheet, here } = leavePlaceWords(rec ? rec.page : null, app.currentPage, sheetWords);
+    const line = (why === 'page' || why === 'deleted') ? String($('statusText').textContent || '').trim() : '';
+    sayToFinger(leaveWords(why, { name: nm, n, sheet, here, line, putDown: had,
+      deletedSheet: waDropped && waDropped.id === aid ? waDropped.sheet : '' }));
+  }
+  return true;
+}
+
+/** The sheet on screen changed, or its drawing: out of the area when he is
+ *  no longer on its sheet, on paper it fits, or it is gone. Not while an
+ *  area is being entered. (desktop _work_area_sheet_check) */
+function workAreaSheetCheck() {
+  if (waEntering) return;
+  const op = waPageOp;
+  waPageOp = false;
+  const aid = controller.activeWorkArea;
+  if (!aid) return;
+  const rec = workAreaRecord(controller.workAreaRecords(), aid);
+  if (!rec) {
+    const d = waDropped && waDropped.id === aid ? waDropped : null;
+    if (d) leaveWorkArea('deleted', { name: d.label });
+    else leaveWorkArea('gone');
+    waDropped = null;
+    return;
+  }
+  if (app.currentPage !== rec.page) leaveWorkArea(op ? 'page' : 'sheet');
+  else if (!workAreaPaperOk()) leaveWorkArea('paper');
+}
+
+/**
+ * An undo or redo just put its picture back (Project 'undo-area'). When the
+ * step changed the work of ONE view -- one area, or the work in no area --
+ * and it is not the view he is in, he is taken there and told. Where it was
+ * MADE breaks ties. A step that changed two, or none, leaves him where he is.
+ * (desktop _undo_followed_area)
+ */
+async function followUndoArea({ direction, touched, madeIn }) {
+  const act = controller.activeWorkArea;
+  // The area he is in may be gone with the step (an undo of the desktop's
+  // own work does not happen here; a record restored away does): out.
+  if (act && !workAreaRecord(controller.workAreaRecords(), act)) {
+    leaveWorkArea('undone');
+    return;
+  }
+  const recs = controller.workAreaRecords();
+  const exists = id => !!workAreaRecord(recs, id);
+  const want = undoAreaWant(touched, madeIn === undefined ? null : madeIn, act, exists);
+  if (want === null) return;
+  // a boundary being traced is kept (desktop: the grid and tile tools)
+  if ((controller.mode === 'grid' || controller.mode === 'tile') && controller.current.length) return;
+  const verb = direction === 'undo' ? 'Undone' : 'Redone';
+  const line = `${verb}.`;
+  if (want) {
+    const rec = workAreaRecord(recs, want);
+    if (!(await enterWorkArea(want, { say: false }))) return;
+    sayToFinger(undoAreaWords(direction, want, { label: rec.label, line }));
+  } else {
+    const nm = (workAreaRecord(recs, act) || {}).label || 'the work area';
+    leaveWorkArea(null, { say: false });
+    sayToFinger(undoAreaWords(direction, '', { left: nm, line }));
+  }
+}
+
+/** A hold on an outline (desktop _show_work_area_menu, its T1 half): go in,
+ *  the rest faded, and the items the area won the hold over -- each one's
+ *  Properties and its own menu, so none becomes unreachable. */
+function showWorkAreaMenu(aid, ev, passed = []) {
+  const rec = workAreaRecord(controller.workAreaRecords(), aid);
+  if (!rec) return null;
+  const entries = [];
+  entries.push({ label: `Work in “${rec.label}”`, run: () => { void enterWorkAreaAsked(aid); } });
+  const rest = !!app.settings.get('work_area_show_rest');
+  entries.push({ label: `${rest ? '✓ ' : ''}Show the Rest Faded`, run: () => setWorkAreaRest(!rest) });
+  const items = (passed || []).filter(Boolean);
+  if (items.length) {
+    entries.push('-');
+    for (const m of items) {
+      const nm = String(m.name || m.label || 'an item');
+      entries.push({ label: `Item: ${nm} — Properties…`, run: () => openProperties(m) });
+      entries.push({ label: `Item: ${nm} — All Its Choices…`, run: () => showItemMenu(m, ev, { from: 'canvas' }) });
+    }
+  }
+  return showMenu(entries, ev);
 }
 
 // ── status, title, chrome ─────────────────────────────────────────────────

@@ -1770,3 +1770,21 @@ body.view-only .tool-btn[data-mode="pan"].on { background: var(--accent); }
    reads as armed rather than as an invitation. */
 #mbarMode.on b { color: var(--accent); }
 #mbarMode.on { color: var(--text); }
+
+/* ── the work area bar (desktop 3.11's banner; v37 R6) ─────────────────────
+   Floats over the top-left of the sheet while he works in an area (the
+   desktop's sits bottom-left; here the saved overlay's bar is there). */
+.wabar { position: absolute; left: 10px; top: 10px; z-index: 31;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .45);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  max-width: calc(100% - 20px); box-sizing: border-box;
+  padding: 4px 6px 4px 10px; border: 1px solid #666; border-radius: 6px;
+  background: rgba(24,24,24,0.9); color: #ddd; font-size: 12.5px; }
+.wabar[hidden] { display: none; }
+.wabar .wa-name { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wabar .wa-what { color: #ddd; }
+.wabar .wa-faded.on { background: #4772b3; color: #fff; border-color: #4772b3; }
+@media (max-width: 720px) {
+  .wabar .wa-what { display: none; }
+}
