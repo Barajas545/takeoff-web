@@ -16,8 +16,15 @@ reveal_in_explorer stood in for. Its workbook is read back with openpyxl.
 And, with ctype 'all', the desktop's REAL Report Center's Estimate Summary
 of the same job on the same floor and trade (its Include dimensions tick
 as `dims`): the money of its LABOR and MATERIAL TOTAL lines, as printed.
+First, as the desktop holds it, each multi-sheet item's total is in step
+with the book: the desktop's own GLPageWidget._sync_group runs over every
+master (its runs on a drawing its sheet is not counted from left out, by
+the desktop's run_counts_towards and working_version_of: a job with no
+revisions and no sheet_version counts every sheet's own drawing), the
+measurement dicts and the main window stood in for by plain objects.
 Prints JSON {"cases": {id: {"book": <read>, "said": [the message boxes'
-titles], "sections": [[LABOR|MATERIAL, "$x"]] or null}}}.
+titles], "sections": [[LABOR|MATERIAL, "$x"]] or null}}, "synced": {group
+id: the master's total after _sync_group}}.
 
 The second form prints {path: <read>} for workbooks made elsewhere (the
 web's), read by the same openpyxl the same way.
@@ -77,6 +84,29 @@ def read_book(path):
     return out
 
 
+def desktop_sync(V, meas):
+    """Run the desktop's own _sync_group over every multi-sheet master of
+    `meas` (in place); {group id: the master's total}. Only the objects the
+    desktop's methods are called on are stood in for: the GL widget (its
+    _measurements) and the main window (its metadata and revisions)."""
+    import types
+    win = types.SimpleNamespace(metadata={}, _revisions=[])
+    for name in ("working_version_of", "run_counts_towards"):
+        setattr(win, name, types.MethodType(getattr(V.PDFCacheViewer, name), win))
+    gl = types.SimpleNamespace(_measurements=meas, _current_page=0, _main_window=lambda: win)
+    for name in ("_measurement_group", "_shape_counts", "_page_of_item", "_group_master",
+                 "recompute_framing", "_sync_group"):
+        if hasattr(V.GLPageWidget, name):
+            setattr(gl, name, types.MethodType(getattr(V.GLPageWidget, name), gl))
+    out = {}
+    for pg in list(meas):
+        for m in meas[pg]:
+            if m.get("group_id") and not m.get("group_child"):
+                gl._sync_group(m)
+                out[m["group_id"]] = m.get("value")
+    return out
+
+
 def main():
     if sys.argv[1] == "--read":
         print(json.dumps({p: read_book(p) for p in sys.argv[2:]}))
@@ -107,7 +137,7 @@ def main():
     V.reveal_in_explorer = lambda path: None
     label = lambda pg: "—" if pg < 0 else f"X{pg + 1}.0"
 
-    out = {"cases": {}}
+    out = {"cases": {}, "synced": desktop_sync(V, meas)}
     for case in req["cases"]:
         d = V.TakeoffReportDialog(meas, label, include_dimensions=bool(case["dims"]))
         fl, tr = case.get("floor"), case.get("trade")

@@ -12,6 +12,7 @@
 // line whose name is null (a blank Material cell, as the desktop's), a
 // count named with spaces round it, an array, every pin, a grid, a tile, a
 // note, a callout and a pitch marker carrying lines, a reference distance,
+// a multi-sheet item whose stored total carries a run the book leaves out,
 // a Group, a child shape, an item of no quantity, one named by its label,
 // counted nails at two box prices, two items on no sheet, a floor, a trade
 // and a Sub-group in lower case beside capitals, one Sub-group under two
@@ -130,6 +131,14 @@ const JOB = {
     shape('area', 'Beam pocket', { value: 6, floor_level: 'Level 2', category: 'Framing', sub_category: 'beam',
       unit_cost: 2, associated_items: [line('Shims', 4, 'EA', 0.25),
         line('Hold-downs', 2, 'EA', 9.5, 'material', { sub_category: 'Deck' })] }),
+    // A multi-sheet item whose stored total still carries a run the book
+    // leaves out (on page 1, traced on a version 'rv-left' the sheet is not
+    // counted from): 50 own + 30 + 120 stored as 200. The desktop holds 80
+    // (_sync_group, run first by the harness); the web counts 80 too
+    // (asCounted) -- its Qty, its line's 40 LF and their money.
+    shape('area', 'Long deck', { value: 200, own_value: 50, group_id: 'g-long', floor_level: 'Level 2',
+      category: 'Framing', unit_cost: 1.5, associated_items: [
+        { name: 'Joist tape', qty: 0.5, qty_mode: 'per_unit', unit: 'LF', unit_cost: 0.2, cost_type: 'material' }] }),
     // One Sub-group under two trades of one floor: 'Deck' under Level 1's
     // Framing and again under its Roofing, with a trade of no Sub-group
     // between them -- the desktop's band says 'Deck' twice, on both sheets.
@@ -142,6 +151,10 @@ const JOB = {
         line('Screws', 300, 'EA', 0.05, 'material', { category: 'Hardware', floor_level: 'Level 1' })] }),
     shape('area', 'Labor pad', { value: 64.5, floor_level: 'Level 2', category: 'Concrete', cost_type: 'labor',
       unit_cost: 2.0 }),
+    shape('area', 'Long deck', { value: 30, group_id: 'g-long', group_child: true, floor_level: 'Level 2',
+      category: 'Framing' }),
+    shape('area', 'Long deck', { value: 120, group_id: 'g-long', group_child: true, rev_id: 'rv-left',
+      floor_level: 'Level 2', category: 'Framing' }),
   ],
   '-1000': [
     { type: 'standalone', name: 'Spare nails', qty: 2.5, unit: 'BOX', unit_cost: 10, floor_level: 'Level 1',
@@ -471,6 +484,17 @@ for (const sheet of ['Takeoff', 'Materials']) {
     cats.indexOf('carpentry') > cats.indexOf('Roofing') && cats.indexOf('Roofing') >= 0, J(cats));
   ok(`the job: on the ${sheet} sheet, Level 1 says the Sub-group 'Deck' under Framing and again under Roofing`,
     l1.filter(t => t === '      Deck').length >= 2, J(l1));
+}
+// the job is the case: a multi-sheet item whose stored total (200) still
+// carries a run the book leaves out, which the desktop holds as 80 -- and
+// both sheets say 80 sq ft and its line 40 LF
+ok("the job: the desktop's _sync_group holds the multi-sheet item at 80 (its left-out run not added), stored 200",
+  desk.synced && desk.synced['g-long'] === 80 && JOB[0].find(m => m.group_id === 'g-long').value === 200, J(desk.synced));
+{
+  const tk = web.all ? web.all.sheets[0].rows : [];
+  const r = tk.findIndex(x => x[3] === 'Long deck');
+  ok('the job: the Takeoff sheet says Long deck 80.00 sq ft, its Joist tape 40 (0.5 per LF)',
+    r > 0 && tk[r][5] === 80 && /^40 {2}\(0\.5 per LF\)$/.test(String(tk[r + 1] && tk[r + 1][5])), J([tk[r], tk[r + 1]]));
 }
 // the job is the case: it has bands, money, a credit and a rest row
 const allTk = web.all && web.all.sheets[0].rows;
