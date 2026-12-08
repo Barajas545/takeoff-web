@@ -106,8 +106,12 @@ function panel(project, cached = true) {
 }
 
 // ── the job (made up): one nail under two names at one box price -- the
-// plan pools them (1,000 + 1,000 nails: one box of 2,500, not two) -- and an
-// item traced on a revision of S1 that counts once S1 is booked to it
+// plan pools them (1,000 + 1,000 + 400 nails: one box of 2,500, not two) --
+// and an item traced on a revision of S1 that counts once S1 is booked to it.
+// The whole job's money turns on the plan: pooled, one box ($45) + the
+// joists' $20 = $65; boxed apart (a plan that has not seen the lines, as the
+// empty store's asked at 'reset'), $90 + $20 = $110 -- so a footer keeping
+// a plan that is not the job's says other money than a panel asking it.
 const nails = (name, qty, boxPrice, more = {}) => ({ name, catalog_code: 'GN16D', qty, qty_mode: 'total', unit: 'EA',
   box_of: 2500, cost_type: 'material', framing_gen: true, unit_cost: boxPrice / 2500, ...more });
 const item = (name, mats, more = {}) => ({ type: 'area', name, label: name, floor_level: 'Level 1',
@@ -117,7 +121,7 @@ const JOB = {
   0: [item('Wall A', [nails('16d gun nail', 1000, 45)]),
     item('Wall B', [nails('Yard 16d', 1000, 45)]),
     item('Wall C (REV 1)', [nails('16d sinker', 3000, 60)], { rev_id: 'r2', rev_page: 0 })],
-  1: [item('Deck', [nails('16d gun nail', 600, 45), { name: 'Joist', qty: 10, qty_mode: 'total', unit: 'LF',
+  1: [item('Deck', [nails('16d gun nail', 400, 45), { name: 'Joist', qty: 10, qty_mode: 'total', unit: 'LF',
     unit_cost: 2, cost_type: 'material' }])],
 };
 const META = {
@@ -154,8 +158,12 @@ function same(tag) {
 log('-- 1. idle refreshes and a filter: the plan asked once --');
 asked = 0;
 const firstMoney = same('opened');
-ok('the job\'s money pools the two names of one nail: $45 + $45 + the deck\'s box and joists',
-  firstMoney > 0 && /\$/.test(A.footEl.textContent), A.footEl.textContent);
+ok('the job\'s money pools the two names of one nail: one box ($45) + the deck\'s joists ($20) = $65',
+  firstMoney === 65 && A.footEl.textContent.includes('$65'), `${firstMoney} / ${A.footEl.textContent}`);
+const counted = A.pairs.filter(([, m]) => A._counts.get(m) !== false).map(([, m]) => m);
+const apart = R.footMoney(P, counted, { plan: R.poolPlanOf(new Project()) });
+ok('...and boxed apart (the plan of a job with no takeoff) it is $110: the job tells plans apart',
+  apart === 110, apart);
 for (let i = 0; i < 5; i++) A.refresh();
 A.costFilter = 'material';
 A.refresh();
@@ -222,8 +230,8 @@ C.refresh();
 ok('after the open the plan is asked again (the store it read is gone)', asked === before + 1, `${asked - before}`);
 const D = panel(Q, false);
 D.refresh();
-ok('...and the footer after the open is the opened job\'s', C.footEl.textContent === D.footEl.textContent
-  && /\$/.test(C.footEl.textContent), `"${C.footEl.textContent}" vs "${D.footEl.textContent}"`);
+ok('...and the footer after the open is the opened job\'s ($65, not the empty store\'s plan\'s $110)',
+  C.footEl.textContent === D.footEl.textContent && C.footEl.textContent.includes('$65'), `"${C.footEl.textContent}" vs "${D.footEl.textContent}"`);
 ok('...which is the first job\'s too (the same file)', C.footEl.textContent === (() => {
   const E = panel((() => { const x = new Project(); open(x); return x; })(), false);
   E.refresh();
