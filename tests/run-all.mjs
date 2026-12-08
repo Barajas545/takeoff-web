@@ -70,6 +70,8 @@ const PORTABLE = [
   'workbook-truth',     // the Excel workbook == the desktop's REAL _export_excel cell for cell and colour for colour, Rate and Total $ at the right end and each row's its own line's, GRAND TOTAL == the Estimate (skips without its source)
   'report-center',      // every report's money, filtered or not, == the desktop's REAL Report Center; the workbook's GRAND TOTAL == the Estimate's (skips without its source)
   'work-areas-keep',    // the desktop's work areas stay on their sheets through every iPad sheet edit; its own proof and heal say nothing (desktop part skips without its source)
+  'work-areas-view',    // in a work area: what is painted, tapped, listed and filed, the smaller area winning, undo following and every sentence, as the desktop's own members (desktop part skips without its source)
+  'work-areas-browser', // by real taps on an iPad: double-tap in, count and measure in it, Leave, undo back in, a page turn out, save; the desktop heals nothing (skips without Chrome)
   'dialogs-price',      // an item's price box holds what the desktop's holds when the same keys are typed; a minus price is refused and said (skips without its source, PyQt5 or Chrome)
   'rename-stamps',      // a name retyped on the iPad takes the item off its catalog row where the desktop's rename does; one undo level (skips without its source)
   'board-price-follows', // a board the iPad priced follows the desktop's re-frame to a new length as the desktop's own line does (skips without its source)
