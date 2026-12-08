@@ -18,6 +18,12 @@
 //      told so; Redo the same.
 //   F. A double-tap inside Stairs goes into Stairs -- the smaller area wins.
 //      The next-sheet button leaves it, said.
+//   H. On A2 the sheet is not washed; a double-tap on Garage's NAME TAG,
+//      where the renderer painted it, goes in; the rest of the sheet is then
+//      washed grey (read from the canvas's pixels) and inside the outline it
+//      is not; Leave takes the wash away.
+//   (Every double-tap here is the controller's own: Chrome's own dblclick
+//   is swallowed before it reaches the canvas.)
 //   G. File > Save, by taps: the file it writes holds the new work filed in
 //      Kitchen and no word of the area he was in; and the desktop 3.11's own
 //      open-time proof and heal (tests/work-areas-python-truth.py, lifted by
@@ -225,6 +231,18 @@ async function main() {
   await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await call('Page.addScriptToEvaluateOnNewDocument', {
     source: 'try { localStorage.setItem(\'ptt.settings.v1\', JSON.stringify({})); } catch (e) {}',
+  });
+  // Chrome turns two quick taps into a dblclick of its own; an iPad's Safari
+  // cannot be relied on to. Swallowed here before it reaches the canvas, so
+  // every double-tap below is the controller's OWN (told by the finger's
+  // lifts, _onPointerUp) -- with that code broken, no double-tap goes in.
+  await call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.addEventListener('dblclick', e => {
+      if (e.target && e.target.id === 'canvas') {
+        window.__nativeDblSwallowed = (window.__nativeDblSwallowed || 0) + 1;
+        e.stopImmediatePropagation();
+      }
+    }, true);`,
   });
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: saveDir, eventsEnabled: true });
   const evaluate = async expression => {
@@ -514,6 +532,52 @@ async function main() {
   eq(`${L.name}: F. turning to A2 leaves Stairs`, [s.page, s.area, s.bar], [1, '', null]);
   await said('so you left work area Stairs', 'F. ...said');
   await clearSheet();
+
+  // ── H. on A2: the wash is painted outside the outline only, and a double-
+  // tap on the NAME TAG, where the renderer painted it, goes in ──
+  await evaluate(`(() => { TakeoffApp.viewport.setZoomAt(0, 0, 0.42);
+    TakeoffApp.viewport.centerOn(1000, 900); TakeoffApp.requestDraw(); return true; })()`);
+  await sleep(400);
+  /** The canvas's own pixel at sheet point (px, py): [r, g, b], as painted; null off the canvas. */
+  const pixel = (px, py) => evaluate(`(() => { const r = TakeoffApp.renderer; const c = document.getElementById('canvas');
+    const [sx, sy] = TakeoffApp.viewport.toScreen(${px}, ${py}); const k = c.width / c.getBoundingClientRect().width;
+    if (!(sx >= 0 && sy >= 0 && sx * k < c.width && sy * k < c.height)) return null;   // off the canvas: no pixel
+    return [...r.ctx.getImageData(Math.round(sx * k), Math.round(sy * k), 1, 1).data].slice(0, 3); })()`);
+  // both on the canvas before and after going in frames Garage (the sheet
+  // list and the Items panel take the sides): inside it, and just below it
+  const INSIDE = [600, 650], OUTSIDE = [600, 1100];
+  const grey = c => (c ? Math.round((c[0] + c[1] + c[2]) / 3) : NaN);
+  await shot('8b-a2');
+  const outBefore = grey(await pixel(...OUTSIDE)), inBefore = grey(await pixel(...INSIDE));
+  ok(`${L.name}: H. outside every area the sheet is not washed (white inside and outside Garage)`,
+    outBefore > 240 && inBefore > 240, [outBefore, inBefore]);
+  const tag = await evaluate(`(() => { const b = TakeoffApp.controller.areaTagBoxes(); const t = b && b.get(${JSON.stringify(GARAGE)});
+    if (!t) return null; const c = document.getElementById('canvas').getBoundingClientRect();
+    const x = c.left + t[0] + t[2] / 2, y = c.top + t[1] + t[3] / 2;
+    return { x, y, canvas: document.elementFromPoint(x, y) === document.getElementById('canvas'),
+      inside: TakeoffApp.viewport.toPage(t[0] + t[2] / 2, t[1] + t[3] / 2) }; })()`);
+  if (ok(`${L.name}: H. Garage's name tag is painted, on the canvas`, !!tag && tag.canvas, tag)) {
+    // the tag sits outside the outline (above its top-left edge): it is the
+    // TAG the double-tap hits, not the inside
+    const [tx, ty] = tag.inside;
+    ok(`${L.name}: H. ...outside Garage's outline (above its top edge)`, ty < 200 && tx >= 200 - 1, tag.inside);
+    const dbl0 = await evaluate('window.__nativeDblSwallowed || 0');
+    await doubleTap(tag.x, tag.y);
+    s = await state();
+    await shot('9-garage-tag');
+    eq(`${L.name}: H. a finger's double-tap on Garage's name tag goes in`, [s.area, s.bar && s.bar.includes('Garage')],
+      [GARAGE, true]);
+    log(`   (the browser's own dblclick, swallowed before the canvas: ${(await evaluate('window.__nativeDblSwallowed || 0')) - dbl0})`);
+    await clearSheet();
+    await sleep(300);
+    const outIn = grey(await pixel(...OUTSIDE)), inIn = grey(await pixel(...INSIDE));
+    ok(`${L.name}: H. in Garage the rest of the sheet is washed grey, inside the outline it is not`,
+      outIn < outBefore - 40 && inIn > 240, { outside: [outBefore, outIn], inside: [inBefore, inIn] });
+    await tapOn(`document.getElementById('waLeave')`, 'H. the bar\'s Leave');
+    await clearSheet();
+    await sleep(300);
+    ok(`${L.name}: H. ...and after Leave the wash is gone`, grey(await pixel(...OUTSIDE)) > 240);
+  }
 
   // ── G. save, by taps; the desktop's heal on the file says nothing ──
   await pullDown();
