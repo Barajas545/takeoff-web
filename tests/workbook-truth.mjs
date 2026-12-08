@@ -211,18 +211,27 @@ const blank = v => v === null || v === undefined || v === '';
 const isNum = v => typeof v === 'number';
 const MONEY_HEAD = ['Rate', 'Total $'];
 const letter = n => String.fromCharCode(65 + n);
+// the cells the desktop writes f"{v:.2f}" (value_and_unit): an item's Qty /
+// Value, and a line's Parent Qty, of an area or a length
+const FIXED2_TYPES = new Set(['Area', 'Slope Area', 'Grid', 'Tile', 'Distance', 'Polyline']);
+const FIXED2_COLS = new Set(['Qty / Value', 'Parent Qty']);
+let fixed2Cells = 0;
 let known = 0;
 let cells = 0;
 let bands = 0;
 let moneyRows = 0;
 /** A web cell against the desktop's: the same text, or the same number --
- *  the desktop's text that number's digits (under 0.00 its two places). */
-function sameCell(w, fmt, d) {
+ *  the desktop's text that number's digits (under 0.00 its two places).
+ *  `fixed2`: the desktop writes this cell to two places, always (an area's
+ *  or a length's f"{v:.2f}"), so only 0.00 shows it: General would show
+ *  12.5 where the desktop's text is 12.50. */
+function sameCell(w, fmt, d, fixed2 = false) {
   if (blank(d)) return blank(w);
   if (!isNum(w)) return w === d;
   if (isNum(d)) return w === d;
   if (typeof d !== 'string' || Number(d) !== w) return false;
   if (fmt === '0.00') return d === pyFixed(w, 2);
+  if (fixed2) return false;
   if (fmt !== 'General') return false;
   if (/e/.test(d)) known += 1;            // KNOWN: General shows plain digits
   return true;
@@ -255,7 +264,9 @@ for (const c of CASES) {
       const wr = ws.rows[r] || [];
       for (let k = 0; k < nD; k += 1) {
         cells += 1;
-        if (!sameCell(wr[k], (ws.formats[r] || [])[k], ds.rows[r][k])) {
+        const fixed2 = FIXED2_COLS.has(ds.rows[0][k]) && FIXED2_TYPES.has(ds.rows[r][4]);
+        if (fixed2) fixed2Cells += 1;
+        if (!sameCell(wr[k], (ws.formats[r] || [])[k], ds.rows[r][k], fixed2)) {
           bad += 1;
           if (bad <= 6) ok(`${st} row ${r + 1} ${ds.rows[0][k]}: the desktop's cell`, false,
             `${J(wr[k])} (${(ws.formats[r] || [])[k]}) vs ${J(ds.rows[r][k])}\n         web row ${J(wr)}\n         desk row ${J(ds.rows[r])}`);
@@ -439,7 +450,9 @@ ok('the job: the desktop lists a note, a callout and a pitch marker, and the web
   !!allTk && ['Textnote', 'Page_Ref', 'Pitch'].every(t => allTk.some(r => r[4] === t)));
 
 await rm(work, { recursive: true, force: true });
-console.log(`   (${cells} cells of the desktop's compared, ${bands} bands, ${moneyRows} rows with money; KNOWN: ${known} quantities the desktop writes with an exponent, the same number here)`);
+ok("the job: areas and lengths (held to the desktop's two places, under 0.00) on both sheets", fixed2Cells > 60,
+  String(fixed2Cells));
+console.log(`   (${cells} cells of the desktop's compared, ${fixed2Cells} of them two places always, ${bands} bands, ${moneyRows} rows with money; KNOWN: ${known} quantities the desktop writes with an exponent, the same number here)`);
 console.log(fails ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- the workbook is the desktop's (${DESKTOP_SRC}), cell for cell, with Rate and Total $ at the right end and the Estimate's GRAND TOTAL`);
 process.exit(fails ? 1 : 0);
