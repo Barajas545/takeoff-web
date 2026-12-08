@@ -1,0 +1,132 @@
+"""The desktop's REAL Excel export over one job, offscreen -- and any
+workbook read back the same way.
+
+    python workbook-python-truth.py <pdf_fast_viewer.py>   (job + cases on stdin)
+    python workbook-python-truth.py --read <file.xlsx> ...
+
+The first form: stdin is JSON {"job": {page: [items]}, "cases": [{id,
+floor, trade, ctype ('all' | 'labor' | 'material'), dims}], "work": a
+folder to write the workbooks in}. For each case it opens the desktop's
+own TakeoffReportDialog (the Data Tables window the Report Center's Excel
+button opens) on the job -- sheet labels "X<n>.0", the standalone bucket
+"—" as _page_final_label says it -- sets its Floor, Trade / Category and
+Type combos, and presses Export Excel: _export_excel runs as it is, with
+only the save box (answered with a path in `work`), its message boxes and
+reveal_in_explorer stood in for. Its workbook is read back with openpyxl.
+And, with ctype 'all', the desktop's REAL Report Center's Estimate Summary
+of the same job on the same floor and trade (its Include dimensions tick
+as `dims`): the money of its LABOR and MATERIAL TOTAL lines, as printed.
+Prints JSON {"cases": {id: {"book": <read>, "said": [the message boxes'
+titles], "sections": [[LABOR|MATERIAL, "$x"]] or null}}}.
+
+The second form prints {path: <read>} for workbooks made elsewhere (the
+web's), read by the same openpyxl the same way.
+
+<read> is {"sheets": [{"name", "rows": [[value, ...]], "formats": [[the
+cell's number format, ...]], "merged": ["A2:I2", ...], "freeze",
+"widths": {letter: width}, "header": the printed header's centre}],
+"title": the workbook's own title}. Nothing is lifted or copied.
+"""
+import io
+import json
+import os
+import re
+import sys
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+sys.dont_write_bytecode = True
+
+
+def read_book(path):
+    import openpyxl
+    wb = openpyxl.load_workbook(path)
+    out = {"sheets": [], "title": wb.properties.title}
+    for ws in wb.worksheets:
+        rows, fmts = [], []
+        for row in ws.iter_rows(min_row=1, max_row=ws.max_row):
+            rows.append([c.value for c in row])
+            fmts.append([c.number_format for c in row])
+        out["sheets"].append({
+            "name": ws.title, "rows": rows, "formats": fmts,
+            "merged": sorted(str(r) for r in ws.merged_cells.ranges),
+            "freeze": ws.freeze_panes,
+            "widths": {k: d.width for k, d in ws.column_dimensions.items() if d.customWidth},
+            "header": ws.oddHeader.center.text,
+        })
+    return out
+
+
+def main():
+    if sys.argv[1] == "--read":
+        print(json.dumps({p: read_book(p) for p in sys.argv[2:]}))
+        return
+    src = sys.argv[1]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(src)))
+    try:
+        import pdf_fast_viewer as V
+        from PyQt5.QtWidgets import QApplication
+    except Exception as e:  # noqa: BLE001 -- said, not swallowed
+        print(json.dumps({"error": f"{type(e).__name__}: {e}"}))
+        return
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    req = json.load(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"))
+    meas = {int(k): v for k, v in req["job"].items()}
+    work = req["work"]
+    # no logo on the Report Center's letterhead (this machine's picture is
+    # not the job's)
+    from pathlib import Path
+    V.REPORT_LOGO_PATH = V.LOGO_PATH = Path(os.devnull) / "no-logo.png"
+    V.report_logo_path = lambda settings=None: None
+
+    said = []
+    answer = {"path": ""}
+    V.QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (answer["path"], ""))
+    V.QMessageBox.information = staticmethod(lambda *a, **k: said.append(a[1]))
+    V.QMessageBox.critical = staticmethod(lambda *a, **k: said.append(f"{a[1]}: {a[2]}"))
+    V.reveal_in_explorer = lambda path: None
+    label = lambda pg: "—" if pg < 0 else f"X{pg + 1}.0"
+
+    out = {"cases": {}}
+    for case in req["cases"]:
+        d = V.TakeoffReportDialog(meas, label, include_dimensions=bool(case["dims"]))
+        fl, tr = case.get("floor"), case.get("trade")
+        i = d._floor_combo.findText(fl) if fl is not None else 0
+        j = d._cat_combo.findText(tr) if tr is not None else 0
+        if i < 0 or j < 0:
+            out["cases"][case["id"]] = None
+            continue
+        d._floor_combo.setCurrentIndex(i)
+        d._cat_combo.setCurrentIndex(j)
+        d._ctype_combo.setCurrentIndex({"all": 0, "labor": 1, "material": 2}[case.get("ctype", "all")])
+        said.clear()
+        answer["path"] = os.path.join(work, f"desk-{case['id']}.xlsx")
+        d._export_excel()
+        got = {"said": list(said), "book": read_book(answer["path"]) if os.path.exists(answer["path"]) else None,
+               "sections": None}
+        d.deleteLater()
+        if case.get("ctype", "all") == "all":
+            # the Estimate Summary of the same job, floor and trade
+            rc = V.ReportCenterDialog(meas, label, {"project_name": "Job"})
+            rc._applying = True
+            fi = rc._floor_combo.findData(fl) if fl is not None else 0
+            ti = rc._trade_combo.findData(tr) if tr is not None else 0
+            if fi >= 0 and ti >= 0:
+                rc._floor_combo.setCurrentIndex(fi)
+                rc._trade_combo.setCurrentIndex(ti)
+                rc._groupby_combo.setCurrentIndex(0)
+                rc._cb_mats.setChecked(True)
+                rc._cb_costs.setChecked(True)
+                rc._cb_subs.setChecked(True)
+                rc._cb_dims.setChecked(bool(case["dims"]))
+                rc._list.setCurrentRow([k for k, _l, _t in rc.REPORTS].index("estimate"))
+                rc._applying = False
+                html = rc._build_html()
+                got["sections"] = [[m.group(1), re.sub(r"<[^>]+>", "", m.group(2)).strip()]
+                                   for m in re.finditer(r"(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)</font>", html)]
+            rc.deleteLater()
+        out["cases"][case["id"]] = got
+    sys.stdout.write(json.dumps(out))
+    sys.stdout.flush()
+
+
+main()

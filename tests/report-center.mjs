@@ -16,10 +16,13 @@
 //      Materials tick on or off (the desktop merges the lines either way).
 //   3. Material List: the nail band, boxed per the filter.
 //   4. The Floor and Trade choices (a line's own trade is one).
-//   5. The Excel export: GRAND TOTAL == the Estimate's (== the desktop's
-//      sections added up), a counted line's price per nail to its places and
-//      its box price in words, each total its column's sum; the rest-of-the-
-//      boxes row's Notes == the Estimate's sentence word for word. GRAND
+//   5. The Excel export (the desktop's sheets with Rate and Total $ at the
+//      right end, round R5b; tests/workbook-truth.mjs holds every cell of
+//      them to the desktop's own): GRAND TOTAL == the Estimate's (== the
+//      desktop's sections added up), a counted line's price per nail to its
+//      places and its Notes the line's own, each total its column's sum;
+//      the rest-of-the-boxes row's Notes == the Estimate's sentence word for
+//      word. GRAND
 //      TOTAL again on the job with a counted line costed LABOR, whose boxes
 //      the desktop buys apart from the MATERIAL section's.
 //
@@ -789,26 +792,28 @@ async function grandChecks(job, deskEstimateHtml, tag, { boxes = true } = {}) {
   const grandRow = tk.filter(Boolean).find(r => r[0] && r[0].v === 'GRAND TOTAL');
   const cellMoney = c => (c && typeof c.v === 'number' ? money(c.v) : undefined);
   ok(`${tag}Takeoff: GRAND TOTAL == the Estimate Summary's GRAND TOTAL (whole boxes at the box price)`,
-    !!grandRow && cellMoney(grandRow[8]) === estGrand, `${grandRow && cellMoney(grandRow[8])} vs ${estGrand}`);
-  const tkBody = between(tk, 4, tk.indexOf(grandRow));
-  const tkSum = tkBody.reduce((n, r) => n + num(r[8]), 0);
+    !!grandRow && cellMoney(grandRow[10]) === estGrand, `${grandRow && cellMoney(grandRow[10])} vs ${estGrand}`);
+  // (the Takeoff sheet: Item / Material 3, Unit 6, Notes 8, Rate 9, Total $
+  // 10; the Materials sheet: Material 6, Unit 8, Notes 9, Rate 10, Total $ 11)
+  const tkBody = between(tk, 1, tk.indexOf(grandRow));
+  const tkSum = tkBody.reduce((n, r) => n + num(r[10]), 0);
   // a workbook total: the sum of its column whenever that is not zero to the
   // cent (a credit too), else no money -- and never a Notes sentence
-  const sumOrNone = (row, sum) => (shows(sum)
-    ? !!row[8] && typeof row[8].v === 'number' && Math.abs(sum - row[8].v) < 1e-9
-    : !(row[8] && typeof row[8].v === 'number')) && !((row[9] || {}).v);
+  const sumOrNone = (row, sum, [tot, notes]) => (shows(sum)
+    ? !!row[tot] && typeof row[tot].v === 'number' && Math.abs(sum - row[tot].v) < 1e-9
+    : !(row[tot] && typeof row[tot].v === 'number')) && !((row[notes] || {}).v);
   // (the GRAND TOTAL is the Estimate's figure, his decision 2026-12-06: the
   // Total cells above it come within a cent of it -- a section of parts of a
   // cent rounds as it prints -- and it has no Notes)
-  const grandHeld = grandRow && grandRow[8] && typeof grandRow[8].v === 'number' ? grandRow[8].v : 0;
+  const grandHeld = grandRow && grandRow[10] && typeof grandRow[10].v === 'number' ? grandRow[10].v : 0;
   ok(`${tag}...and within a cent of the Total cells above it, a credit too, no Notes`,
-    !!grandRow && Math.abs(tkSum - grandHeld) <= 0.01 + 1e-9 && !((grandRow[9] || {}).v),
+    !!grandRow && Math.abs(tkSum - grandHeld) <= 0.01 + 1e-9 && !((grandRow[8] || {}).v),
     `${tkSum} vs ${J(grandRow && grandRow.slice(8))}`);
   const msTotal = ms.filter(Boolean).find(r => r[0] && r[0].v === 'TOTAL');
   const msBody = between(ms, 1, ms.indexOf(msTotal));
-  const msSum = msBody.reduce((n, r) => n + num(r[8]), 0);
+  const msSum = msBody.reduce((n, r) => n + num(r[11]), 0);
   ok(`${tag}Materials: TOTAL is the sum of the Total cells above it, a credit too, no Notes`,
-    !msTotal ? msBody.length === 0 : sumOrNone(msTotal, msSum), `${msSum} vs ${J(msTotal && msTotal.slice(8))}`);
+    !msTotal ? msBody.length === 0 : sumOrNone(msTotal, msSum, [11, 9]), `${msSum} vs ${J(msTotal && msTotal.slice(9))}`);
   // the Items list's footer (whole job, nothing filtered): the Estimate's
   // GRAND TOTAL, counted nails as whole boxes
   const pj = project(job);
@@ -828,24 +833,24 @@ async function grandChecks(job, deskEstimateHtml, tag, { boxes = true } = {}) {
   ok(`${tag}...the same footer money with the job's nail plan handed in`, footP === foot, `${footP} vs ${foot}`);
   let restRow = null;
   if (boxes) {
-    restRow = tkBody.find(r => r[0] && /rest of the whole boxes/.test(r[0].v));
+    restRow = tkBody.find(r => r[3] && /rest of the whole boxes/.test(r[3].v));
     ok(`${tag}...one row charges the rest of the whole boxes, and says why`,
-      !!restRow && /Nails and screws: \d+ boxes/.test((restRow[9] || {}).v || ''), J(restRow));
+      !!restRow && /Nails and screws: \d+ boxes/.test((restRow[8] || {}).v || ''), J(restRow));
     // the money the row's Notes name for the whole row: the last sentence's
     // total when two sections each name their other part, else the one other
     // part -- and the cell, rounded as Python rounds it, says the same
-    const restNote = restRow ? strip((restRow[9] || {}).v || '') : '';
+    const restNote = restRow ? strip((restRow[8] || {}).v || '') : '';
     const parts = [...restNote.matchAll(/the other (\$[\d,]+\.\d\d) is the part/g)].map(m => m[1]);
     const together = (restNote.match(/This row is the two together, (\$[\d,]+\.\d\d)/) || [])[1];
     // (with counted lines priced below zero beside priced boxes, the last
     // sentence names the row even when one part is said above: 3.11 review)
     const rowSaid = together || parts[0];
     ok(`${tag}...its money, rounded as Python rounds it, is the money its Notes name for the row`,
-      !!restRow && !!rowSaid && money(pyRound(num(restRow[8]), 2)) === rowSaid
+      !!restRow && !!rowSaid && money(pyRound(num(restRow[10]), 2)) === rowSaid
       && (parts.length + [...restNote.matchAll(/priced below zero carry \$-/g)].length > 1) === !!together,
-      `${restRow && num(restRow[8])} vs ${J(parts)} / ${together}`);
+      `${restRow && num(restRow[10])} vs ${J(parts)} / ${together}`);
     ok(`${tag}Materials: the rest of the whole boxes among its rows`,
-      msBody.some(r => r[1] && /rest of the whole boxes/.test(r[1].v)));
+      msBody.some(r => r[6] && /rest of the whole boxes/.test(r[6].v)));
   }
   return { tkBody, msBody, restRow, est, webSects, deskSects, estGrand, tk, ms, foot };
 }
@@ -858,19 +863,21 @@ const estSaid = saidRows(est)
   .find(s => /^Nails and screws: /.test(s)) || '';
 const estSaidNoLabor = estSaid.replace(/ \([^()]*under LABOR items[^()]*\)/, '');
 ok('...the row\'s Notes are the Estimate\'s sentence word for word (older items\' own box lines among it)',
-  !!restRow && strip((restRow[9] || {}).v || '') === estSaidNoLabor
+  !!restRow && strip((restRow[8] || {}).v || '') === estSaidNoLabor
   && /buy 2 more boxes of these on their own box lines/.test(estSaidNoLabor)
   && estSaidNoLabor !== estSaid,
-  `${J(restRow && restRow[9])}\n         vs ${J(estSaidNoLabor)}`);
-const counted = tkBody.filter(r => r[0] && /16d Common nails/.test(r[0].v) && r[6] && r[6].v === 'EA');
-ok('Takeoff: a counted line\'s Unit Cost is its price per nail, shown to its places ($0.018, not $0.02)',
-  counted.length === 4 && counted.every(r => r[7].fmt === '"$"#,##0.00####'), J(counted.map(r => r[7])));
-ok('...and its Notes say the box price', counted.every(r => /priced \$(45|50)\.00 per box of 2,500/.test((r[9] || {}).v || '')),
-  J(counted.map(r => r[9])));
-const msCounted = msBody.filter(r => r[1] && /16d Common nails/.test(r[1].v) && r[6] && r[6].v === 'EA');
-ok('Materials: a counted line\'s Unit Cost to its places, its box price in its Notes',
-  msCounted.length === 4 && msCounted.every(r => r[7].fmt === '"$"#,##0.00####'
-    && /per box of 2,500/.test((r[9] || {}).v || '')), J(msCounted.map(r => [r[7], r[9]])));
+  `${J(restRow && restRow[8])}\n         vs ${J(estSaidNoLabor)}`);
+const counted = tkBody.filter(r => r[3] && /^ {3}↳ 16d Common nails$/.test(r[3].v) && r[6] && r[6].v === 'EA');
+ok('Takeoff: a counted line\'s Rate is its price per nail, shown to its places ($0.018, not $0.02)',
+  counted.length === 4 && counted.every(r => r[9].fmt === '"$"#,##0.00####'), J(counted.map(r => r[9])));
+// (its Notes are the desktop's: the line's own, which name no box price --
+// the All Items sheet's ItemDescription does, in the desktop's own words)
+ok('...and its Notes are its own (the desktop\'s), no box price in them',
+  counted.every(r => !/per box of/.test((r[8] || {}).v || '')), J(counted.map(r => r[8])));
+const msCounted = msBody.filter(r => r[6] && /16d Common nails/.test(r[6].v) && r[8] && r[8].v === 'EA');
+ok('Materials: a counted line\'s Rate to its places, its Notes its own',
+  msCounted.length === 4 && msCounted.every(r => r[10].fmt === '"$"#,##0.00####'
+    && !/per box of/.test((r[9] || {}).v || '')), J(msCounted.map(r => [r[10], r[9]])));
 
 // The rest row's Notes, as the desktop's Estimate (CASES[0]) words it: the
 // sentence under each section's total, LABOR then MATERIAL, without what only
@@ -901,8 +908,8 @@ const deskRestWords = (html, cell = null) => {
 };
 const webSaidOf = html => saidRows(html);
 ok('...and so are the desktop Estimate\'s own sentences, as the workbook takes them',
-  !!restRow && strip((restRow[9] || {}).v || '') === deskRestWords(desk.html.c0, num(restRow[8])),
-  `${J(restRow && restRow[9])}\n         vs ${J(deskRestWords(desk.html.c0, num(restRow && restRow[8])))}`);
+  !!restRow && strip((restRow[8] || {}).v || '') === deskRestWords(desk.html.c0, num(restRow[10])),
+  `${J(restRow && restRow[8])}\n         vs ${J(deskRestWords(desk.html.c0, num(restRow && restRow[10])))}`);
 
 // desktop 3.10: the workbook's GRAND TOTAL on the job of one nail under several names
 await grandChecks(NAIL_310_JOB, desk310.html.c0, '3.10 job: ');
@@ -919,15 +926,15 @@ console.log('-- 6. one sum, one amount: the money a sentence names is added as t
     && !/26\.64/.test(d), d);
   const { restRow: pennyRest } = await grandChecks(PENNY_JOB, deskPenny.html.c0, 'one sum: ');
   ok('one sum: the rest row\'s Notes are the desktop Estimate\'s sentence', !!pennyRest
-    && strip((pennyRest[9] || {}).v || '') === deskRestWords(deskPenny.html.c0, num(pennyRest[8])),
-  `${J(pennyRest && pennyRest[9])}\n         vs ${J(deskRestWords(deskPenny.html.c0, num(pennyRest && pennyRest[8])))}`);
+    && strip((pennyRest[8] || {}).v || '') === deskRestWords(deskPenny.html.c0, num(pennyRest[10])),
+  `${J(pennyRest && pennyRest[8])}\n         vs ${J(deskRestWords(deskPenny.html.c0, num(pennyRest && pennyRest[10])))}`);
   // the case bites only if the row's money is on the half cent the sum of
   // its shares decides (Python's sum() of them is 113.36500000000001, a
   // running + 113.365 -- $113.36 as Python rounds it)
   ok('one sum: the rest row\'s money is the $113.37 its Notes name, not $113.36',
-    !!pennyRest && money(pyRound(num(pennyRest[8]), 2)) === '$113.37'
-    && /the other \$113\.37 is the part/.test(strip((pennyRest[9] || {}).v || '')),
-    `${pennyRest && num(pennyRest[8])}`);
+    !!pennyRest && money(pyRound(num(pennyRest[10]), 2)) === '$113.37'
+    && /the other \$113\.37 is the part/.test(strip((pennyRest[8] || {}).v || '')),
+    `${pennyRest && num(pennyRest[10])}`);
 }
 
 console.log('-- 7. the rest row\'s Notes with a LABOR section: the Estimate\'s sentences, one per section --');
@@ -936,10 +943,10 @@ console.log('-- 7. the rest row\'s Notes with a LABOR section: the Estimate\'s s
   ok('the sentences under the Estimate\'s totals, word for word', J(webSaidOf(est)) === J(deskSaidOf(deskApart.html.c0)),
     `${J(webSaidOf(est))}\n         vs ${J(deskSaidOf(deskApart.html.c0))}`);
   const { restRow: apartRest } = await grandChecks(APART_JOB, deskApart.html.c0, 'with a LABOR section: ');
-  const note = strip((apartRest && apartRest[9] || {}).v || '');
+  const note = strip((apartRest && apartRest[8] || {}).v || '');
   ok('with a LABOR section: the rest row\'s Notes are the desktop Estimate\'s sentence word for word',
-    note === deskRestWords(deskApart.html.c0, num(apartRest && apartRest[8])),
-    `${J(note)}\n         vs ${J(deskRestWords(deskApart.html.c0, num(apartRest && apartRest[8])))}`);
+    note === deskRestWords(deskApart.html.c0, num(apartRest && apartRest[10])),
+    `${J(note)}\n         vs ${J(deskRestWords(deskApart.html.c0, num(apartRest && apartRest[10])))}`);
   ok('...which names each product once (the case: "SDS A" is on both sections\' lines)',
     (note.match(/“SDS A” \(/g) || []).length === 1 && /not a whole number of cents;/.test(note), note);
 }
@@ -948,11 +955,11 @@ console.log('-- 7. the rest row\'s Notes with a LABOR section: the Estimate\'s s
 // from the MATERIAL section's (pooled, the two would share a last box).
 const { restRow: laborRest } = await grandChecks(LABOR_NAILS_JOB, deskLaborNails.html.c0, 'a counted line costed labor: ');
 // both sections charge boxes here: one sentence each, as the Estimate prints them
-const laborWords = deskRestWords(deskLaborNails.html.c0, num(laborRest && laborRest[8]));
+const laborWords = deskRestWords(deskLaborNails.html.c0, num(laborRest && laborRest[10]));
 ok('...its rest row\'s Notes are the desktop Estimate\'s two sentences, LABOR then MATERIAL',
-  !!laborRest && strip((laborRest[9] || {}).v || '') === laborWords
+  !!laborRest && strip((laborRest[8] || {}).v || '') === laborWords
   && (laborWords.match(/Nails and screws: /g) || []).length === 2,
-  `${J(laborRest && laborRest[9])}\n         vs ${J(laborWords)}`);
+  `${J(laborRest && laborRest[8])}\n         vs ${J(laborWords)}`);
 // the 16d's older box line is the job's: the desktop says it under both
 // totals, the row once (twice in one cell it reads as 4 boxes)
 ok('...which say the older item\'s 2 boxes once, as the desktop says them under each total',
@@ -970,8 +977,8 @@ console.log('-- 8. two sections whose other parts are rounded a cent apart from 
   ok('the sentences under the Estimate\'s totals, word for word', J(webSaidOf(est)) === J(deskSaidOf(deskSplit.html.c0)),
     `${J(webSaidOf(est))}\n         vs ${J(deskSaidOf(deskSplit.html.c0))}`);
   const { restRow: splitRest, tkBody: splitBody } = await grandChecks(SPLIT_JOB, deskSplit.html.c0, 'split: ');
-  const note = strip((splitRest && splitRest[9] || {}).v || '');
-  const cellV = num(splitRest && splitRest[8]);
+  const note = strip((splitRest && splitRest[8] || {}).v || '');
+  const cellV = num(splitRest && splitRest[10]);
   ok('split: the rest row\'s Notes are the desktop Estimate\'s two sentences and the row\'s own money',
     note === deskRestWords(deskSplit.html.c0, cellV), `${J(note)}\n         vs ${J(deskRestWords(deskSplit.html.c0, cellV))}`);
   // the job is the case: the desktop's parts add to $33.99, the row is $34.00
@@ -982,7 +989,7 @@ console.log('-- 8. two sections whose other parts are rounded a cent apart from 
     `${J(deskParts)} / ${note}`);
   // ...and the row's money is Python's own: each section's box money with
   // sum(), the two added, less sum() of the counted lines' Total cells
-  const lineCells = splitBody.filter(r => r[0] && /^\s+N\d /.test(r[0].v)).map(r => num(r[8]));
+  const lineCells = splitBody.filter(r => r[3] && /^ {3}↳ N\d /.test(r[3].v)).map(r => num(r[10]));
   const py = await new Promise((resolve, reject) => {
     const p = execFile('python', ['-B', '-c', [
       'import json, math, sys',
@@ -1569,7 +1576,7 @@ const CANCEL_JOB = { 0: [
   const msG = r2.ms.filter(Boolean).find(r => r[0] && r[0].v === 'TOTAL');
   ok('a LABOR credit past the MATERIAL: GRAND TOTAL $-100.00, the workbook\'s GRAND TOTAL and Materials TOTAL -100, no Notes',
     r2.estGrand === '$-100.00' && J(r2.webSects) === J([['LABOR', -600], ['MATERIAL', 500]])
-    && !!tkG && (tkG[8] || {}).v === -100 && !(tkG[9] || {}).v && !!msG && (msG[8] || {}).v === -100 && !(msG[9] || {}).v,
+    && !!tkG && (tkG[10] || {}).v === -100 && !(tkG[8] || {}).v && !!msG && (msG[11] || {}).v === -100 && !(msG[9] || {}).v,
     `${r2.estGrand} ${J(tkG)} ${J(msG)}`);
   const r3 = await grandChecks(MAT_NEG_JOB, dMat.html.c0, 'a MATERIAL credit: ', { boxes: false });
   ok('a MATERIAL credit: LABOR $768.00 + MATERIAL $-480.00 = GRAND TOTAL $288.00',
@@ -1582,7 +1589,7 @@ const CANCEL_JOB = { 0: [
   const { tk } = await workbook(NEG_ONLY_JOB);
   const g = tk.filter(Boolean).find(r => r[0] && r[0].v === 'GRAND TOTAL');
   ok('priced at nothing or less: the workbook\'s GRAND TOTAL is the credit, -290, and no Notes',
-    !!g && g[8] && g[8].v === -290 && !((g[9] || {}).v), J(g));
+    !!g && g[10] && g[10].v === -290 && !((g[8] || {}).v), J(g));
   const rq = await import('../js/ui/report-html.js');
   const roll4 = R.buildReportHtml(project(NEG_ONLY_JOB), label, 'rollup', {}, { groupBy: 'ft', notes: false, sheets: false,
     materials: true, subtotals: true, costs: true, totalsOnly: false });
@@ -1716,15 +1723,15 @@ const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 
         moneyOf(strip(sub)) === (job === NAIL_CREDIT_ONLY_JOB ? -2.4 : 765.6)
         && J(r.webSects) === J([['MATERIAL', job === NAIL_CREDIT_ONLY_JOB ? null : 768]])
         && strip(r.est).includes(sentence('$-2.40')), `${strip(sub)} ${J(r.webSects)}`);
-      const rest = r.tkBody.find(x => x[0] && /rest of the whole boxes/.test(x[0].v));
+      const rest = r.tkBody.find(x => x[3] && /rest of the whole boxes/.test(x[3].v));
       const said = saidRows(r.est)[0] || '';
       ok(`${t}the workbook's rest of the whole boxes takes the $-2.40 back out (+2.40), its Notes the Estimate's sentence`,
-        !!rest && Math.abs(num(rest[8]) - 2.4) < 1e-9 && strip((rest[9] || {}).v || '') === strip(said)
-        && r.ms.some(x => x && x[1] && /rest of the whole boxes/.test(x[1].v)), J(rest));
+        !!rest && Math.abs(num(rest[10]) - 2.4) < 1e-9 && strip((rest[8] || {}).v || '') === strip(said)
+        && r.ms.some(x => x && x[6] && /rest of the whole boxes/.test(x[6].v)), J(rest));
       const g = r.tk.filter(Boolean).find(x => x[0] && x[0].v === 'GRAND TOTAL');
       ok(`${t}the workbook's GRAND TOTAL, the Estimate's and the footer's: ${job === NAIL_CREDIT_ONLY_JOB ? 'no money in all three' : '768 / $768.00'}`,
-        job === NAIL_CREDIT_ONLY_JOB ? !(g[8] && typeof g[8].v === 'number') && r.estGrand === undefined && r.foot === 0
-          : (g[8] || {}).v === 768 && r.estGrand === '$768.00' && r.foot === 768, `${J(g)} ${r.estGrand} ${r.foot}`);
+        job === NAIL_CREDIT_ONLY_JOB ? !(g[10] && typeof g[10].v === 'number') && r.estGrand === undefined && r.foot === 0
+          : (g[10] || {}).v === 768 && r.estGrand === '$768.00' && r.foot === 768, `${J(g)} ${r.estGrand} ${r.foot}`);
     }
     if (job === NAIL_CREDIT_LABOR_JOB) {
       const est = R.buildReportHtml(pj, label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
@@ -1776,7 +1783,7 @@ const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 
     const g = tk.filter(Boolean).find(x => x[0] && x[0].v === 'GRAND TOTAL');
     const want = Number(grand.replace(/[$,]/g, ''));
     ok(`${t}the workbook's GRAND TOTAL is the Estimate's ${grand}, not the raw ${10.006 + amt} of its cells`,
-      !!g && (g[8] || {}).v === want, J(g));
+      !!g && (g[10] || {}).v === want, J(g));
   }
 }
 
@@ -1836,13 +1843,13 @@ const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 
         J(said));
     }
     const r = await grandChecks(job, dk.html.c0, t, { boxes: false });
-    const rest = r.tkBody.find(x => x[0] && /rest of the whole boxes/.test(x[0].v));
+    const rest = r.tkBody.find(x => x[3] && /rest of the whole boxes/.test(x[3].v));
     // (the workbook has no LABOR total for the "under LABOR items" clause to
     // name: left out there, as in 16b; and its last sentence names the row)
     const rowWords = 'This row is the two together, $45.00: $36.00, and $9.00 that takes the $-9.00 on the lines '
       + 'priced below zero back out.';
     ok(`${t}the workbook's rest of the whole boxes ($45.00): its Notes the Estimate's sentences, and what the row is`,
-      !!rest && Math.abs(num(rest[8]) - 45) < 1e-9 && strip((rest[9] || {}).v || '') === [...said
+      !!rest && Math.abs(num(rest[10]) - 45) < 1e-9 && strip((rest[8] || {}).v || '') === [...said
         .filter(x => x.startsWith('Nails and screws:'))
         .map(x => x.replace(/ \(\$[\d,]+\.\d\d of it under LABOR items, charged here and not in the LABOR total\)/, '')),
       rowWords].join(' '), `${J(rest && rest.slice(8))} vs ${J(said)}`);

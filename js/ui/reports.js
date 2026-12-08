@@ -29,13 +29,13 @@ import { comparePageKeys, STANDALONE_PAGE } from '../core/takeoff-file.js';
 import { writeWorkbook, cell } from '../core/xlsx.js';
 import { CountingModel, valueLine } from '../core/counting.js';
 import * as H from './report-html.js';
-import { pyG, pyIntStr, pyRound, pyStrFloat } from '../core/pyformat.js';
+import { pyFixed, pyG, pyIntStr, pyRound, pyStrFloat } from '../core/pyformat.js';
 import { itemCost, itemRate, rateForReport, finiteOrZero } from '../core/measure.js';
 import {
   countedBoxOf, countedBoxPrice, boxPriceWords, nailIdentity, jobPoolPlan, isLaborCost,
 } from '../core/framing-lines.js';
 import { NON_TAKEOFF } from '../core/revisions.js';
-import { classStrip } from '../core/classify.js';
+import { classStrip, cmpCodePoints } from '../core/classify.js';
 import {
   WEB_TAKEOFF, inTakeoffList, hasOtherTakeoffs, takeoffListLabel, otherTakeoffs, otherTakeoffsWords,
 } from '../core/takeoff-lists.js';
@@ -427,25 +427,6 @@ function round4(v) {
 /** f"{x:g}" as a number: six significant digits, half to even. */
 function gNumber(x) {
   return Number(pyG(Number(x) || 0));
-}
-
-/**
- * The workbook's Takeoff-sheet quantity, rounded before it is written the
- * way the desktop's Takeoff sheet writes the same quantity (its 'Qty / Value'
- * column, _export_excel value_and_unit): an area or a length f"{v:.2f}", an
- * item on no sheet f"{qty:g}", a count, an array and a pin a whole number.
- * Under '0.00' and General, Excel then shows the desktop's own digits.
- */
-function takeoffQtyCell(it) {
-  switch (it.type) {
-    case 'area': case 'slope_area': case 'grid': case 'tile':
-    case 'distance': case 'polyline':
-      return cell(pyRound(it.qty, 2), 'fixed2');
-    case 'standalone':
-      return cell(gNumber(it.qty), 'general');
-    default:
-      return cell(it.qty, 'general');
-  }
 }
 
 // ── Python's int and float, for the CSV's text ────────────────────────────
@@ -861,145 +842,378 @@ export function exportCsv(project, pageLabel, filters = {}) {
 }
 
 // ── Excel ─────────────────────────────────────────────────────────────────
+//
+// THE DESKTOP'S WORKBOOK, MONEY KEPT (the estimator's decision of
+// 2026-12-07): the desktop 3.11's own three sheets (TakeoffReportDialog.
+// _export_excel), their heads, bands, rows and words cell for cell -- and,
+// where the desktop's has no money, a Rate and a Total $ column at the right
+// end of the Takeoff and Materials sheets, and under the Takeoff sheet the
+// GRAND TOTAL, the Estimate Summary's own figure. Nothing of the desktop's
+// moves: a workbook pointed at its cells reads the same cells.
+//
+//   Takeoff    Floor Level, Category, Sub-Category, Item / Material, Type,
+//              Qty / Value, Unit, Page, Notes [, Rate, Total $]: banded
+//              LABOR / MATERIAL > "  Floor Level: X" > "    Category: Y" >
+//              "      sub", each item with its lines under it ("   ↳ name").
+//   Materials  Floor Level, Category, Sub-Category, Parent Item, Parent Type,
+//              Parent Qty, Material, Total Qty, Unit, Notes [, Rate,
+//              Total $]: one row per line, banded by the line's own cost
+//              type, floor, trade and Sub-group.
+//   All Items  the 14 columns of the desktop's flat list (its CSV's rows,
+//              ParentItemName second), its own money columns.
+//
+// The desktop's Takeoff and Materials sheets hold their quantities as TEXT
+// (f"{v:.2f}", f"{v:g}"); this one writes the same digits as a NUMBER under
+// a format that shows them (0.00, or General), so Excel can add them up --
+// and as text only where the desktop's is no number ("12.5  (0.5 per sq
+// ft)", a line priced per its item's quantity).
 
-export async function exportWorkbook(project, pageLabel, filters = {}) {
+/** The Takeoff sheet's Type words (desktop _export_excel type_label). */
+const WB_TYPE_LABEL = {
+  area: 'Area', slope_area: 'Slope Area', distance: 'Distance', polyline: 'Polyline',
+  linear_count: 'Array', count: 'Count', window: 'Window', door: 'Door',
+  partition: 'Partition', header: 'Header',
+};
+
+/** Python's str.title(): a letter after a letter lower case, else upper. */
+function pyTitle(s) {
+  let out = '';
+  let prev = false;
+  for (const ch of String(s)) {
+    const cased = ch.toLowerCase() !== ch.toUpperCase();
+    out += cased ? (prev ? ch.toLowerCase() : ch.toUpperCase()) : ch;
+    prev = cased;
+  }
+  return out;
+}
+
+/** Python's truth of a stored value: '', None, 0 and False are false. */
+const pyTruthy = v => !(v === undefined || v === null || v === '' || v === 0 || v === false
+  || Number.isNaN(v));
+
+/** str(v) of a stored value as Python's f-string writes it (None, not ''). */
+function pyText(v) {
+  if (v === null) return 'None';
+  if (v === true) return 'True';
+  if (v === false) return 'False';
+  return v === undefined ? '' : String(v);
+}
+
+/** d.get(k, dflt): the stored value when the key is there, even a null. */
+const getOr = (d, k, dflt) => (k in d ? d[k] : dflt);
+
+/**
+ * An item's Qty / Value and Unit cells (desktop _export_excel
+ * value_and_unit): an area f"{v:.2f}" sq ft, a length f"{v:.2f}" ft, an
+ * array its whole items 'items @ 16"', a count its points, an item on no
+ * sheet its typed quantity f"{qty:g}" and its own unit, a pin one and its
+ * size -- each a number holding the desktop's digits; anything else its
+ * value as it is, no unit. `st`: the row's style.
+ */
+function wbValueAndUnit(m, st) {
+  const t = m.type || '';
+  const val = m.value || 0;
+  switch (t) {
+    case 'area': case 'slope_area': case 'grid': case 'tile':
+      return [cell(Number(pyFixed(val, 2)), `${st}+fixed2`), 'sq ft'];
+    case 'distance': case 'polyline':
+      return [cell(Number(pyFixed(val, 2)), `${st}+fixed2`), 'ft'];
+    case 'linear_count':
+      return [cell(Math.trunc(Number(val)), st), `items @ ${pyG(getOr(m, 'spacing_in', 12))}"`];
+    case 'count':
+      return [cell((m.points || []).length, st), 'each'];
+    case 'standalone':
+      return [cell(gNumber(m.qty || 0), st), m.unit || 'each'];
+    default: break;
+  }
+  if (PIN_PREFIX[t]) {
+    const p = PIN_PREFIX[t];
+    const w = getOr(m, `${p}width`, '');
+    const h = getOr(m, `${p}height`, '');
+    return [cell(1, st), pyTruthy(w) || pyTruthy(h) ? stripSpaceTimes(`${pyText(w)} × ${pyText(h)}`) : 'each'];
+  }
+  return [typeof val === 'number' ? cell(val, st) : cell(pyText(val), st), ''];
+}
+
+/**
+ * A line's quantity on the Takeoff sheet (desktop qty_disp): its total
+ * f"{total:g}" -- and, priced per its item's quantity, said so as the
+ * desktop says it, "12.5  (0.5 per sq ft)" (text: it is no number).
+ */
+function wbLineQty(ai, total, st) {
+  const mode = getOr(ai, 'qty_mode', ('qty_per' in ai && !('qty_mode' in ai)) ? 'per_unit' : 'total');
+  if (mode === 'total') return cell(gNumber(total), st);
+  const qty = getOr(ai, 'qty', getOr(ai, 'qty_per', 0));
+  return cell(`${pyG(total)}  (${pyG(qty)} per ${pyText(getOr(ai, 'unit', 'each'))})`, st);
+}
+
+/** Python's sorted() of strings: by code point. */
+const pySorted = keys => [...keys].sort(cmpCodePoints);
+
+/**
+ * What the desktop's workbook walks (TakeoffReportDialog._iter_measurements):
+ * every sheet in page order, what counts, no child shape, Group or reference
+ * distance, a Measure ruler only when the filters list them, and the floor,
+ * trade and cost type filters -- a note, a callout and a pitch marker are
+ * among them (the desktop lists them on its Takeoff sheet). [page, item as
+ * stored, item as counted] each.
+ */
+function workbookWalk(project, filters) {
+  const model = countingOf(project);
+  const keep = mainKeep(model.countedFilter());
+  const out = [];
+  for (const key of Object.keys(project.measurements).sort(comparePageKeys)) {
+    const pageIdx = Number(key);
+    for (const m0 of project.measurements[key]) {
+      if (!keep(pageIdx, m0)) continue;
+      if (m0.group_child || NEVER_YIELDED.has(m0.type)) continue;
+      if (m0.type === DIMENSION_TYPE && !listsDims(filters)) continue;
+      if (!passes(m0, filters)) continue;
+      out.push([pageIdx, m0, asCounted(model, pageIdx, m0)]);
+    }
+  }
+  return out;
+}
+
+/** A desktop band row: its words in the first cell, across `n` columns. */
+const bandRow = (text, st, n) => [cell(text, st, n)];
+
+/** The money cells at the right end: a rate (a counted nail line's to its
+ *  places) and a total, blank where there is no money. */
+function moneyCells(rate, cost, st, perNail = false) {
+  return [cell(rate || null, `${st}+${perNail ? 'money6' : 'money'}`), cell(cost || null, `${st}+money`)];
+}
+
+/**
+ * The workbook's three sheets, as writeWorkbook takes them, or null when the
+ * report has nothing in it. `filters` as collectRows'. Exported for the
+ * tests: what exportWorkbook writes, cell for cell.
+ */
+export function workbookSheets(project, pageLabel, filters = {}) {
   const items = collectItems(project, pageLabel, filters);
   const rows = collectRows(project, pageLabel, filters);
+  if (!items.length && !rows.length) return null;
+  const walk = workbookWalk(project, filters);
+  const pageOf = pg => (pg < 0 ? '—' : pageLabel(pg));
+  // each yielded item's report entry (its rate, money and lines' money):
+  // an item the reports price; a note, a callout or an item of no quantity
+  // has none and its cells are blank
+  const entryOf = new Map(items.filter(e => e.kind === 'item' && !e.standaloneMat).map(e => [e.src, e]));
+  const plan = poolPlanOf(project);
+  const BOX_REST_NAME = 'Counted nails and screws: the rest of the whole boxes';
+  const rest = H.wholeBoxRest(items, plan);
+  const restRow = rest && Math.abs(rest.money) > 0.004 ? rest : null;
+
+  // ── Takeoff ──
+  const T_COLS = ['Floor Level', 'Category', 'Sub-Category', 'Item / Material', 'Type',
+    'Qty / Value', 'Unit', 'Page', 'Notes', 'Rate', 'Total $'];
+  const NT = T_COLS.length;
+  const s1 = [T_COLS.map(h => cell(h, 'dHead'))];
+  // LABOR | MATERIAL > floor > trade > Sub-group, each stripped as Python
+  // strips it; in each, the items in page order
+  const tree = new Map();
+  const at = (map, k) => { if (!map.has(k)) map.set(k, new Map()); return map.get(k); };
+  for (const [pg, m0, m] of walk) {
+    const leaf = at(at(at(tree, costTypeOf(m.cost_type)), classStrip(m.floor_level)), classStrip(m.category));
+    const sub = classStrip(m.sub_category);
+    if (!leaf.has(sub)) leaf.set(sub, []);
+    leaf.get(sub).push([pg, m0, m]);
+  }
+  for (const ct of ['labor', 'material']) {
+    if (!tree.has(ct)) continue;
+    s1.push(bandRow(ct === 'labor' ? 'LABOR' : 'MATERIAL', ct === 'labor' ? 'dLabor' : 'dMatl', NT));
+    const byFloor = tree.get(ct);
+    let prev = [null, null, null];
+    for (const fl of pySorted(byFloor.keys())) {
+      const byCat = byFloor.get(fl);
+      for (const cat of pySorted(byCat.keys())) {
+        const bySub = byCat.get(cat);
+        for (const sub of pySorted(bySub.keys())) {
+          if (fl !== prev[0]) {
+            s1.push(bandRow(`  Floor Level: ${fl || '(No Floor Level)'}`, 'dFloor', NT));
+            prev = [fl, null, null];
+          }
+          if (cat !== prev[1]) {
+            s1.push(bandRow(`    Category: ${cat || '(Uncategorized)'}`, 'dCat', NT));
+            prev = [fl, cat, null];
+          }
+          if (sub && sub !== prev[2]) {
+            s1.push(bandRow(`      ${sub}`, 'dSub', NT));
+            prev[2] = sub;
+          }
+          for (const [pg, m0, m] of bySub.get(sub)) {
+            const e = entryOf.get(m0);
+            const [qty, unit] = wbValueAndUnit(m, 'dItem');
+            s1.push([
+              cell(fl, 'dItem'), cell(cat, 'dItem'), cell(sub, 'dItem'),
+              cell(classStrip(m.name || m.label || ''), 'dItem'),
+              cell(WB_TYPE_LABEL[m.type || ''] ?? pyTitle(m.type || ''), 'dItem'),
+              qty, cell(unit, 'dItem'), cell(pageOf(pg), 'dItem'), cell(notesWithPurpose(m), 'dItem'),
+              ...moneyCells(e && e.rate, e && e.cost, 'dItem'),
+            ]);
+            const pv = m.value || 0;
+            (Array.isArray(m.associated_items) ? m.associated_items : []).forEach((ai, i) => {
+              const mat = e && e.materials[i];
+              s1.push([
+                cell('', 'dLine'), cell('', 'dLine'), cell('', 'dLine'),
+                cell(`   ↳ ${pyText(getOr(ai, 'name', ''))}`, 'dLine'), cell('Material', 'dLine'),
+                wbLineQty(ai, assemblyTotal(ai, pv), 'dLine'), cell(getOr(ai, 'unit', 'each'), 'dLine'),
+                cell('', 'dLine'), cell(notesWithPurpose(ai), 'dLine'),
+                ...moneyCells(mat && mat.rate, mat && mat.cost, 'dLine', !!(mat && mat.boxOf && mat.boxPrice)),
+              ]);
+            });
+          }
+        }
+      }
+    }
+  }
+  // ...and under the desktop's rows, what the Estimate adds that they do
+  // not hold, then its GRAND TOTAL. A line filed on the report's floor or
+  // trade under an item that is not (only with a floor or trade filter):
+  // a row of its own, "(material of X)", as on the printed reports. The
+  // job buys counted nails and screws by the WHOLE box (desktop 3.09): the
+  // lines above carry each its count's share of a box, and one row the rest
+  // of the boxes, so the Total $ cells add up to the GRAND TOTAL (to within
+  // a cent on a job of parts of a cent).
+  s1.push([]);
+  for (const e of items.filter(x => x.standaloneMat)) {
+    s1.push([
+      cell(e.floor, 'dLine'), cell(e.category, 'dLine'), cell(e.sub, 'dLine'),
+      cell(`   ↳ ${e.name}`, 'dLine'), cell('Material', 'dLine'), cell(gNumber(e.qty), 'dLine'),
+      cell(e.unit, 'dLine'), cell(e.sheet, 'dLine'),
+      cell(`(material of ${e.ofName})${e.notes ? ` ${e.notes}` : ''}`, 'dLine'),
+      ...moneyCells(e.rate, e.cost, 'dLine', !!(e.boxOf && e.boxPrice)),
+    ]);
+  }
+  if (restRow) {
+    s1.push(['', '', '', BOX_REST_NAME, '', '', '', '', restRow.said, '', cell(restRow.money, 'money')]);
+  }
+  // A total prints its money whenever it is not zero to the cent, a credit
+  // too (the estimator's decision 2026-12-05), as on the Estimate Summary,
+  // whose GRAND TOTAL this is, to the cent (H.grandMoney: the LABOR and
+  // MATERIAL TOTALs as they print, added up -- the Items footer's; his
+  // decision 2026-12-06); a total of exactly zero prints none.
+  const grand = H.grandMoney(items, plan);
+  s1.push([
+    ...Array.from({ length: NT - 1 }, (_, k) => cell(k ? '' : 'GRAND TOTAL', 'grand')),
+    cell(H.moneyShows(grand) ? grand : null, 'moneyGrand'),
+  ]);
+
+  // ── Materials ──
+  const M_COLS = ['Floor Level', 'Category', 'Sub-Category', 'Parent Item', 'Parent Type',
+    'Parent Qty', 'Material', 'Total Qty', 'Unit', 'Notes', 'Rate', 'Total $'];
+  const NM = M_COLS.length;
+  const s2 = [M_COLS.map(h => cell(h, 'dHead'))];
+  const costFilter = filters.costType && filters.costType !== 'all' ? filters.costType : null;
+  const groups = new Map();
+  for (const [, m0, m] of walk) {
+    const pfl = classStrip(m.floor_level);
+    const pcat = classStrip(m.category);
+    const psub = classStrip(m.sub_category);
+    const pv = m.value || 0;
+    const e = entryOf.get(m0);
+    (Array.isArray(m.associated_items) ? m.associated_items : []).forEach((ai, i) => {
+      const k = [costTypeOf(ai.cost_type), classStrip(ai.floor_level || pfl),
+        classStrip(ai.category || pcat), classStrip(ai.sub_category || psub)];
+      if (costFilter && k[0] !== costFilter) return;
+      const id = JSON.stringify(k);
+      if (!groups.has(id)) groups.set(id, { k, recs: [] });
+      groups.get(id).recs.push({ m, ai, total: assemblyTotal(ai, pv), mat: e && e.materials[i] });
+    });
+  }
+  const order = { labor: 0, material: 1 };
+  const byKey = [...groups.values()].sort((a, b) => (order[a.k[0]] ?? 1) - (order[b.k[0]] ?? 1)
+    || cmpCodePoints(a.k[1], b.k[1]) || cmpCodePoints(a.k[2], b.k[2]) || cmpCodePoints(a.k[3], b.k[3]));
+  let mprev = [null, null, null, null];
+  let parity = 0;
+  let matTotal = 0;
+  for (const { k: [ct, fl, cat, sub], recs } of byKey) {
+    if (ct !== mprev[0]) {
+      s2.push(bandRow(ct === 'labor' ? 'LABOR' : 'MATERIAL', ct === 'labor' ? 'dLabor' : 'dMatl', NM));
+      mprev = [ct, null, null, null]; parity = 0;
+    }
+    if (fl !== mprev[1]) {
+      s2.push(bandRow(`  Floor Level: ${fl || '(No Floor Level)'}`, 'dFloor', NM));
+      mprev = [ct, fl, null, null]; parity = 0;
+    }
+    if (cat !== mprev[2]) {
+      s2.push(bandRow(`    Category: ${cat || '(Uncategorized)'}`, 'dCat', NM));
+      mprev = [ct, fl, cat, null]; parity = 0;
+    }
+    if (sub && sub !== mprev[3]) {
+      s2.push(bandRow(`      ${sub}`, 'dSub', NM));
+      mprev[3] = sub; parity = 0;
+    }
+    for (const { m, ai, total, mat } of recs) {
+      const st = parity ? 'dAlt1' : 'dAlt0';
+      s2.push([
+        cell(fl, st), cell(cat, st), cell(sub, st),
+        cell(classStrip(m.name || m.label || ''), st),
+        cell(WB_TYPE_LABEL[m.type || ''] ?? pyTitle(m.type || ''), st),
+        wbValueAndUnit(m, st)[0],
+        cell(pyText(getOr(ai, 'name', '')), st), cell(gNumber(total), st),
+        cell(getOr(ai, 'unit', 'each'), st), cell(notesWithPurpose(ai), st),
+        ...moneyCells(mat && mat.rate, mat && mat.cost, st, !!(mat && mat.boxOf && mat.boxPrice)),
+      ]);
+      if (mat) matTotal += mat.cost;
+      parity ^= 1;
+    }
+  }
+  // ...the rest of the whole boxes here too (every counted line is a line),
+  // and the TOTAL of the Total $ cells above it
+  if (s2.length > 1 || restRow) {
+    s2.push([]);
+    if (restRow) {
+      s2.push(['', '', '', '', '', '', BOX_REST_NAME, '', '', restRow.said, '', cell(restRow.money, 'money')]);
+      matTotal += restRow.money;
+    }
+    s2.push([
+      ...Array.from({ length: NM - 1 }, (_, k) => cell(k ? '' : 'TOTAL', 'grand')),
+      cell(H.moneyShows(matTotal) ? matTotal : null, 'moneyGrand'),
+    ]);
+  }
+
+  // ── All Items ── the desktop's flat list (the CSV's rows), its 14
+  // columns; its numbers already the export's (round(v, 4), round(rate, 4),
+  // round(qty * rate, 2)), a quantity under General as the desktop's is, the
+  // money shown to its own places ($0.125, a nail's $0.018333)
+  const s3 = [WB_FLAT_COLUMNS.map(h => cell(h, 'dHead'))];
+  rows.forEach((r, i) => {
+    const st = `${i % 2 ? 'dAlt1' : 'dAlt0'}${r.ItemType === 'Material' ? 'Line' : ''}`;
+    s3.push(WB_FLAT_COLUMNS.map(k => {
+      const v = r[k];
+      if (v === null || v === undefined) return cell('', st);
+      if (k === 'ItemTotalCost') return cell(v, `${st}+money`);
+      if (k === 'ItemUnitCost') return cell(v, `${st}+${pyRound(v, 4) === v ? 'money4' : 'money6'}`);
+      return cell(v, st);
+    }));
+  });
+
+  return [
+    { name: 'Takeoff', rows: s1, cols: [14, 16, 16, 36, 14, 14, 14, 8, 30, 11, 12], freeze: 1 },
+    { name: 'Materials', rows: s2, cols: [14, 16, 16, 28, 14, 10, 28, 10, 8, 24, 11, 12], freeze: 1 },
+    { name: 'All Items', rows: s3, cols: [28, 24, 11, 12, 14, 20, 20, 10, 10, 10, 10, 11, 12, 32], freeze: 1 },
+  ];
+}
+
+/** The All Items sheet's columns, the desktop's order (FLAT_COLS). */
+const WB_FLAT_COLUMNS = [
+  'ItemName', 'ParentItemName', 'ItemCostType', 'ItemType', 'ItemFloorLevel', 'ItemCategory',
+  'ItemSubCategory', 'ItemLocation', 'ItemArea', 'ItemDistance', 'ItemCount', 'ItemUnitCost',
+  'ItemTotalCost', 'ItemDescription',
+];
+
+export async function exportWorkbook(project, pageLabel, filters = {}) {
+  const sheets = workbookSheets(project, pageLabel, filters);
   const tl = reportTakeoff(project);
-  if (!items.length && !rows.length) {
+  if (!sheets) {
     await D.alertDialog('Nothing to export', nothingWords(tl));
     return;
   }
-  const md = project.metadata;
-
-  // Sheet 1 — Takeoff: every item, with its materials indented beneath it.
-  const s1 = [];
-  s1.push([cell(md.project_name || 'Takeoff', 'title', 7)]);
-  s1.push([cell([md.internal_id_number, md.client_name, md.project_address]
-    .filter(Boolean).join('   ·   '), 'subtitle', 7)]);
-  s1.push([]);
-  s1.push([
-    cell('Item', 'header'), cell('Type', 'header'), cell('Floor', 'header'),
-    cell('Category', 'header'), cell('Sheet', 'header'),
-    cell('Qty', 'header'), cell('Unit', 'header'),
-    cell('Unit Cost', 'header'), cell('Total', 'header'), cell('Notes', 'header'),
-  ]);
-
-  // A quantity is rounded before it is written, as the desktop's own Takeoff
-  // sheet rounds the same quantity (takeoffQtyCell; a material's total
-  // f"{x:g}"), so Excel shows the desktop's digits: a 3.125 ft run reads
-  // 3.12 and 243.51724 sq ft reads 243.52, never Excel's own rounding of a
-  // tie. A rate and a line's cost are written as they are (the user's rule:
-  // a number written as a number stays a raw number). The GRAND TOTAL is the
-  // Estimate Summary's own figure, to the cent (the estimator's decision
-  // 2026-12-06): on a job priced in parts of a cent the raw cells above it
-  // can add up to a cent more or less, and Excel showed $15.63 where the
-  // Estimate printed $15.62.
-  for (const it of items) {
-    s1.push([
-      it.name, it.typeLabel, it.floor, it.category, it.sheet,
-      takeoffQtyCell(it), it.unit,
-      cell(it.rate || null, 'money'), cell(it.cost || null, 'money'), it.notes,
-    ]);
-    for (const mat of it.materials) {
-      s1.push([
-        cell(`    ${mat.name}`, 'indent'), cell('Material', 'indent'),
-        cell(mat.floor, 'indent'), cell(mat.category, 'indent'), cell(mat.sheet, 'indent'),
-        cell(gNumber(mat.qty), 'general'), mat.unit,
-        // a counted nail or screw line's price per nail, to its 6 places
-        // ($0.018, never $0.02), its box price said in its Notes
-        cell(mat.rate || null, mat.boxOf && mat.boxPrice ? 'money6' : 'money'),
-        cell(mat.cost || null, 'money'),
-        cell(H.countedPriceNote(mat), 'indent'),
-      ]);
-    }
-  }
-  // The job buys counted nails and screws by the WHOLE box (desktop 3.09):
-  // the lines above carry each its count's share of a box, and this row the
-  // rest of the boxes, so the Total cells above add up to the Estimate
-  // Summary's GRAND TOTAL (to within a cent on a job of parts of a cent).
-  const BOX_REST_NAME = 'Counted nails and screws: the rest of the whole boxes';
-  const rest = H.wholeBoxRest(items, poolPlanOf(project));
-  const restRow = rest && Math.abs(rest.money) > 0.004 ? rest : null;
-  if (restRow) {
-    s1.push([
-      BOX_REST_NAME, '', '', '', '', '', '', '', cell(restRow.money, 'money'), restRow.said,
-    ]);
-  }
-  s1.push([]);
-  // A total prints its money whenever it is not zero to the cent, a credit
-  // too (the estimator's decision 2026-12-05, "show the credit everywhere"),
-  // here as on the Estimate Summary, whose GRAND TOTAL this is; a total of
-  // exactly zero prints none. Its money is the Estimate's (H.grandMoney: the
-  // LABOR and MATERIAL TOTALs as they print, added up -- the Items footer's).
-  const grand = H.grandMoney(items, poolPlanOf(project));
-  s1.push([
-    cell('GRAND TOTAL', 'grand'), cell('', 'grand'), cell('', 'grand'),
-    cell('', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
-    cell('', 'grand'), cell(H.moneyShows(grand) ? grand : null, 'moneyGrand'), cell('', 'grand'),
-  ]);
-
-  // Sheet 2 — Materials: one row per associated material.
-  const s2 = [[
-    cell('Parent Item', 'header'), cell('Material', 'header'),
-    cell('Floor', 'header'), cell('Category', 'header'), cell('Sub-Category', 'header'),
-    cell('Qty', 'header'), cell('Unit', 'header'),
-    cell('Unit Cost', 'header'), cell('Total', 'header'), cell('Notes', 'header'),
-  ]];
-  let matTotal = 0;
-  for (const it of items) {
-    for (const mat of it.materials) {
-      s2.push([
-        mat.parent, mat.name, mat.floor, mat.category, mat.sub,
-        // the desktop's Materials sheet: f"{rec['total']:g}"
-        cell(gNumber(mat.qty), 'general'), mat.unit,
-        cell(mat.rate || null, mat.boxOf && mat.boxPrice ? 'money6' : 'money'),
-        cell(mat.cost || null, 'money'), H.countedPriceNote(mat),
-      ]);
-      matTotal += mat.cost;
-    }
-  }
-  // ...and the rest of the whole boxes here too (every counted line is a
-  // material line)
-  if (restRow) {
-    s2.push(['', BOX_REST_NAME, '', '', '', '', '', '', cell(restRow.money, 'money'), restRow.said]);
-    matTotal += restRow.money;
-  }
-  if (s2.length > 1) {
-    s2.push([]);
-    s2.push([
-      cell('TOTAL', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
-      cell('', 'grand'), cell('', 'grand'), cell('', 'grand'), cell('', 'grand'),
-      cell(H.moneyShows(matTotal) ? matTotal : null, 'moneyGrand'), cell('', 'grand'),
-    ]);
-  }
-
-  // Sheet 3 — All Items: the flat model, for anyone doing their own analysis.
-  // Its numbers are already the export's -- the desktop's own All Items
-  // numbers (round(v, 4), round(rate, 4), round(qty * rate, 2)) -- and a
-  // quantity is under General, as the desktop's is: '20' bare, '3.125' to its
-  // places. The money shows its own places too (round(rate, 4) as $0.125).
-  const s3 = [CSV_COLUMNS.map(c => cell(c, 'header'))];
-  for (const r of rows) {
-    s3.push(CSV_COLUMNS.map(k => {
-      const v = r[k];
-      if (v === null || v === undefined) return '';
-      if (k === 'ItemTotalCost') return cell(v, 'money');
-      // (a counted nail line's price per nail has up to 6 places: shown to them)
-      if (k === 'ItemUnitCost') return cell(v, pyRound(v, 4) === v ? 'money4' : 'money6');
-      if (typeof v === 'number') return cell(v, 'general');
-      return v;
-    }));
-  }
-
   // The takeoff it is of, in the workbook's own title and every sheet's
   // printed header (the desktop's wb.properties.title and oddHeader): no
   // cell, row or column is added, so nothing pointed at the cells shifts.
-  const blob = writeWorkbook([
-    { name: 'Takeoff', rows: s1, cols: [34, 12, 14, 18, 12, 11, 8, 11, 12, 40], freeze: 4 },
-    { name: 'Materials', rows: s2, cols: [30, 30, 14, 18, 16, 11, 8, 11, 12, 34], freeze: 1 },
-    { name: 'All Items', rows: s3, cols: [30, 40, 14, 12, 18, 16, 11, 11, 11, 11, 11, 11, 12], freeze: 1 },
-  ], tl ? { title: `Takeoff: ${tl.label}`, header: `Takeoff: ${tl.label}` } : null);
+  const blob = writeWorkbook(sheets, tl ? { title: `Takeoff: ${tl.label}`, header: `Takeoff: ${tl.label}` } : null);
   download(blob, fileName(project, tl, 'xlsx'));
 }
 

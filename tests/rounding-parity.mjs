@@ -75,7 +75,7 @@ import { ToolController, pitchLabel, TILE_PATTERNS } from '../js/tools/controlle
 import { ZoomFloor } from '../js/render/zoom-floor.js';
 import { Viewport } from '../js/render/viewport.js';
 import * as Reports from '../js/ui/reports.js';
-import { cell as xlsxCell, STYLES } from '../js/core/xlsx.js';
+import { styleOf } from '../js/core/xlsx.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const run = promisify(execFile);
@@ -223,44 +223,20 @@ const PANEL_EXCLUDED = (() => {
   return new Function(`return ${line.slice(line.indexOf('new Set'), line.lastIndexOf(';'))};`)();
 })();
 
-// ── the workbook, lifted by text ──────────────────────────────────────────
-// exportWorkbook and the helpers it calls, run on the REAL collectItems /
-// collectRows and xlsx.js's cell; what it would write is caught. The lift is
-// a closure: every bare call in the lifted text is a lifted function, a name
-// handed in, or a JavaScript builtin -- checked before it runs.
-const CSV_COLUMNS = (() => {
-  const a = REPORTS.indexOf('const CSV_COLUMNS = [');
-  const b = REPORTS.indexOf('];', a);
-  // eslint-disable-next-line no-new-func
-  return new Function(`return ${REPORTS.slice(a + 'const CSV_COLUMNS = '.length, b + 1)};`)();
-})();
-const WB_LIFTED = ['round4', 'gNumber', 'takeoffQtyCell', 'exportWorkbook'];
-// (poolPlanOf is the real one: which names share nail boxes is decided once
-// over the job, desktop 3.10; reportTakeoff, nothingWords and fileName name the takeoff a job of
-// several is reported in -- tests/takeoff-lists-outputs.mjs holds them; here
-// the real reportTakeoff, and the name and the empty words stand in)
-const WB_SCOPE = ['collectItems', 'collectRows', 'D', 'cell', 'writeWorkbook', 'download', 'baseName',
-  'pyRound', 'pyG', 'CSV_COLUMNS', 'reportTakeoff', 'nothingWords', 'fileName', 'H', 'poolPlanOf'];
-const WB_TEXT = WB_LIFTED.map(n => fnText(REPORTS, n)).join('\n');
-{
-  const builtins = new Set(['Number', 'String', 'Boolean', 'Object', 'Array', 'Math', 'Blob', 'if', 'for',
-    'switch', 'return', 'function', 'while', 'catch', 'await', 'async']);
-  const code = WB_TEXT.split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
-  const loose = [...new Set([...code.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g)].map(x => x[1]))]
-    .filter(n => !WB_LIFTED.includes(n) && !WB_SCOPE.includes(n) && !builtins.has(n));
-  ok('the workbook lift is a closure (every bare call is lifted, handed in or a builtin)', !loose.length,
-    `not provided: ${loose.join(', ')}`);
-}
+// ── the workbook ──────────────────────────────────────────────────────────
+// The sheets exportWorkbook writes, cell for cell: reports.js's own
+// workbookSheets (round R5b: the desktop's three sheets with the money kept),
+// run on the REAL collectItems / collectRows and xlsx.js's cell -- what
+// exportWorkbook hands writeWorkbook, nothing lifted or copied.
 async function workbookOf(project) {
-  let sheets = null;
-  // eslint-disable-next-line no-new-func
-  const exportWorkbook = new Function(...WB_SCOPE, `${WB_TEXT}\nreturn exportWorkbook;`)(
-    Reports.collectItems, Reports.collectRows, { alertDialog: async () => {} }, xlsxCell,
-    s => { sheets = s; return null; }, () => {}, () => 'job', P.pyRound, P.pyG, CSV_COLUMNS,
-    Reports.reportTakeoff, () => 'No measurements found.', () => 'job.xlsx', H, Reports.poolPlanOf);
-  await exportWorkbook(project, i => `X${i + 1}.0`);
-  return sheets;
+  return Reports.workbookSheets(project, i => `X${i + 1}.0`);
 }
+/** An item's or a line's row (a band is one merged cell; the rows under the
+ *  desktop's start after a blank one): [index, row] of every such row. */
+const lineRows = sh => {
+  const end = sh.rows.findIndex((r, i) => i > 0 && r.length === 0);
+  return sh.rows.slice(0, end < 0 ? undefined : end).map((r, i) => [i, r]).filter(([i, r]) => i > 0 && r.length > 1);
+};
 /** A number format's [prefix, commas, fewest places, most places]:
  *  '"$"#,##0.00##' is ['$', true, 2, 4], '0.00' is ['', false, 2, 2]. */
 function formatPlaces(fmt) {
@@ -314,7 +290,7 @@ const pythonShows = (v, fmt) => {
   return `${v < 0 ? '-' : ''}${pre}${dropZeros(P.pyFixed(Math.abs(v), most, commas), fewest)}`;
 };
 /** A workbook cell, as Excel shows it under its own style. */
-const shownIn = c => excelShows(c.v, STYLES[c.s] && STYLES[c.s].numFmt);
+const shownIn = c => excelShows(c.v, styleOf(c.s).numFmt);
 
 // Declared divergences from the desktop's workbook, each CHECKED TO STILL BE
 // THERE: one that goes away fails until it is dropped from this list.
@@ -592,8 +568,14 @@ async function checkCases(truth, label) {
           measurements: { [key]: [JSON.parse(JSON.stringify(m))] }, pageCount: 1 });
         const tk = sheets.find(s => s.name === 'Takeoff');
         const mats = sheets.find(s => s.name === 'Materials');
-        const shows = (what, row, want) => {
-          const c = row && row[5];
+        const shows = (what, row, want, col = 5) => {
+          const c = row && row[col];
+          // a line priced per its item's quantity: the desktop's own text,
+          // "12.5  (0.5 per sq ft)" -- its quantity leads it
+          if (c && typeof c === 'object' && typeof c.v === 'string' && c.v.includes('  (')) {
+            one(`${what} (per its item, as text)`, c.v.split('  (')[0], want);
+            return;
+          }
           if (!c || typeof c !== 'object' || typeof c.v !== 'number') {
             one(`${what}: a number cell`, JSON.stringify(c === undefined ? 'no row' : c), want);
             return;
@@ -606,9 +588,13 @@ async function checkCases(truth, label) {
           }
           one(what, got, want);
         };
-        shows(`${tag} Takeoff Qty`, tk.rows[4], w[0]);
-        w[1].forEach((want, i) => shows(`${tag} material ${i}: Takeoff Qty`, tk.rows[5 + i], want));
-        w[2].forEach((want, i) => shows(`${tag} material ${i}: Materials Qty`, mats && mats.rows[1 + i], want));
+        const tkRows = lineRows(tk).map(([, r]) => r);
+        const msRows = mats ? lineRows(mats).map(([, r]) => r) : [];
+        one(`${tag}: one item row and its lines on the Takeoff sheet, its lines on the Materials sheet`,
+          JSON.stringify([tkRows.length, msRows.length]), JSON.stringify([1 + w[1].length, w[2].length]));
+        shows(`${tag} Takeoff Qty`, tkRows[0], w[0]);
+        w[1].forEach((want, i) => shows(`${tag} material ${i}: Takeoff Qty`, tkRows[1 + i], want));
+        w[2].forEach((want, i) => shows(`${tag} material ${i}: Materials Total Qty`, msRows[i], want, 7));
         break;
       }
       case 'report_collect': {
@@ -739,7 +725,8 @@ if (!/\nfunction customScaleAnswer\(/.test(MAIN)) {
       .test(MAIN));
 }
 ok('the workbook rounds no rate, cost or total before it writes it (the user\'s rule: a number written as a '
-  + 'number stays a raw number)', !/cell\((?:round4|pyRound)\(/.test(fnText(REPORTS, 'exportWorkbook')));
+  + 'number stays a raw number)', ['workbookSheets', 'moneyCells'].every(f => fnText(REPORTS, f).includes('cell(')
+    && !/cell\((?:round4|pyRound)\(/.test(fnText(REPORTS, f))));
 
 // ── 2b. the workbook: what each cell holds, and what Excel shows of it ─────
 // exportWorkbook writes numbers AS numbers. A quantity is rounded before it
@@ -781,7 +768,8 @@ function parseCsv(text) {
   }
   return out;
 }
-const RAW_MONEY_COLS = [7, 8];          // Unit Cost, Total (Takeoff and Materials)
+// Rate, Total $ (the right end of the Takeoff and Materials sheets)
+const RAW_MONEY_COLS = { Takeoff: [9, 10], Materials: [10, 11] };
 async function checkWorkbook(truth, label) {
   const job = truth.cases.find(k => k.s === 'export_csv');
   if (!job) { ok(`${label}: the truth has the CSV job the workbook is checked on`, false); return; }
@@ -806,18 +794,20 @@ async function checkWorkbook(truth, label) {
         if (typeof c === 'number') one(`${sh.name} r${r} c${k}: a number with no style of its own`, c, 'a cell');
         return;
       }
-      const fmt = STYLES[c.s] && STYLES[c.s].numFmt;
+      const fmt = styleOf(c.s).numFmt;
       if (fmt === undefined) { generalShows(c.v); return; }        // General: its own digits
       if (!formatPlaces(fmt)) { one(`${sh.name} r${r} c${k} (${c.v}): format ${fmt}`, String(fmt), 'a 0.00 / #,##0 format'); return; }
-      if (sh.name !== 'All Items' && RAW_MONEY_COLS.includes(k)) return;
+      if ((RAW_MONEY_COLS[sh.name] || []).includes(k)) return;
       one(`${sh.name} r${r} c${k} (${c.v} as ${fmt}): Excel shows what Python does`, excelShows(c.v, fmt), pythonShows(c.v, fmt));
     }));
   }
 
-  // the Takeoff sheet: each line's rate and cost the report's own numbers, raw,
-  // and GRAND TOTAL the Estimate Summary's own figure, to the cent (his
-  // decision 2026-12-06: Excel showed $15.63 where the Estimate printed
-  // $15.62), within a cent of the Total cells above it
+  // the Takeoff sheet: each item's and line's rate and cost the report's own
+  // numbers, raw (the report's lines with money, each on a row of its own;
+  // the sheet is in the desktop's order, so compared as a set), and GRAND
+  // TOTAL the Estimate Summary's own figure, to the cent (his decision
+  // 2026-12-06: Excel showed $15.63 where the Estimate printed $15.62),
+  // within a cent of the Total $ cells above it
   const items = Reports.collectItems(project, i => `X${i + 1}.0`);
   const lines = [];
   for (const it of items) {
@@ -825,38 +815,39 @@ async function checkWorkbook(truth, label) {
     for (const mat of it.materials) lines.push([mat.rate, mat.cost]);
   }
   const held = c => (isNum(c) ? c.v : 0);
+  const withMoney = pairs => pairs.filter(([a, b]) => a || b).map(x => JSON.stringify(x)).sort();
   const tk = sheet('Takeoff');
-  const tkRows = tk ? tk.rows.slice(4, 4 + lines.length) : [];
-  one('Takeoff: each line\'s Unit Cost and Total hold the report\'s rate and cost, as they are',
-    JSON.stringify(tkRows.map(row => [held(row[7]), held(row[8])])), JSON.stringify(lines));
-  // (every Total cell between the header and GRAND TOTAL: the lines, and the
-  // row charging the rest of the counted nails' whole boxes when there is one)
+  const tkRows = tk ? lineRows(tk).map(([, r]) => r) : [];
+  one('Takeoff: each item\'s and line\'s Rate and Total $ hold the report\'s rate and cost, as they are',
+    JSON.stringify(withMoney(tkRows.map(row => [held(row[9]), held(row[10])]))), JSON.stringify(withMoney(lines)));
+  // (every Total $ cell between the head row and GRAND TOTAL: the lines, and
+  // the row charging the rest of the counted nails' whole boxes when there is one)
   let sum = 0;
-  for (const row of tk ? tk.rows.slice(4, -1) : []) if (isNum(row[8])) sum += row[8].v;
+  for (const row of tk ? tk.rows.slice(1, -1) : []) if (isNum(row[10])) sum += row[10].v;
   const grandRow = tk ? tk.rows[tk.rows.length - 1] : [];
   one("Takeoff: GRAND TOTAL is the Estimate's own figure (H.grandMoney, the Items footer's), to the cent",
-    held(grandRow[8]), H.grandMoney(items, Reports.poolPlanOf(project)));
-  one('...within a cent of the Total cells above it (a section of parts of a cent rounds as it prints)',
-    Math.abs(held(grandRow[8]) - sum) <= 0.01 + 1e-9, true);
+    held(grandRow[10]), H.grandMoney(items, Reports.poolPlanOf(project)));
+  one('...within a cent of the Total $ cells above it (a section of parts of a cent rounds as it prints)',
+    Math.abs(held(grandRow[10]) - sum) <= 0.01 + 1e-9, true);
   const rest = H.wholeBoxRest(items, Reports.poolPlanOf(project));
   one('...and within a cent of the report\'s lines with the rest of the whole boxes',
-    Math.abs(held(grandRow[8]) - (lines.reduce((s, [, c]) => s + c, 0)
+    Math.abs(held(grandRow[10]) - (lines.reduce((s, [, c]) => s + c, 0)
       + (rest && Math.abs(rest.money) > 0.004 ? rest.money : 0))) <= 0.01 + 1e-9, true);
   let tie = 0;
   for (const row of tkRows) {
-    if (isNum(row[8]) && excelShows(row[8].v, STYLES[row[8].s].numFmt) !== H.money(row[8].v)) tie += 1;
+    if (isNum(row[10]) && excelShows(row[10].v, styleOf(row[10].s).numFmt) !== H.money(row[10].v)) tie += 1;
   }
   knownSeen.rawMoney += tie;          // KNOWN.rawMoney: a cent tie Excel shows its own way
 
   // the Materials sheet: its lines the report's materials, and TOTAL their sum
   const ms = sheet('Materials');
   const mats = items.flatMap(it => it.materials.map(mat => [mat.rate, mat.cost]));
-  const msRows = ms ? ms.rows.slice(1, 1 + mats.length) : [];
-  one('Materials: each line\'s Unit Cost and Total hold the report\'s, as they are',
-    JSON.stringify(msRows.map(row => [held(row[7]), held(row[8])])), JSON.stringify(mats));
+  const msRows = ms ? lineRows(ms).map(([, r]) => r) : [];
+  one('Materials: each line\'s Rate and Total $ hold the report\'s, as they are',
+    JSON.stringify(withMoney(msRows.map(row => [held(row[10]), held(row[11])]))), JSON.stringify(withMoney(mats)));
   let msum = 0;
-  for (const row of ms ? ms.rows.slice(1, -1) : []) if (isNum(row[8])) msum += row[8].v;
-  one('Materials: TOTAL is the sum of the Total cells above it', ms ? held(ms.rows[ms.rows.length - 1][8]) : null, msum);
+  for (const row of ms ? ms.rows.slice(1, -1) : []) if (isNum(row[11])) msum += row[11].v;
+  one('Materials: TOTAL is the sum of the Total $ cells above it', ms ? held(ms.rows[ms.rows.length - 1][11]) : null, msum);
 
   // the All Items sheet: the desktop's own export numbers, cell for cell (its
   // CSV, the same rows), a quantity under General as the desktop's is
@@ -866,12 +857,12 @@ async function checkWorkbook(truth, label) {
   const NUMERIC = ['ItemArea', 'ItemDistance', 'ItemCount', 'ItemUnitCost', 'ItemTotalCost'];
   for (let r = 1; all && r < Math.min(all.rows.length, csv.length); r += 1) {
     for (const col of NUMERIC) {
-      const k = CSV_COLUMNS.indexOf(col);
+      const k = all.rows[0].findIndex(h => h && h.v === col);
       const c = all.rows[r][k];
       const want = csv[r][csv[0].indexOf(col)];
       if (want === '') { one(`All Items r${r} ${col}: empty, as the desktop's`, isNum(c) ? c.v : '', ''); continue; }
       one(`All Items r${r} ${col}: the desktop's number`, isNum(c) ? c.v : null, Number(want));
-      if (!col.endsWith('Cost')) one(`All Items r${r} ${col}: under General, as the desktop's`, isNum(c) ? c.s : '', 'general');
+      if (!col.endsWith('Cost')) one(`All Items r${r} ${col}: under General, as the desktop's`, isNum(c) ? styleOf(c.s).numFmt : 'no number', undefined);
     }
   }
   checks += n;
