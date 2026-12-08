@@ -1635,7 +1635,7 @@ const CANCEL_JOB = { 0: [
   // eslint-disable-next-line no-new-func
   const footPlanNow = new Function('poolPlanOf', `return function ${ITEMS_SRC.slice(fp0 + 2, fp1 + 4)};`)(R.poolPlanOf);
   ok('the Items footer prints its money by moneyShows, the GRAND TOTAL\'s rule',
-    ITEMS_SRC.includes("import { unitTotals, moneyShows } from './report-html.js';\n")
+    /import \{ unitTotals, moneyShows(, \w+)* \} from '\.\/report-html\.js';\n/.test(ITEMS_SRC)
     && /this\.footEl\.textContent = lead \+ \(!pairs\.length \? `0 items {3}· {3}\$\{money\(cost\)\}`\n {6}: moneyShows\(cost\)\n/.test(ITEMS_SRC)
     // (nothing listed reaches its "0 items" words only with money to say)
     && ITEMS_SRC.includes('    if (!pairs.length && !moneyShows(cost)) { clear(); return; }\n'));
