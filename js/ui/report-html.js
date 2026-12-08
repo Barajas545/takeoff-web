@@ -166,7 +166,11 @@ export function countedIn(entries, mats = false) {
  */
 export function unitTotals(entries, boxed = false, mats = false, boxLines = null, awayTo = '',
   boxGroups = null, plan = null) {
-  const tot = {};
+  // a Map, as the desktop's dict, keeps the order the units came in: a
+  // plain object puts a unit of digits ('12', from a hand-edited item not
+  // on a sheet) before every other, and equal totals then printed in
+  // another order than the desktop's
+  const tot = new Map();
   const here = countedIn(entries, mats);
   // the job's boxes are shared only where the price matches (desktop
   // 3.10): the box price, the nail and the cost type go with every line
@@ -183,13 +187,13 @@ export function unitTotals(entries, boxed = false, mats = false, boxLines = null
     // total, as the desktop's does
     if (e.unit === undefined || e.unit === null) continue;
     const u = String(e.unit);
-    tot[u] = (tot[u] || 0) + (Number(e.qty) || 0);
+    tot.set(u, (tot.get(u) || 0) + (Number(e.qty) || 0));
   }
   let tail = '';
   if (counted.length && boxed) {
     // `plan`: the job's (jobPoolPlan), as every report boxes them
     for (const grp of boxGroups ? boxGroups.map(g => g.map(poolEntry)) : [counted]) {
-      for (const r of jobBoxMoney(grp, plan)) tot.BOX = (tot.BOX || 0) + r.boxes;
+      for (const r of jobBoxMoney(grp, plan)) tot.set('BOX', (tot.get('BOX') || 0) + r.boxes);
     }
   } else if (counted.length) {
     tail = `${countWords(counted.reduce((n, c) => n + c[2], 0))} nails & screws counted`;
@@ -198,7 +202,7 @@ export function unitTotals(entries, boxed = false, mats = false, boxLines = null
     tail = `${countWords(away.reduce((n, a) => n + (Number(a.qty) || 0), 0))} nails & `
       + `screws counted, boxed in the ${awayTo} total`;
   }
-  let s = Object.entries(tot)
+  let s = [...tot]
     .sort((a, b) => b[1] - a[1])
     .map(([u, v]) => `${fmtQty(v)} ${u}`)
     .join('   ·   ');

@@ -1097,6 +1097,15 @@ def run_corpus():
     ents = [{"qty": 12.25, "unit": "sq ft"}, {"qty": 0.125, "unit": "LF"},
             {"qty": 3.0, "unit": "EA"}, {"qty": 1000.375, "unit": "sq ft"}]
     case("_unit_totals", [ents], NS["ReportCenterDialog"]._unit_totals(ents))
+    # equal totals keep the order their units came in (the desktop's dict):
+    # a unit of digits, from a hand-edited item not on a sheet, is not put
+    # first; a blank unit (one of spaces, stripped) is a unit
+    for ents in ([{"qty": 1.0, "unit": "EA"}, {"qty": 1.0, "unit": "12"},
+                  {"qty": 1.0, "unit": ""}, {"qty": 2.0, "unit": "0"},
+                  {"qty": 1.0, "unit": "sq ft"}, {"qty": 1.0, "unit": "7"}],
+                 [{"qty": 2.5, "unit": ""}, {"qty": 2.5, "unit": "100"},
+                  {"qty": 2.5, "unit": "BOX"}, {"qty": 2.5, "unit": "each"}]):
+        case("_unit_totals", [ents], NS["ReportCenterDialog"]._unit_totals(ents))
     # money, the report's
     for v in [0.125, 0.375, 1234.625, 1.005, 2.675, -0.125, 1e21, 999999.995,
               1234567.125, 0.005, 10.0]:
