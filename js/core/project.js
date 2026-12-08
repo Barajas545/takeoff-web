@@ -34,7 +34,7 @@ import { setTakeoffList, takeoffListOf, WEB_TAKEOFF } from './takeoff-lists.js';
 import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.js';
 import {
   setWorkArea, workAreaOf, sheetLabelRaw, sheetDeleteJudge,
-  dropWorkAreaTags, restampSheetLabels, areaRecords,
+  dropWorkAreaTags, restampSheetLabels, areaRecords, newWorkAreaFor, areasTouched,
 } from './work-areas.js';
 
 export { STANDALONE_PAGE };
@@ -153,7 +153,18 @@ function stripRuntimeKeys(store, keepPpf = null) {
 export class Project extends EventTarget {
   constructor() {
     super();
+    // The work area he is in (desktop 3.11 work areas, v37): VIEW state,
+    // owned by the canvas (ToolController.activeWorkArea) and only READ
+    // here -- by the two writers, which file new work in it, and by every
+    // undo level, which remembers where it was made. Never saved, never in
+    // a snapshot. A Project with no canvas is in no area.
+    this.workAreaNow = () => '';
     this.reset();
+  }
+
+  /** The area he is in now ('' none): the canvas's answer, never a throw. */
+  _areaNow() {
+    try { return String(this.workAreaNow() || ''); } catch { return ''; }
   }
 
   reset() {
@@ -469,6 +480,11 @@ export class Project extends EventTarget {
     let created = null;
     this.transact(label, () => {
       created = { visible: true, ...annot, _uid: newId('a') };
+      // ...filed in the work area he is in, on its sheet (desktop
+      // _add_annotation; a callout pin or an overlay picture never carries
+      // one: setWorkArea pops it). Written, never kept from the dict.
+      setWorkArea(created, newWorkAreaFor(this.metadata, this.pageCount, this._areaNow(),
+        pageKey, STANDALONE_PAGE));
       this.annotationsOn(pageKey).push(created);
     });
     this.emit('annotations-changed', { pageKey });
@@ -511,6 +527,12 @@ export class Project extends EventTarget {
       // tag at all (desktop _add_measurement stamping the active takeoff). A
       // dict copied from another takeoff's item does not carry it in.
       setTakeoffList(created, WEB_TAKEOFF);
+      // ...and in the work area he is in (desktop _add_measurement /
+      // add_standalone): set on its sheet or on no sheet, popped otherwise
+      // and on a callout pin -- set-or-pop, so a dict copied from an area's
+      // item does not carry its tag into another view (heal rules 2-6).
+      setWorkArea(created, newWorkAreaFor(this.metadata, this.pageCount, this._areaNow(),
+        pageKey, STANDALONE_PAGE));
       created._uid = created._uid || newId('m');
       list.push(created);
     });
@@ -999,14 +1021,19 @@ export class Project extends EventTarget {
    * so a compound edit built from smaller ones lands on the undo stack once.
    */
   transact(label, fn) {
-    if (this._txDepth === 0) this._txSnapshot = this.snapshot();
+    if (this._txDepth === 0) {
+      this._txSnapshot = this.snapshot();
+      this._txArea = this._areaNow();
+    }
     this._txDepth += 1;
     try {
       return fn();
     } finally {
       this._txDepth -= 1;
       if (this._txDepth === 0) {
-        this._undo.push({ label, state: this._txSnapshot });
+        // The level remembers the work area it was made in (desktop
+        // _note_made_in): an undo of it from elsewhere goes there.
+        this._undo.push({ label, state: this._txSnapshot, area: this._txArea });
         if (this._undo.length > UNDO_DEPTH) this._undo.shift();
         this._redo.length = 0;
         this._txSnapshot = null;
@@ -1025,8 +1052,9 @@ export class Project extends EventTarget {
    * _undo bypassed it, and a long editing session grew the stack without
    * bound, every entry a full clone of the project.
    */
-  pushUndo(label, state) {
-    this._undo.push({ label, state });
+  pushUndo(label, state, { area } = {}) {
+    // made where he is now, unless the caller took the picture elsewhere
+    this._undo.push({ label, state, area: area === undefined ? this._areaNow() : String(area || '') });
     if (this._undo.length > UNDO_DEPTH) this._undo.shift();
     this._redo.length = 0;
     this.markDirty();
@@ -1048,7 +1076,9 @@ export class Project extends EventTarget {
   undo() {
     const step = this._undo.pop();
     if (!step) return false;
-    const back = { label: step.label, state: this.snapshot(), booking: step.booking };
+    const back = { label: step.label, state: this.snapshot(), booking: step.booking,
+      area: step.area };
+    const touched = this._areasTouchedBy(step);
     this._redo.push(back);
     const scales = this._scalesNow();
     this._restoreKeepingBook(step, 'undo');
@@ -1065,13 +1095,16 @@ export class Project extends EventTarget {
     // or they keep showing the scale the sheet no longer has -- and picking
     // that scale again would fire no change, so it could not be asked for.
     if (this._scalesNow() !== scales) this.emit('scale-changed', { undo: true });
+    this.emit('undo-area', { direction: 'undo', touched, madeIn: step.area ?? null });
     return true;
   }
 
   redo() {
     const step = this._redo.pop();
     if (!step) return false;
-    const back = { label: step.label, state: this.snapshot(), booking: step.booking };
+    const back = { label: step.label, state: this.snapshot(), booking: step.booking,
+      area: step.area };
+    const touched = this._areasTouchedBy(step);
     this._undo.push(back);
     const scales = this._scalesNow();
     this._restoreKeepingBook(step, 'redo');
@@ -1082,7 +1115,26 @@ export class Project extends EventTarget {
     this.emit('items-changed', {});
     this.emit('pages-changed', {});
     if (this._scalesNow() !== scales) this.emit('scale-changed', { redo: true });
+    this.emit('undo-area', { direction: 'redo', touched, madeIn: step.area ?? null });
     return true;
+  }
+
+  /**
+   * The work areas whose work an undo or redo of `step` changes (desktop
+   * _areas_touched): read BEFORE its picture is put back. null when the job
+   * has no work areas and he is in none -- nothing is followed then (and no
+   * store is scanned). Said after the step as 'undo-area' {direction,
+   * touched, madeIn}: the app follows it into (or out of) its area.
+   */
+  _areasTouchedBy(step) {
+    try {
+      const recs = this.metadata.work_areas;
+      if (!this._areaNow() && !(Array.isArray(recs) && areaRecords(this.metadata).length)) return null;
+      return areasTouched(this.measurements, this.annotations,
+        step.state.measurements, step.state.annotations);
+    } catch {
+      return null;
+    }
   }
 
   // ── which drawing counts, across an undo ────────────────────────────
