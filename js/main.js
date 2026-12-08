@@ -175,6 +175,7 @@ let waEntering = false;      // enterWorkArea is turning to the area's sheet
 let waView = null;           // the view Leave puts back {page, rev, view}
 let waDropped = null;        // the area a sheet delete took {id, label, sheet}
 let waPageOp = false;        // a sheet op (Delete Sheet) moved the page
+let waLayoutHold = false;    // inside a sheet op: its check waits for its sentence
 
 const controller = new ToolController({
   canvas, viewport,
@@ -6177,20 +6178,29 @@ async function addBlankSheet() {
   // On an empty project there is no "after the current sheet" — index 0 is
   // the only place it can go, and currentPage is still 0 from the reset.
   const at = app.pages.pageCount ? app.currentPage + 1 : 0;
-  app.pages.addPage({ kind: 'png', data: png, width: c.width, height: c.height }, at);
-  app.project.notePagesInserted(at, 1);
-  // The preview's crops are keyed by page index, and every index after
-  // this one has just moved.
-  calloutPreview.clearCache();
-  if (spec.label) app.project.setPageLabel(at, spec.label);
-  if (spec.name) app.project.setPageName(at, spec.name);
-  c.width = c.height = 0;
-  // Added from the start screen, the sheet is the job now: the start card
-  // comes down, as it does for a PDF, or it sits over the new sheet.
-  hideEmptyState();
-  thumbs.refresh(at);
-  await goToPage(at);
-  setStatus(`Added a blank ${spec.size[0]} sheet`);
+  // A sheet op: in a work area, the check that takes him out of it runs
+  // once, after this one's sentence (desktop _apply_page_layout).
+  waPageOp = !!controller.activeWorkArea;
+  waLayoutHold = true;
+  try {
+    app.pages.addPage({ kind: 'png', data: png, width: c.width, height: c.height }, at);
+    app.project.notePagesInserted(at, 1);
+    // The preview's crops are keyed by page index, and every index after
+    // this one has just moved.
+    calloutPreview.clearCache();
+    if (spec.label) app.project.setPageLabel(at, spec.label);
+    if (spec.name) app.project.setPageName(at, spec.name);
+    c.width = c.height = 0;
+    // Added from the start screen, the sheet is the job now: the start card
+    // comes down, as it does for a PDF, or it sits over the new sheet.
+    hideEmptyState();
+    thumbs.refresh(at);
+    await goToPage(at);
+    setStatus(`Added a blank ${spec.size[0]} sheet.`);
+  } finally {
+    waLayoutHold = false;
+    workAreaSheetCheck();
+  }
 }
 
 async function deleteCurrentPage() {
@@ -6255,18 +6265,27 @@ async function deleteCurrentPage() {
   const before = countingModel().countedQuantities();
   // In a work area on this sheet: the check after the turn says it went with
   // the sheet (desktop _wa_dropped), or that he is on another sheet now.
+  // The check runs ONCE, after the delete's own sentence and its turn
+  // (desktop _apply_page_layout: _wa_page_op, then the check queued), so it
+  // says why he left after "Deleted A2.", never before it or instead of it.
   const inArea = controller.activeWorkAreaRecord();
   if (inArea) waDropped = { id: inArea.area_id, label: inArea.label, sheet: askedSheet };
-  waPageOp = true;
-  app.pages.removePage(idx);
-  app.project.notePageRemoved(idx, { sizes: askedSizes });
-  const moved = takeoffMoveWords(before, countingModel().countedQuantities());
-  setStatus(`Deleted ${askedSheet}.`);
-  if (moved) sayPrice(`In your totals: ${moved}.`);
-  calloutPreview.clearCache();        // its crops are keyed by page index
-  thumbs.refresh(Math.min(idx, app.pages.pageCount - 1));
-  pageImage = null;
-  await goToPage(Math.min(idx, app.pages.pageCount - 1), { view: 'turn', chose });
+  waPageOp = !!controller.activeWorkArea;
+  waLayoutHold = true;
+  try {
+    app.pages.removePage(idx);
+    app.project.notePageRemoved(idx, { sizes: askedSizes });
+    const moved = takeoffMoveWords(before, countingModel().countedQuantities());
+    setStatus(`Deleted ${askedSheet}.`);
+    if (moved) sayPrice(`In your totals: ${moved}.`);
+    calloutPreview.clearCache();        // its crops are keyed by page index
+    thumbs.refresh(Math.min(idx, app.pages.pageCount - 1));
+    pageImage = null;
+    await goToPage(Math.min(idx, app.pages.pageCount - 1), { view: 'turn', chose });
+  } finally {
+    waLayoutHold = false;
+    workAreaSheetCheck();
+  }
 }
 
 async function reviewSheetLabels() {
@@ -6851,9 +6870,13 @@ async function enterWorkArea(aid, { say = true } = {}) {
       waView = { page: app.currentPage, rev: String(versionView.revId || ''), view: viewport.serialize() };
     }
     had = controller.dropTransientForWorkArea();
-    if (app.currentPage !== rec.page) await goToPage(rec.page, { version: '', view: 'turn' });
-    else if (!workAreaPaperOk()) await showSheetVersion(rec.page, '', { announce: false });
+    // A turn like any other (the newest drawing when Newest is on), then
+    // the sheet's own drawing only when the one up is other paper
+    // (desktop: go_to_page, then go_to_page_own_version if it cannot take
+    // off here).
+    if (app.currentPage !== rec.page) await goToPage(rec.page, { view: 'turn' });
     if (app.currentPage !== rec.page) return false;
+    if (!workAreaPaperOk()) await showSheetVersion(rec.page, '', { announce: false });
     had = controller.dropTransientForWorkArea() || had;
     controller.activeWorkArea = rec.area_id;
     frameWorkArea(rec);
@@ -6903,9 +6926,12 @@ function leaveWorkArea(why = null, { say = true, name = null } = {}) {
 
 /** The sheet on screen changed, or its drawing: out of the area when he is
  *  no longer on its sheet, on paper it fits, or it is gone. Not while an
- *  area is being entered. (desktop _work_area_sheet_check) */
+ *  area is being entered, nor inside a sheet op. (desktop
+ *  _work_area_sheet_check) */
 function workAreaSheetCheck() {
-  if (waEntering) return;
+  // not while an area is being entered, nor inside a sheet op (that one
+  // runs the check once, after its own sentence)
+  if (waEntering || waLayoutHold) return;
   const op = waPageOp;
   waPageOp = false;
   const aid = controller.activeWorkArea;

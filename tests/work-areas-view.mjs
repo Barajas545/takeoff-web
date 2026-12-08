@@ -749,6 +749,183 @@ if (await haveDesktopSource()) {
     [c.inView(lost), c.markInView(mark), c.inView(st), c.inListing(lost)], [false, true, true, false]);
 }
 
+// ── 11. main.js going in and out, BY BEHAVIOUR ────────────────────────────
+// main.js's own enterWorkArea, leaveWorkArea, workAreaSheetCheck,
+// followUndoArea, deleteCurrentPage and addBlankSheet, lifted by text and
+// run on a real Project and ToolController, with stand-ins only for the
+// window around them (the turn, the status line, the drawing's paper):
+// going in drops the armed count and turns the way every turn does (the
+// newest drawing; its own only on other paper), an area of another takeoff
+// is never entered, Leave puts back the view he had, an undo does not
+// follow into an area while a grid is being traced, a step erased in an
+// area remembers it, and a sheet op says why he left AFTER its own sentence.
+{
+  const MAIN = await readFile(path.join(ROOT, 'js', 'main.js'), 'utf8');
+  const lift = n => {
+    const at = [`\nasync function ${n}(`, `\nfunction ${n}(`].map(h => MAIN.indexOf(h)).find(i => i >= 0);
+    return at === undefined ? '' : MAIN.slice(at + 1, MAIN.indexOf('\n}\n', at) + 2);
+  };
+  const FNS = ['enterWorkArea', 'enterWorkAreaAsked', 'leaveWorkArea', 'workAreaSheetCheck', 'followUndoArea',
+    'deleteCurrentPage', 'addBlankSheet'];
+  ok('the main.js functions are found to lift', FNS.every(n => lift(n)), FNS.filter(n => !lift(n)).join(', '));
+  const SIZE = [2592, 1728];
+  function rigMain({ page = 0, records, measurements = {}, lists = null, labels = ['A1', 'A2', 'A3'] } = {}) {
+    const p = new Project();
+    const md = { page_labels: labels, pixels_per_foot: 50, dpi: 150, work_areas: structuredClone(records) };
+    if (lists) md.takeoff_lists = lists;
+    p.loadFrom({ metadata: md, annotations: {}, measurements: structuredClone(measurements),
+      pageCount: labels.length, revisionCounts: [] });
+    const statusEl = { textContent: '' };
+    const said = [];
+    const calls = [];
+    const app = { project: p, currentPage: page, settings: { get: () => false },
+      pages: { pageCount: labels.length, sources: labels.map(() => ({})),
+        removePage(i) { this.pageCount -= 1; this.sources.splice(i, 1); },
+        addPage(src, at) { this.pageCount += 1; this.sources.splice(at, 0, src); },
+        nativeSize: async () => ({ width: SIZE[0], height: SIZE[1] }) } };
+    const canvas = { addEventListener() {}, setPointerCapture() {}, releasePointerCapture() {},
+      style: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+    let view = { zoom: 1, at: 'start' };
+    const viewport = { zoom: 1, toScreen: (x, y) => [x, y], eventToPage: e => [e.clientX, e.clientY],
+      serialize: () => ({ ...view }), restore: v => { calls.push(['restore', v]); view = { ...v }; }, fit: () => false };
+    const controller = new ToolController({ canvas, viewport, project: p, currentPage: () => app.currentPage, host: {} });
+    const env = {
+      app, controller, viewport, versionView: { revId: '' }, waView: null, waDropped: null, waPageOp: false,
+      waEntering: false, waLayoutHold: false, paperOk: true,
+      $: id => (id === 'statusText' ? statusEl : null),
+      setStatus: t => { statusEl.textContent = t; said.push(['status', t]); },
+      sayToFinger: t => { statusEl.textContent = t; said.push(['toast', t]); },
+      sayPrice: t => said.push(['price', t]),
+      D: { confirmDialog: async () => true, alertDialog: async () => {},
+        showDialog: async () => ({ size: ['ARCH D', 24, 36], landscape: true, label: 'SK', name: '' }) },
+      document: { createElement: () => ({ width: 0, height: 0, getContext: () => ({ fillRect() {} }) }) },
+      canvasToPng: async () => new Uint8Array(8), hideEmptyState() {}, SHEET_SIZES: [],
+      pageFinalLabel: i => p.pageLabel(i), sheetWords: i => p.pageLabel(i) || 'this sheet',
+      isTakeoffItem: m => m.type === 'area', takeoffQuantityWords: () => '', takeoffMoveWords: () => '',
+      hiddenTakeoffsWords: () => '', takeoffNaming: () => null, leftByChoice: () => false,
+      countingModel: () => ({ countedQuantities: () => ({}) }),
+      calloutPreview: { clearCache() {} }, thumbs: { refresh() {} }, pageImage: null,
+      refreshWorkAreaViews() {}, frameWorkArea() {}, syncWorkAreaBar() {},
+      workAreaPaperOk: () => env.paperOk,
+      // the turn, as main.js's goToPage does it: the sheet changes, then the
+      // area check (the version shown is the turn's own business)
+      goToPage: async (i, o = {}) => { calls.push(['goToPage', i, o]); app.currentPage = i; env.workAreaSheetCheck(); },
+      showSheetVersion: async (...a) => { calls.push(['showSheetVersion', ...a]); env.paperOk = true; },
+      ...WA,
+    };
+    const body = FNS.map(n => lift(n)).join('\n');
+    // eslint-disable-next-line no-new-func
+    const fns = new Function('env', `with (env) { ${body}
+      return { ${FNS.join(', ')} }; }`)(env);
+    Object.assign(env, fns);
+    p.addEventListener('pages-changed', () => env.workAreaSheetCheck());     // syncVersionUi's first step
+    p.addEventListener('undo-area', ev => { void env.followUndoArea(ev.detail || {}); });
+    return { p, env, controller, app, said, calls, statusEl, fns, viewport };
+  }
+  const rec = (id, label, page, extra = {}) => ({ area_id: id, label, page, color: [1, 0, 0], list_id: '',
+    points: sq(100, 100, 800), ...extra });
+  const floor = (name, wa) => ({ type: 'area', name, points: sq(200, 200, 100), value: 1, visible: true,
+    ...(wa ? { work_area: wa } : {}) });
+  // going in: the turn every turn makes, the count put down
+  {
+    const r = rigMain({ page: 0, records: [rec('wa-k', 'Kitchen', 2)], measurements: { 2: [floor('Floor', 'wa-k')] } });
+    r.controller.armCount(null, { name: 'Outlets', unit: 'EA' });
+    const went = await r.fns.enterWorkArea('wa-k');
+    eq('going into an area on another sheet: in it, on its sheet', [went, r.controller.activeWorkArea, r.app.currentPage],
+      [true, 'wa-k', 2]);
+    eq('...the turn asks for no particular drawing (the newest, as every turn shows it)',
+      r.calls.filter(c => c[0] === 'goToPage').map(c => [c[1], c[2].version === undefined, c[2].view]), [[2, true, 'turn']]);
+    eq('...the drawing up fits the outline: its own drawing is not forced', r.calls.filter(c => c[0] === 'showSheetVersion'), []);
+    eq('...and the armed count is put down (an area\'s counts are its own)',
+      [r.controller.countSpec, r.controller.countNamed], [null, '']);
+    eq('...said in the desktop\'s words', r.said.at(-1), ['toast',
+      'Working in work area Kitchen (A3) — 1 item. The rest of the sheet is greyed and other work is hidden.']);
+  }
+  {
+    const r = rigMain({ page: 0, records: [rec('wa-k', 'Kitchen', 2)] });
+    r.env.goToPage = async (i, o = {}) => { r.calls.push(['goToPage', i, o]); r.app.currentPage = i; r.env.paperOk = false; };
+    await r.fns.enterWorkArea('wa-k');
+    eq('when the drawing the turn shows is on other paper: then its own drawing (desktop go_to_page_own_version)',
+      r.calls.map(c => c[0] === 'showSheetVersion' ? [c[0], c[1], c[2]] : [c[0], c[1]]),
+      [['goToPage', 2], ['showSheetVersion', 2, '']]);
+  }
+  {
+    const r = rigMain({ records: [rec('wa-d', 'Deck stairs', 0, { list_id: 'tl-d' })],
+      lists: [{ list_id: 'tl-d', label: 'Deck' }] });
+    eq('an area of another takeoff (the iPad shows Main) is never entered', [await r.fns.enterWorkArea('wa-d'),
+      r.controller.activeWorkArea], [false, '']);
+  }
+  // Leave puts back the view he had
+  {
+    const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)] });
+    await r.fns.enterWorkArea('wa-k');
+    r.viewport.restore({ zoom: 3, at: 'framed' });
+    r.calls.length = 0;
+    r.fns.leaveWorkArea();
+    eq('Leave (his choice) puts back the view he had before he went in', r.calls, [['restore', { zoom: 1, at: 'start' }]]);
+    eq('...and says the desktop\'s words', r.said.at(-1), ['toast',
+      'Left work area Kitchen — what you make in it shows only inside it. Double-tap inside it to go back.']);
+  }
+  // an undo does not follow while a grid is being traced; it does otherwise
+  {
+    const r = rigMain({ page: 0, records: [rec('wa-k', 'Kitchen', 1)], measurements: { 1: [floor('Floor', 'wa-k')] } });
+    await r.fns.enterWorkArea('wa-k');
+    r.p.updateItem(r.p.measurements[1][0]._uid, { name: 'Floor 2' });
+    r.fns.leaveWorkArea();
+    r.app.currentPage = 0;
+    r.controller.mode = 'grid';
+    r.controller.current = [[1, 1], [5, 5]];
+    await r.fns.followUndoArea({ direction: 'undo', touched: new Set(['wa-k']), madeIn: 'wa-k' });
+    eq('an undo made in an area does not take him there while a grid boundary is being traced',
+      [r.controller.activeWorkArea, r.app.currentPage], ['', 0]);
+    r.controller.current = [];
+    await r.fns.followUndoArea({ direction: 'undo', touched: new Set(['wa-k']), madeIn: 'wa-k' });
+    eq('...with nothing traced it follows into the area, and says so', [r.controller.activeWorkArea, r.app.currentPage],
+      ['wa-k', 1]);
+  }
+  // a step that erased in an area (pushUndo: the eraser, a reshape) remembers it
+  {
+    const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)] });
+    await r.fns.enterWorkArea('wa-k');
+    r.p.pushUndo('Erase', r.p.snapshot());
+    eq('a pushUndo level (the eraser, a reshape) made in an area remembers the area', r.p._undo.at(-1).area, 'wa-k');
+  }
+  // Delete Sheet in an area: the area goes with it, said AFTER "Deleted A2."
+  {
+    const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)], measurements: { 1: [floor('Floor', 'wa-k')] } });
+    await r.fns.enterWorkArea('wa-k');
+    const enterSaid = r.statusEl.textContent;
+    r.said.length = 0;
+    await r.fns.deleteCurrentPage();
+    const toasts = r.said.filter(x => x[0] === 'toast').map(x => x[1]);
+    eq('Delete Sheet in an area: out of it, one sentence after the delete\'s own',
+      toasts, ['Deleted A2. Sheet A2 was deleted, and work area Kitchen with it.']);
+    ok('...never the old status line (the sentence of going in) as its start', !toasts.some(t => t.includes(enterSaid)),
+      JSON.stringify(toasts));
+    eq('...and the status line ends holding it', r.statusEl.textContent,
+      'Deleted A2. Sheet A2 was deleted, and work area Kitchen with it.');
+    eq('...out of the area', r.controller.activeWorkArea, '');
+  }
+  // Add Blank Sheet in an area: a sheet op too
+  {
+    const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)] });
+    await r.fns.enterWorkArea('wa-k');
+    r.said.length = 0;
+    await r.fns.addBlankSheet();
+    eq('Add Blank Sheet in an area: out of it, said after the sheet op\'s own sentence',
+      r.said.filter(x => x[0] === 'toast').map(x => x[1]),
+      ['Added a blank ARCH D sheet. You are on sheet SK now, so you left work area Kitchen — double-tap inside it on A2 to go back.']);
+  }
+  // a page turn by his choice: 'sheet' words, at once
+  {
+    const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)] });
+    await r.fns.enterWorkArea('wa-k');
+    await r.env.goToPage(0, { view: 'turn' });
+    eq('turning to another sheet: out of the area, in the turn\'s words', [r.controller.activeWorkArea, r.said.at(-1)[1]],
+      ['', 'You went to sheet A1, so you left work area Kitchen. Double-tap inside it on A2 to go back.']);
+  }
+}
+
 // ── 9. main.js wires it ───────────────────────────────────────────────────
 {
   const src = await readFile(path.join(ROOT, 'js', 'main.js'), 'utf8');
@@ -772,7 +949,7 @@ if (await haveDesktopSource()) {
     && /case 'work-area-faded': setWorkAreaRest\(!app\.settings\.get\('work_area_show_rest'\)\); break;/.test(src));
   const ent = body('enterWorkArea');
   ok('going in: no undo level, no unsaved mark (no transact, no markDirty)', ent && !/transact|markDirty|_dirty/.test(ent));
-  ok('...turns to the area\'s own drawing and frames the outline', /goToPage\(rec\.page, \{ version: '',/.test(ent) && /frameWorkArea\(rec\)/.test(ent));
+  ok('...turns to the area\'s sheet as any turn does, and frames the outline', /goToPage\(rec\.page, \{ view: 'turn' \}\)/.test(ent) && /frameWorkArea\(rec\)/.test(ent));
   ok('...says the desktop\'s words', /enterWords\(/.test(ent));
   const lv = body('leaveWorkArea');
   ok('leaving: no undo level, no unsaved mark', lv && !/transact|markDirty|_dirty/.test(lv) && /leaveWords\(/.test(lv));

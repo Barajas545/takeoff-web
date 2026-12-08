@@ -601,7 +601,9 @@ try {
       // main.js's work-area imports (v37 R1): Delete Sheet's words, its judge and the true sizes
       workAreaPageWords, sheetDeleteJudge, workAreaDeleteSizes,
       // (v37 R6: Delete Sheet notes the work area he is in; here he is in none)
-      controller: { activeWorkAreaRecord: () => null }, waDropped: null, waPageOp: false,
+      controller: { activeWorkAreaRecord: () => null, activeWorkArea: '' }, waDropped: null, waPageOp: false,
+      // (R6a: a sheet op holds the area check and runs it once after its sentence)
+      waLayoutHold: false, workAreaSheetCheck() {},
     };
     const body = MAIN_FNS.map((n, i) => `const ${n} = (${texts[i]});`).join('\n');
     // eslint-disable-next-line no-new-func

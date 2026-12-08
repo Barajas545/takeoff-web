@@ -618,7 +618,9 @@ if (!(await haveDesktopSource())) {
     pageFinalLabel: i => p.pageLabel(i), leftByChoice: () => false, calloutPreview: { clearCache() {} },
     thumbs: { refresh() {} }, pageImage: null, goToPage: async () => {},
     // (v37 R6: Delete Sheet notes the work area he is in; here he is in none)
-    controller: { activeWorkAreaRecord: () => null }, waDropped: null, waPageOp: false,
+    controller: { activeWorkAreaRecord: () => null, activeWorkArea: '' }, waDropped: null, waPageOp: false,
+    // (R6a: a sheet op holds the area check and runs it once after its sentence)
+    waLayoutHold: false, workAreaSheetCheck() {},
   });
   const run = async (p, page, revId, fn, ...args) => {
     const env = envOf(p, page, revId);
