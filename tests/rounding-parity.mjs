@@ -208,7 +208,7 @@ const FOOTER_COST = (() => {
   if (!ITEMS.includes('    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),\n')
     || !ITEMS.includes('    this._model = this.host.counting?.() || new CountingModel({\n'
       + '      metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount });\n')
-    || !ITEMS.includes("import { footMoney, poolPlanOf } from './reports.js';\n")) throw new Error('the footer\'s money moved');
+    || !ITEMS.includes("import { footMoney, poolPlanOf, filterPasses } from './reports.js';\n")) throw new Error('the footer\'s money moved');
   return (project, items) => Reports.footMoney(project, items, { model: new C.CountingModel({
     metadata: project.metadata, measurements: project.measurements, pageCount: project.pageCount }) });
 })();
@@ -701,7 +701,10 @@ ok('the zoom readout is the zoom floor\'s label() (main.js drawFrame)',
 // TOTAL's rule: a credit prints, exactly zero does not)
 ok('the footer\'s totals are report-html\'s unitTotals, its money the panel\'s own',
   /import \{ unitTotals, moneyShows \} from '\.\/report-html\.js';/.test(ITEMS) && /\$\{money\(cost\)\}/.test(ITEMS)
-  && /\(moneyShows\(cost\)\n/.test(ITEMS));
+  // (nothing listed but lines filed on the floor or group: "0 items" and
+  // their money, reached only when moneyShows says it prints -- v37 R4)
+  && /\(!pairs\.length \? `0 items {3}· {3}\$\{money\(cost\)\}`\n {6}: moneyShows\(cost\)\n/.test(ITEMS)
+  && ITEMS.includes('    if (!pairs.length && !moneyShows(cost)) { clear(); return; }\n'));
 // A rounded text never feeds back into a stored figure: the Custom… scale
 // box shows the sheet's scale to 2 places, and OK on that text as shown
 // changes nothing (16.125 px/ft stays 16.125, not the 16.12 on screen).
