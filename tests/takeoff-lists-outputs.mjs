@@ -39,7 +39,9 @@
 //        printed them in the desktop 3.11's own words and markup; REBASED
 //        ONCE there, deliberately: they are now R5a's (R5A, read out of
 //        history the same way), character for character with nothing
-//        taken out or put in order.
+//        taken out or put in order -- but for the one change made to every
+//        page since, put into R5a's page and counted: the page's font names
+//        system-ui, sans-serif after Segoe UI.
 //   T12d the job-wide canary: after a Count this version on a sheet holding
 //        a Deck run, a Delete sheet holding a Deck master (its run promoted),
 //        a canvas delete of a Main run and the Undo of a booking, the desktop
@@ -485,13 +487,21 @@ if (v31) {
   // band, row, heading, column or table -- which holds more than the check
   // it replaces.
   const pR5 = r5a ? await fresh({ mods: r5a, edit: pricedMain }) : null;
+  // The one change made to every page since R5a, put into R5a's page and
+  // counted (once a page, never more): the page's font names the device's
+  // sans-serif after Segoe UI, which an iPad does not have (R5a's review,
+  // P1: a page naming only Segoe UI printed in Times there)
+  const R5A_FONT = 'style="font-family:\'Segoe UI\'; font-size:9pt;';
+  const NOW_FONT = 'style="font-family:\'Segoe UI\', system-ui, sans-serif; font-size:9pt;';
+  const sinceR5a = html => (html.split(R5A_FONT).length === 2 ? html.replace(R5A_FONT, NOW_FONT)
+    : `(R5a's page font not found once) ${html}`);
   let same = 0;
   let blank = 0;
   let priced = 0;
   for (const filters of r5a ? FILTERS : []) {
     for (const key of KEYS7) {
       const now = M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS);
-      const then = r5a.buildReportHtml(pR5, labelOf(pR5), key, filters, OPTIONS);
+      const then = sinceR5a(r5a.buildReportHtml(pR5, labelOf(pR5), key, filters, OPTIONS));
       // what the job is a case of, read off R5a's report, never this one's
       if (/\((?:No Floor Level|Uncategorized)\)/.test(then)) blank += 1;
       if (['estimate', 'mto', 'labor'].includes(key)

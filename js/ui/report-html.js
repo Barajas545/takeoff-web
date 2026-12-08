@@ -567,10 +567,17 @@ export function docHeader(md, title, subtitle, { takeoffName = null, floor = nul
     + `${band}<hr>`;
 }
 
-/** The page a report is printed on: the desktop's body font, and its rows
- *  kept whole across a page break. */
+/** The desktop's body font, and where a device has no Segoe UI (an iPad, a
+ *  Mac, an Android tablet) the device's own sans-serif: a page that names
+ *  only a font the device lacks is printed in the browser's default, which
+ *  is a serif (Times on Safari) -- the desktop's Qt falls back to a sans
+ *  itself. */
+export const PAGE_FONT = "font-family:'Segoe UI', system-ui, sans-serif;";
+
+/** The page a report is printed on: the desktop's body style (its font with
+ *  the fallback above), and its rows kept whole across a page break. */
 const PAGE_OPEN = '<style>@media print { .ptt-report tr { page-break-inside: avoid; } }</style>'
-  + '<div class="ptt-report" style="font-family:\'Segoe UI\'; font-size:9pt; color:#222;">';
+  + `<div class="ptt-report" style="${PAGE_FONT} font-size:9pt; color:#222;">`;
 
 /**
  * A whole report (desktop _build_html): the letterhead, the body, `tail`
