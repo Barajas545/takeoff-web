@@ -1114,7 +1114,10 @@ export function distinct(project, field) {
       if (ai && typeof ai === 'object') seen.add(classStrip(ai.category || m.category));
     }
   }
-  return [...seen].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+  // in the desktop's order (sorted(key=lambda s: (s == "", s))): the blank
+  // one last, the rest by code point as Python compares text -- the
+  // browser's language order put '﻿L1' between 'L1' and 'L2'
+  return [...seen].sort((a, b) => (a === '') - (b === '') || H.pyStrCmp(a, b));
 }
 
 // ── report HTML ───────────────────────────────────────────────────────────
