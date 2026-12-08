@@ -41,6 +41,10 @@ import { wheelInOut } from '../render/zoom-floor.js';
 import { pinFiling, applyClassTool } from '../core/classify.js';
 import { pyFixed, pyG, pyIntStr, pyStrFloat } from '../core/pyformat.js';
 import { pitchLabel, pitchFromPoints } from '../core/measure.js';
+import {
+  workAreaShows, workAreaMarkShows, inListing, webAreaRecords, outlinesHere,
+  workAreaPainted, workAreaRecord, panTapTarget,
+} from '../core/work-areas.js';
 
 /** The takeoff tools — the ones that produce a quantity. */
 export const TAKEOFF_TOOLS = [
@@ -290,6 +294,22 @@ export class ToolController extends EventTarget {
     // in Main, and says so). What is painted, tapped, deleted, listed and
     // counted onto is this takeoff's (inActiveList).
     this.activeTakeoffList = WEB_TAKEOFF;
+    // The work area he is in (desktop GLPageWidget._work_area_active): ''
+    // is none. VIEW state only -- never saved, never an undo level; set by
+    // the app's enterWorkArea / leaveWorkArea (main.js) and put down with
+    // every job (_dropPerProject): a job always opens outside every area.
+    // The store reads it to file new work in it (Project.workAreaNow), and
+    // every reader that paints, taps, deletes, joins or lists asks it
+    // through inView / markInView / inListing.
+    this.activeWorkArea = '';
+    // Is the drawing on screen paper an area's outline fits (the sheet's
+    // own, or a reissue of its size)? The app's answer (desktop
+    // _work_area_paper_ok); true without one.
+    this.workAreaPaperOk = () => true;
+    // Where the renderer last painted each area's name tag, Map(id -> [l,
+    // t, w, h]) in canvas px: the tap rule reads the tags paint drew.
+    this.areaTagBoxes = () => null;
+    this.project.workAreaNow = () => this.activeWorkArea;
     this.hoverId = null;
     this.hoverVertex = null;
     this.dragVertex = null;
@@ -588,6 +608,8 @@ export class ToolController extends EventTarget {
    */
   _dropPerProject() {
     this._job += 1;
+    // A job opens outside every area (desktop _install_work_areas).
+    this.activeWorkArea = '';
     this._dropPress();
     this._endEraseSweep();
     const shown = String(this.options.pendingName || '').trim();
@@ -785,6 +807,7 @@ export class ToolController extends EventTarget {
 
     if (ev.pointerType === 'touch') {
       this._pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      this._touchDown = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
       if (this._pointers.size === 2) { this._enterPinch(); return; }
       if (this._pointers.size > 2) return;   // a palm; ignore it
     }
@@ -1242,6 +1265,8 @@ export class ToolController extends EventTarget {
     this.canvas.releasePointerCapture?.(ev.pointerId);
 
     const wasTouch = ev.pointerType === 'touch';
+    const pinched = !!this._pinch || this._pointers.size > 1;
+    const held = this._lpFired;
     if (wasTouch) {
       this._pointers.delete(ev.pointerId);
       // Either of the pinch's own fingers lifting ends it.
@@ -1299,6 +1324,27 @@ export class ToolController extends EventTarget {
         item: bubble.item, x: ev.clientX, y: ev.clientY,
         pointerType: ev.pointerType || 'mouse',
       });
+    }
+
+    // A finger's tap in Pan, the second within a moment of the first and
+    // where it was: a double-tap (the work area's way in, or Properties).
+    if (wasTouch && this.mode === 'pan' && ev.type === 'pointerup' && !pinched && !held) {
+      const down = this._touchDown;
+      const now = Date.now();
+      if (down && down.id === ev.pointerId
+          && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= TAP_SLOP) {
+        const last = this._lastTap;
+        if (last && now - last.t <= 400 && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) <= 30) {
+          this._lastTap = null;
+          this._tapDouble = now;
+          this._onDoubleClick({ clientX: ev.clientX, clientY: ev.clientY, viaTap: true,
+            pointerType: 'touch' });
+        } else {
+          this._lastTap = { t: now, x: ev.clientX, y: ev.clientY };
+        }
+      } else {
+        this._lastTap = null;
+      }
     }
 
     if (this._lpFired) {
@@ -1390,17 +1436,27 @@ export class ToolController extends EventTarget {
   }
 
   _onDoubleClick(ev) {
+    // A finger's double-tap is told here by the lift (_onPointerUp), as no
+    // browser can be relied on to send it as a dblclick; the dblclick one
+    // may still send after it is the same gesture.
+    if (!ev.viaTap && Date.now() - (this._tapDouble || 0) < 600) return;
     if (this._refuseWhileOpening()) return;
     const pt = this.viewport.eventToPage(ev);
     if (this.mode === 'pan') {
+      // The smaller thing wins (desktop pan_click_target): an outline's
+      // tag or line, or inside it where no smaller item is, goes INTO the
+      // area -- a way of looking, so View Only goes in too; an item smaller
+      // than the area keeps its Properties.
+      const [sx, sy] = this._canvasXY(ev);
+      const t = this.panTarget(pt, sx, sy);
+      if (t.area) { this.host.enterWorkArea?.(t.area); return; }
       // The browser delivers a double-click as its OWN event, so the press
       // refusal above does not cover it. Properties is an edit dialog.
       if (this.readOnly) {
         this.emit('status', { text: this.readOnlyReason || READ_ONLY_DEFAULT });
         return;
       }
-      const hit = this.hitTest(pt);
-      if (hit) this.host.openProperties?.(hit.item);
+      if (t.item) this.host.openProperties?.(t.item);
       return;
     }
     // A double-click finishes a chain. The second click of the pair already
@@ -1432,6 +1488,17 @@ export class ToolController extends EventTarget {
       return;
     }
     if (this.mode === 'pan') {
+      // An outline's tag or line, or inside it where no smaller item is: the
+      // AREA's menu (desktop pan_click_target -> _show_work_area_menu),
+      // which offers the items it passed over too.
+      if (this.host.showWorkAreaMenu && ev.clientX !== undefined) {
+        const [sx, sy] = this._canvasXY(ev);
+        const t = this.panTarget(pt, sx, sy);
+        if (t.area) {
+          this.host.showWorkAreaMenu(t.area, ev, t.passed.map(([m]) => m));
+          return;
+        }
+      }
       const hit = this.hitTest(pt);
       // The desktop's right-click selects (or re-selects) the shape without
       // emitting selection_changed (_do_right_click), so its Items list never
@@ -1800,7 +1867,9 @@ export class ToolController extends EventTarget {
     const list = this.project.annotations[page] || [];
     if (!list.length) return;
     const radiusPage = ERASER_RADIUS_PX / Math.max(this.viewport.zoom, 0.001);
-    const hits = annotationsUnderEraser(list, pt, radiusPage);
+    // Only the marks on screen in the view he is in (desktop mark_in_view):
+    // another area's highlight is not painted, so it is not erasable.
+    const hits = annotationsUnderEraser(list.filter(a => this.markInView(a)), pt, radiusPage);
     if (!hits.length) return;
     const gone = new Set(hits);
     this.project.annotations[page] = list.filter(a => !gone.has(a));
@@ -1880,7 +1949,7 @@ export class ToolController extends EventTarget {
    * Vertices win over bodies, and among vertices the NEAREST wins rather than
    * the topmost — grabbing a vertex you can see is what a user expects.
    */
-  hitTest(pt) {
+  hitTest(pt, skip = null) {
     const s = this.uiScale;
     const z = this.viewport.zoom;
     const vrad = (VERTEX_GRAB * s) / z;
@@ -1893,7 +1962,7 @@ export class ToolController extends EventTarget {
     // it was never taken from. It deliberately matches what the renderer
     // paints, so nothing invisible is ever reachable.
     const items = (this.project.measurements[page] || [])
-      .filter(m => this.project.isVisible(m) && this._onScreen(m));
+      .filter(m => this.project.isVisible(m) && this._onScreen(m) && !(skip && skip.has(m)));
 
     let best = null;
     let bestDist = Infinity;
@@ -2622,7 +2691,96 @@ export class ToolController extends EventTarget {
    *  and another takeoff's work is none of them. */
   _onScreen(m) {
     return onThisVersion(m, this.viewingVersion.revId, this.viewingVersion.revPage,
-      this.markOf) && this.inActiveList(m);
+      this.markOf) && this.inView(m);
+  }
+
+  // ── the work area he is in (desktop 3.11, v37 R6) ───────────────────
+
+  /** THE canvas test: is this item on screen in the view he is in -- his
+   *  takeoff AND his work area, or none? Painted == tappable == deletable
+   *  == joinable. (desktop GLPageWidget.in_view) */
+  inView(m) {
+    return this.inActiveList(m) && workAreaShows(m, this.activeWorkArea, true);
+  }
+
+  /** inView for markup: the work area test alone. (desktop mark_in_view) */
+  markInView(a) {
+    return workAreaMarkShows(a, this.activeWorkArea);
+  }
+
+  /** Is this item in the Items list he is looking at? Every item of his
+   *  takeoff in the normal view (an area's included: it is in the totals);
+   *  in an area only that area's. (desktop in_listing) */
+  inListing(m) {
+    return inListing(m, this.activeWorkArea, x => this.inActiveList(x));
+  }
+
+  /** The job's areas, as the iPad reads them (work-areas.js webAreaRecords). */
+  workAreaRecords() {
+    return webAreaRecords(this.project.metadata, this.project.pageCount);
+  }
+
+  /** The record of the area he is in, or null. */
+  activeWorkAreaRecord() {
+    return this.activeWorkArea ? workAreaRecord(this.workAreaRecords(), this.activeWorkArea) : null;
+  }
+
+  /** The outlines the normal view draws on the sheet on screen: Main's
+   *  (the iPad's takeoff), on this sheet, on paper they fit; none in an
+   *  area. (desktop outlines_here) */
+  outlinesHere(recs = null) {
+    return outlinesHere(recs || this.workAreaRecords(), { active: this.activeWorkArea,
+      page: this.getCurrentPage(), listId: this.activeTakeoffList, paperOk: !!this.workAreaPaperOk() });
+  }
+
+  /** The record of the area he is in when its wash belongs on the drawing
+   *  on screen, else null. (desktop _work_area_painted) */
+  workAreaPainted(recs = null) {
+    return workAreaPainted(recs || this.workAreaRecords(), { active: this.activeWorkArea,
+      page: this.getCurrentPage(), paperOk: !!this.workAreaPaperOk() });
+  }
+
+  /**
+   * Going into or out of an area is a change of SCOPE (an area's marks are
+   * its own): whatever a tool holds goes -- the shape being traced, a
+   * stroke being drawn, the armed count and those held on other drawings,
+   * the selection (said). Returns whether a shape was half traced, so the
+   * app can say it was put down. (desktop drop_transient_for_work_area)
+   */
+  dropTransientForWorkArea() {
+    const had = this.current.length > 0 || !!this.markup.drawing
+      || !!(this.markup.stroke && this.markup.stroke.length);
+    this.cancel();
+    this.forgetArmedCount();
+    if (this.selected.size) {
+      this.selected.clear();
+      this.emit('selection-changed', { ids: [] });
+    }
+    this.hoverId = null;
+    this.hoverVertex = null;
+    this.emit('changed');
+    return had;
+  }
+
+  /** Who a double-tap or a hold at canvas point (sx, sy), sheet point `pt`,
+   *  is for: an area or an item, the smaller thing winning (work-areas.js
+   *  panTapTarget, desktop pan_click_target). */
+  panTarget(pt, sx, sy) {
+    const recs = this.workAreaRecords();
+    const outlines = recs.length ? this.outlinesHere(recs) : [];
+    const [ox, oy] = this.viewport.toScreen(0, 0);
+    return panTapTarget({
+      active: this.activeWorkArea, outlines, page: pt, screen: [sx, sy],
+      tagBoxes: this.areaTagBoxes() || new Map(),
+      toScreen: (x, y) => this.viewport.toScreen(x, y),
+      origin: [ox, oy], zoom: this.viewport.zoom, reach: 7 * (this.uiScale || 1),
+      hitTest: skip => this.hitTest(pt, skip),
+    });
+  }
+
+  _canvasXY(ev) {
+    const rect = this.canvas.getBoundingClientRect();
+    return [ev.clientX - rect.left, ev.clientY - rect.top];
   }
 
   // ── the takeoff he is in (desktop 3.08) ─────────────────────────────
