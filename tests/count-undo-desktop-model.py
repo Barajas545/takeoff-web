@@ -130,6 +130,9 @@ MODULE_SEED = ["in_takeoff_list", "takeoff_list_of", "_set_takeoff_list"]
 # (_cost_kind) -- lifted from the source itself when it has them (3.10 has
 # none of the three, and reads none of them)
 MODULE_SEED += [n for n in ("work_area_shows", "work_area_of", "_cost_kind") if n in TOP]
+# ...and the one writer of the tag, which _add_measurement calls (v37: the
+# sessions inside a work area file every new count in it)
+MODULE_SEED += [n for n in ("_set_work_area",) if n in TOP]
 # ...and the one module name they reach that is no function or assignment:
 # the framing engine, imported in a try (the web has none: _is_labor then
 # reads 'labor' in any capitals by its own rule, as the program does
@@ -159,6 +162,10 @@ exec(compile("\n".join("".join(lines[n.lineno - 1:n.end_lineno])
 MODULE_LIFTED = sorted(_nodes)
 _set_takeoff_list = MODULE_NS["_set_takeoff_list"]   # the stub _add_measurement's stamp
 takeoff_list_of = MODULE_NS["takeoff_list_of"]       # a row's takeoff, in snap()
+# 3.11 (when the source has them): the stub _add_measurement's area stamp, and
+# a row's area in snap() for the sessions inside a work area
+_set_work_area = MODULE_NS.get("_set_work_area")
+work_area_of = MODULE_NS.get("work_area_of")
 
 FORM = {"asked": 0, "answer": None}
 
@@ -258,6 +265,11 @@ class Stubs:
         # ...and the takeoff he is in, as the desktop's _add_measurement
         # stamps it (the web: Main, so the key is popped)
         _set_takeoff_list(m, self._takeoff_list_active)
+        # ...and the work area he is in, the same way (3.11, D:38977:
+        # _set_work_area(m, self._work_area_active if area is None else
+        # area) -- set-or-pop; "" in every session but the area ones)
+        if _set_work_area is not None:
+            _set_work_area(m, self._work_area_active)
         self._measurements.setdefault(self._current_page, []).append(m)
         return m
 
@@ -403,7 +415,9 @@ def snap(c):
             if m.get("type") == "count":
                 # ...and its takeoff ("" = Main), as takeoff_list_of reads it
                 rows.append([pg, m.get("name"), m.get("floor_level"), str(m.get("rev_id") or ""),
-                             len(m.get("points") or []), takeoff_list_of(m)])
+                             len(m.get("points") or []), takeoff_list_of(m)]
+                            # ...and, in a session inside a work area, its area
+                            + ([work_area_of(m)] if c._work_area_active else []))
     t = c._count_target
     where = None
     if t is not None:
@@ -415,10 +429,15 @@ def snap(c):
             "box": (c._pending_item_name or "").strip()}
 
 
-def run(ops, sheets, items=None):
+def run(ops, sheets, items=None, area=""):
     FORM["asked"] = 0
     FORM["answer"] = None
     c = Canvas(sheets)
+    # In a work area (v37's sessions): the canvas as enter_work_area leaves
+    # it (set_active_work_area: the id, trimmed). "" -- the web's own state
+    # in every other session -- is what __init__ set.
+    if area:
+        c._work_area_active = str(area).strip()
     for k, lst in (items or {}).items():
         c._measurements[int(k)] = copy.deepcopy(lst)
     spot = [0]
@@ -472,5 +491,6 @@ def run(ops, sheets, items=None):
 # ASCII: json.dump escapes the rest)
 sessions = json.load(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"))
 json.dump({"lifted": METHODS + ATTRS + MODULE_LIFTED,
-           "steps": [run(s["ops"], s.get("sheets", 2), s.get("items")) for s in sessions]},
+           "steps": [run(s["ops"], s.get("sheets", 2), s.get("items"), s.get("area") or "")
+                     for s in sessions]},
           sys.stdout)

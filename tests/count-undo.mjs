@@ -89,9 +89,10 @@ const spec = (name, floor = 'Level 1', cat = 'Electrical', extra = {}) => ({
   color: (COLORS[name] || [0.5, 0.5, 0.5, 0.35]).slice(), ...extra });
 
 const LABELS = ['E1.0', 'E1.1', 'E2.0'];
-function jobOf({ sheets = 1, items = {}, revisions = null } = {}) {
+function jobOf({ sheets = 1, items = {}, revisions = null, workAreas = null } = {}) {
   const metadata = { page_labels: LABELS.slice(0, sheets), pixels_per_foot: 50, dpi: 150 };
   if (revisions) metadata.revisions = revisions;
+  if (workAreas) metadata.work_areas = structuredClone(workAreas);
   return { metadata, annotations: {}, measurements: structuredClone(items), pageCount: sheets,
     revisionCounts: revisions ? revisions.map(r => r.page_labels.length) : [] };
 }
@@ -1849,6 +1850,30 @@ const SESSION_SEEDED_TL = {
   1: [seed('Switches', 'Level 1', 5, { sort_order: 260, count_number: 7, takeoff_list: SESSION_DECK }),
     ...SESSION_SEEDED[1]],
 };
+// ...and since v37 (desktop 3.11 work areas) the same counts INSIDE a work
+// area, as both programs' canvases are while he works in one: Outlets in
+// the area, Outlets outside every area and Switches in another area, on the
+// area's sheet. A tap joins only the area's own counts (version_items /
+// inView: the outside Outlets and the other area's Switches are not on
+// screen), Carry on with offers only the area's, and every new count is
+// filed in the area (the desktop's _add_measurement / the web's addItem).
+// On the area's sheet only: a turn leaves the area (the window's, in both
+// programs), so the sessions stay on sheet one and its own drawing. Each
+// row then also says the area its count is in.
+const SESSION_AREA = 'wa-a0000001';
+const SESSION_AREA_RECORDS = [
+  { area_id: SESSION_AREA, label: 'Kitchen', color: [0.9, 0.2, 0.2], list_id: '', page: 0,
+    sheet_label: 'E1.0', sheet_size: [5400, 3600], points: [[0, 0], [5000, 0], [5000, 3000], [0, 3000]] },
+  { area_id: 'wa-b0000002', label: 'Garage', color: [0.2, 0.6, 0.9], list_id: '', page: 0,
+    sheet_label: 'E1.0', sheet_size: [5400, 3600], points: [[10, 10], [900, 10], [900, 900], [10, 900]] },
+];
+const SESSION_SEEDED_WA = {
+  0: [seed('Outlets', 'Level 1', 2, { sort_order: 100, count_number: 1 }),
+    seed('Outlets', 'Level 1', 3, { sort_order: 150, count_number: 2, work_area: SESSION_AREA }),
+    seed('Switches', 'Level 1', 1, { sort_order: 160, count_number: 3, work_area: 'wa-b0000002' }),
+    seed('Switches', 'Level 2', 2, { sort_order: 170, count_number: 4, work_area: ` ${SESSION_AREA} ` })],
+  1: [seed('Outlets', 'Level 1', 3, { sort_order: 300, count_number: 5 })],
+};
 function sessions() {
   const out = SESSION_DIRECTED.map(ops => ({ seed: 'directed', ops, sheets: 2, items: {} }));
   for (let s = 1; s <= 60; s += 1) out.push({ seed: s, ops: sessionOps(s, 40), sheets: 2, items: {} });
@@ -1858,14 +1883,23 @@ function sessions() {
   for (let s = 2001; s <= 2040; s += 1) {
     out.push({ seed: s, ops: sessionOps(s, 40), sheets: 2, items: SESSION_SEEDED_TL });
   }
+  for (let s = 3001; s <= 3040; s += 1) {
+    out.push({ seed: s, ops: sessionOps(s, 40).filter(op => op[0] !== 'go' && op[0] !== 'ver'),
+      sheets: 2, items: SESSION_SEEDED_WA, area: SESSION_AREA });
+  }
   return out;
 }
+/** Which work area a row's count is in, as the desktop reads it: '' none. */
+const areaOf = m => String(m.work_area || '').trim();
 /** Which takeoff a row's count is in, as the desktop reads it: '' is Main. */
 const tagOf = m => String(m.takeoff_list || '').trim();
 
 /** One session through the web's controller: the state after every step. */
-async function webSession(ops, items) {
-  const W = world({ sheets: 2, items, revisions: SESSION_REV, tick: settle });
+async function webSession(ops, items, area = '') {
+  const W = world({ sheets: 2, items, revisions: SESSION_REV, tick: settle,
+    workAreas: area ? SESSION_AREA_RECORDS : null });
+  // In the area, as enterWorkArea leaves the canvas (view state only).
+  if (area) W.c.activeWorkArea = area;
   const out = [];
   for (const op of ops) {
     const k = op[0];
@@ -1902,7 +1936,8 @@ async function webSession(ops, items) {
     for (const pg of [0, 1]) {
       for (const m of W.p.measurements[pg] || []) {
         if (m.type === 'count') {
-          rows.push([pg, m.name, m.floor_level, String(m.rev_id || ''), (m.points || []).length, tagOf(m)]);
+          rows.push([pg, m.name, m.floor_level, String(m.rev_id || ''), (m.points || []).length, tagOf(m),
+            ...(area ? [areaOf(m)] : [])]);
         }
       }
     }
@@ -1941,7 +1976,7 @@ async function tapRulesDifferential() {
   console.log(`   (lifted ${truth.lifted.join(', ')} as a verified closure)`);
   let differ = 0;
   for (let i = 0; i < list.length; i += 1) {
-    const web = await webSession(list[i].ops, list[i].items);
+    const web = await webSession(list[i].ops, list[i].items, list[i].area || '');
     const desk = truth.steps[i];
     const j = web.findIndex((w, n) => JSON.stringify(w) !== JSON.stringify(desk[n]));
     if (j >= 0) {
