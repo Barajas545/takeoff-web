@@ -9,8 +9,9 @@
 // names ("<job> - House.csv"), the workbook's own title and every sheet's
 // printed header. The counting model stays the whole job's (which drawing a
 // sheet counts from is every takeoff's), and a job with only Main reports,
-// names and writes exactly as v31 did: the same CSV text, the same workbook
-// BYTES -- and prints the same seven reports as round R5a did (T12c).
+// names and writes as v31 did: the same CSV text -- prints the same seven
+// reports as round R5a did and writes the same workbook BYTES as round R5b
+// did (T12c).
 //
 // Every check goes through the real producers: the desktop-made
 // tests/data/two-takeoffs.takeoff (Main renamed House, Deck) opened with
@@ -31,10 +32,15 @@
 //        Center's title and note, the print window's title; a name with '&'
 //        and '<' in it, escaped where it is markup and doubled where Excel
 //        reads '&' as a code; an empty Main said as Main's.
-//   T12c a job with only Main is v31's: the CSV text, the workbook bytes
-//        (no docProps part), the file names, the Report Center's title and
-//        the print title (v31's own modules, read out of this repository's
-//        history). Its 7 printed reports were v31's too (apart from the
+//   T12c a job with only Main is v31's: the CSV text, the file names, the
+//        Report Center's title and the print title (v31's own modules, read
+//        out of this repository's history). Its workbook was v31's byte for
+//        byte (no docProps part) until round R5b wrote the desktop 3.11's own
+//        three sheets with the money kept (the estimator's decision of
+//        2026-12-07, Q2), which tests/workbook-truth.mjs holds to the
+//        desktop's _export_excel cell for cell; REBASED ONCE there,
+//        deliberately: it is now R5b's (R5B, read out of history the same
+//        way), byte for byte, still with no docProps part. Its 7 printed reports were v31's too (apart from the
 //        decision of 2026-12-05 and the two v36 rounds) until round R5a
 //        printed them in the desktop 3.11's own words and markup; REBASED
 //        ONCE there, deliberately: they are now R5a's (R5A, read out of
@@ -67,6 +73,8 @@ const ROOT = path.resolve(here, '..');
 const V31 = 'df6739d';
 // T12c's printed reports, rebased once in round R5a (the desktop 3.11's words)
 const R5A = 'cdd47a21bc4b022eeda6ff0dc6b8727cfbb744f3';
+// T12c's workbook, rebased once in round R5b (the desktop 3.11's sheets, money kept)
+const R5B = 'bda4964dabd8af7bab1e122368d67e15db315daa';
 
 let checks = 0;
 let fails = 0;
@@ -463,6 +471,22 @@ try {
   ok(`R5a's modules read out of this repository's history (${R5A}) -- this check compares a Main-only job's `
     + 'printed reports with R5a\'s; it needs the commit', false, String(err.message || err).split('\n')[0]);
 }
+let r5b = null;
+let r5bDir = null;
+try {
+  r5bDir = await mkdtemp(path.join(os.tmpdir(), 'ptt-r5b-outputs-'));
+  const files = execFileSync('git', ['-C', ROOT, 'ls-tree', '-r', '--name-only', R5B, '--', 'js'],
+    { encoding: 'utf-8', windowsHide: true }).split('\n').filter(Boolean);
+  for (const f of files) {
+    const buf = execFileSync('git', ['-C', ROOT, 'show', `${R5B}:${f}`], { windowsHide: true, maxBuffer: 1 << 28 });
+    await mkdir(path.dirname(path.join(r5bDir, f)), { recursive: true });
+    await writeFile(path.join(r5bDir, f), buf);
+  }
+  r5b = await modules(r5bDir);
+} catch (err) {
+  ok(`R5b's modules read out of this repository's history (${R5B}) -- this check compares a Main-only job's `
+    + 'workbook with R5b\'s; it needs the commit', false, String(err.message || err).split('\n')[0]);
+}
 if (v31) {
   // ...with one MATERIAL item and one of its lines priced (the fixture is
   // priced nowhere): without them no grouped report had a money column, and
@@ -526,10 +550,21 @@ if (v31) {
   const csv = await exported(M, p, 'csv');
   const csvOld = await exported(v31, pOld, 'csv');
   eq('Main-only: the CSV\'s name and text are v31\'s', [csv.name, text(csv.bytes)], [csvOld.name, text(csvOld.bytes)]);
+  // The workbook: v31's until round R5b wrote the desktop's own sheets with
+  // the money kept; REBASED ONCE there, deliberately -- R5b's, byte for byte
+  // (its name still v31's)
   const wb = await exported(M, p, 'xlsx');
   const wbOld = await exported(v31, pOld, 'xlsx');
-  ok('Main-only: the workbook is v31\'s, byte for byte', !!wb.bytes && wb.name === wbOld.name
-    && wb.bytes.length === wbOld.bytes.length && wb.bytes.every((b, i) => b === wbOld.bytes[i]), `${wb.name} vs ${wbOld.name}`);
+  const pR5b = r5b ? await fresh({ mods: r5b, edit: pricedMain }) : null;
+  const wbR5b = r5b ? await exported(r5b, pR5b, 'xlsx') : { name: null, bytes: null };
+  ok('Main-only: the workbook is R5b\'s, byte for byte (rebased once from v31\'s in round R5b), its name v31\'s',
+    !!wb.bytes && !!wbR5b.bytes && wb.name === wbR5b.name && wb.name === wbOld.name
+    && wb.bytes.length === wbR5b.bytes.length && wb.bytes.every((b, i) => b === wbR5b.bytes[i]), `${wb.name} vs ${wbR5b.name}`);
+  ok('...and it is the desktop\'s three sheets, no longer v31\'s (the rebase is the change it says it is)',
+    !!wb.bytes && !!wbOld.bytes && JSON.stringify([...unzip(wb.bytes).keys()].filter(k => k.startsWith('xl/worksheets/')))
+      === JSON.stringify(['xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml'])
+    && unzip(wb.bytes).get('xl/worksheets/sheet1.xml').includes('Qty / Value')
+    && !unzip(wbOld.bytes).get('xl/worksheets/sheet1.xml').includes('Qty / Value'));
   ok('...no docProps part, no printed header', !unzip(wb.bytes).has('docProps/core.xml')
     && ![...unzip(wb.bytes).values()].some(x => x.includes('headerFooter')));
   const rc = await reportCenter(M, p);
@@ -548,6 +583,7 @@ if (v31) {
 }
 if (v31Dir) await rm(v31Dir, { recursive: true, force: true });
 if (r5aDir) await rm(r5aDir, { recursive: true, force: true });
+if (r5bDir) await rm(r5bDir, { recursive: true, force: true });
 
 // ═══ T12d: the job-wide canary ═══════════════════════════════════════════
 //
@@ -746,5 +782,5 @@ log('\n-- T12e: the Material List the Report Center prints carries this device\'
 
 log(fails ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- every report, table and export is Main's and says so, and a job with only `
-    + 'Main writes as v31 and prints as R5a');
+    + 'Main writes its CSV as v31, its workbook as R5b, and prints as R5a');
 process.exit(fails ? 1 : 0);
