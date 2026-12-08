@@ -35,6 +35,9 @@
 //      ReportCenterDialog, the same floor, trade and rulers) LABOR and
 //      MATERIAL TOTALs as printed, added up; the Total $ cells above it come
 //      within a cent of it. Materials: its TOTAL the sum of its cells.
+//   4. Every row's money its own: each Takeoff and each Materials row's Rate
+//      and Total $ are the desktop's for that item or line (its All Items
+//      row, by name and parent), row by row.
 //
 // KNOWN (declared, counted): a quantity the desktop writes with an exponent
 // ('1.23456e+06') is the same number here, and Excel's General shows it in
@@ -348,6 +351,42 @@ for (const c of CASES) {
   }
 }
 ok("...rows with money compared with the desktop's own", priced > 40, String(priced));
+
+// ...and each Materials row's money is its OWN line's: the desktop's All
+// Items row of that line (Material by name, Parent Item by name), its
+// ItemUnitCost and ItemTotalCost -- row by row, so money that moved to
+// another line's row (two lines of one item swapped, each line one along)
+// is caught here, where a TOTAL that adds up the same cells cannot see it.
+let matPriced = 0;
+for (const c of CASES) {
+  const d = desk.cases[c.id];
+  const w = web[c.id];
+  if (!d || !d.book || !w) continue;
+  const all = d.book.sheets.find(s => s.name === 'All Items').rows.slice(1);
+  const strip = v => String(v ?? '').trim();
+  const mt = w.sheets.find(s => s.name === 'Materials').rows;
+  const nDesk = d.book.sheets.find(s => s.name === 'Materials').rows.length;
+  const used = new Set();
+  for (let r = 1; r < nDesk; r += 1) {
+    const row = mt[r] || [];
+    if (blank(row[4])) continue;                       // a band
+    const [parent, parentType, name] = [strip(row[3]), row[4], strip(row[6])];
+    const dr = all.find(x => !used.has(x) && x[3] === 'Material' && strip(x[0]) === name && strip(x[1]) === parent);
+    if (dr) used.add(dr);
+    const [rate, cost] = [row[10], row[11]];
+    const tag = `${c.id}: Materials row ${r + 1} (${row[6]} of ${row[3]})`;
+    if (isNum(cost) || isNum(rate)) {
+      matPriced += 1;
+      ok(`${tag}: its Rate and Total $ are the desktop's for that line`,
+        !!dr && (isNum(rate) ? pyRound(rate, 4) === dr[11] : blank(dr[11]))
+        && (isNum(cost) ? pyRound(cost, 2) === dr[12] : blank(dr[12])), `${J([rate, cost])} vs ${J(dr)}`);
+    } else {
+      ok(`${tag}: no money here, none there (or a line no report prices)`,
+        !dr || blank(dr[12]) || ['Textnote', 'Page_Ref', 'Pitch'].includes(parentType), J(dr));
+    }
+  }
+}
+ok("...Materials rows with money compared with the desktop's own, line by line", matPriced > 40, String(matPriced));
 
 // the job is the case: it has bands, money, a credit and a rest row
 const allTk = web.all && web.all.sheets[0].rows;
