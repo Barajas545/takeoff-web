@@ -23,7 +23,9 @@ The second form prints {path: <read>} for workbooks made elsewhere (the
 web's), read by the same openpyxl the same way.
 
 <read> is {"sheets": [{"name", "rows": [[value, ...]], "formats": [[the
-cell's number format, ...]], "merged": ["A2:I2", ...], "freeze",
+cell's number format, ...]], "styles": [[[fill, font colour, bold, font
+size, horizontal alignment] or None under a merge, ...]], "merged":
+["A2:I2", ...], "freeze",
 "widths": {letter: width}, "header": the printed header's centre}],
 "title": the workbook's own title}. Nothing is lifted or copied.
 """
@@ -37,17 +39,36 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.dont_write_bytecode = True
 
 
+def style_of(c):
+    """[fill, font colour, bold, font size, horizontal alignment] of one
+    cell, as Excel paints it: a solid fill's colour and a font's colour as
+    their last six hex digits (openpyxl reads "FFFFFF" back as "00FFFFFF",
+    and a web "FFFFFFFF" means the same colour), '' for none. None for a
+    cell a merge covers: the merge shows its first cell's."""
+    from openpyxl.cell.cell import MergedCell
+    if isinstance(c, MergedCell):
+        return None
+
+    def rgb(col):
+        v = getattr(col, "rgb", None) if col is not None and getattr(col, "type", None) == "rgb" else None
+        return v[-6:].upper() if isinstance(v, str) else ""
+    f = c.fill
+    fill = rgb(f.fgColor) if f is not None and f.fill_type == "solid" else ""
+    return [fill, rgb(c.font.color), bool(c.font.b), c.font.sz, c.alignment.horizontal or ""]
+
+
 def read_book(path):
     import openpyxl
     wb = openpyxl.load_workbook(path)
     out = {"sheets": [], "title": wb.properties.title}
     for ws in wb.worksheets:
-        rows, fmts = [], []
+        rows, fmts, styles = [], [], []
         for row in ws.iter_rows(min_row=1, max_row=ws.max_row):
             rows.append([c.value for c in row])
             fmts.append([c.number_format for c in row])
+            styles.append([style_of(c) for c in row])
         out["sheets"].append({
-            "name": ws.title, "rows": rows, "formats": fmts,
+            "name": ws.title, "rows": rows, "formats": fmts, "styles": styles,
             "merged": sorted(str(r) for r in ws.merged_cells.ranges),
             "freeze": ws.freeze_panes,
             "widths": {k: d.width for k, d in ws.column_dimensions.items() if d.customWidth},

@@ -41,9 +41,15 @@
 //      and Total $ are the desktop's for that item or line (its All Items
 //      row, by name and parent), row by row.
 //
+//   5. The desktop's colours (TakeoffReportDialog._export_excel's palette):
+//      every cell's fill, font colour, bold and size, the head row centred,
+//      and the money cells at the right end in their row's colours.
+//
 // KNOWN (declared, counted): a quantity the desktop writes with an exponent
 // ('1.23456e+06') is the same number here, and Excel's General shows it in
-// plain digits.
+// plain digits. The desktop aligns every cell but the head row's to the
+// left; the web leaves it to Excel's General (a number, text on the
+// desktop, to the right).
 //
 // Needs the desktop source (PTT_DESKTOP_SRC), PyQt5 and openpyxl: SKIPS
 // without the source.
@@ -216,6 +222,8 @@ const letter = n => String.fromCharCode(65 + n);
 const FIXED2_TYPES = new Set(['Area', 'Slope Area', 'Grid', 'Tile', 'Distance', 'Polyline']);
 const FIXED2_COLS = new Set(['Qty / Value', 'Parent Qty']);
 let fixed2Cells = 0;
+let styled = 0;
+let knownAlign = 0;
 let known = 0;
 let cells = 0;
 let bands = 0;
@@ -285,6 +293,31 @@ for (const c of CASES) {
       }
     }
     ok(`${st}: every one of the desktop's ${ds.rows.length - 1} rows, cell for cell`, bad === 0, `${bad} differing`);
+    // ...in the desktop's colours: every cell of its, the head row's too,
+    // the fill, the font's colour, bold and size (a band's under its merge
+    // is its first cell's), and the head row centred; and the money cells
+    // at the right end wear their row's, the desktop's last cell's
+    let badStyle = 0;
+    for (let r = 0; r < ds.rows.length; r += 1) {
+      const want = ds.styles[r] || [];
+      const got = (ws.styles || [])[r] || [];
+      // (KNOWN: the desktop sets every other cell 'left'; the web leaves it
+      // to Excel's General, which puts a number -- text on the desktop --
+      // to the right. Counted, not compared.)
+      const paint = s => (s ? J([...s.slice(0, 4), s[4] === 'center' ? 'center' : '-']) : 'merged');
+      for (let k = 0; k < got.length; k += 1) {
+        const d = k < nD ? want[k] : (want[nD - 1] && want[0] ? want[nD - 1] : null);
+        if (k >= nD && !d) continue;                   // (a band's merge)
+        styled += 1;
+        if (d && d[4] === 'left' && got[k] && got[k][4] !== 'left') knownAlign += 1;
+        if (paint(got[k]) !== paint(d)) {
+          badStyle += 1;
+          if (badStyle <= 4) ok(`${st} row ${r + 1} ${ds.rows[0][k] ?? MONEY_HEAD[k - nD]}: the desktop's colours`, false,
+            `${J(got[k])} vs ${J(d)}  (row ${J(ws.rows[r])})`);
+        }
+      }
+    }
+    ok(`${st}: every cell in the desktop's colours`, badStyle === 0, `${badStyle} differing`);
     // the bands merged across the whole row, the money columns too
     const nW = nD + (money ? 2 : 0);
     const want = ds.merged.map(m => m.replace(/^A(\d+):[A-Z]+(\d+)$/, (_, a, b) => `A${a}:${letter(nW - 1)}${b}`)).sort();
@@ -452,7 +485,7 @@ ok('the job: the desktop lists a note, a callout and a pitch marker, and the web
 await rm(work, { recursive: true, force: true });
 ok("the job: areas and lengths (held to the desktop's two places, under 0.00) on both sheets", fixed2Cells > 60,
   String(fixed2Cells));
-console.log(`   (${cells} cells of the desktop's compared, ${fixed2Cells} of them two places always, ${bands} bands, ${moneyRows} rows with money; KNOWN: ${known} quantities the desktop writes with an exponent, the same number here)`);
+console.log(`   (${cells} cells of the desktop's compared, ${fixed2Cells} of them two places always, ${styled} cells' colours, ${bands} bands, ${moneyRows} rows with money; KNOWN: ${known} quantities the desktop writes with an exponent, the same number here; ${knownAlign} cells the desktop aligns left and the web leaves to Excel's General)`);
 console.log(fails ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- the workbook is the desktop's (${DESKTOP_SRC}), cell for cell, with Rate and Total $ at the right end and the Estimate's GRAND TOTAL`);
 process.exit(fails ? 1 : 0);
