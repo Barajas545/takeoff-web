@@ -910,6 +910,10 @@ log('\n-- U9: Delete sheet names what of other takeoffs goes with it --');
       leftByChoice: () => false, calloutPreview: { clearCache() {} }, thumbs: { refresh() {} }, pageImage: null,
       goToPage: async () => {},
       countingModel: () => new M.CountingModel({ metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount }),
+      // (v37 R6: Delete Sheet notes the work area he is in; here he is in none,
+      // and a sheet op holds the area check and runs it once after its sentence)
+      controller: { activeWorkAreaRecord: () => null, activeWorkArea: '' }, waDropped: null, waPageOp: false,
+      waLayoutHold: false, workAreaSheetCheck() {},
     };
     // eslint-disable-next-line no-new-func
     const fn = new Function('env', `with (env) { return (${DEL}); }`)(env);
@@ -1332,7 +1336,7 @@ log('\n-- T13: the words a job of several takeoffs is said in --');
   // ── main.js: the sentence on open (U7) ──
   const openSaid = (src, p, statusShown, Model = M.CountingModel, noHover = false) => {
     const st = { priced: [], finger: [], timers: [], held: [], toast: [] };
-    const fn = liftFn(src, 'sayLeftOutAtOpen', {
+    const env = {
       holdOnOneLine: t => st.held.push(t),
       cannotHover: () => noHover, showFingerToast: t => st.toast.push(t),
       countingModel: () => new Model({ metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount }),
@@ -1340,7 +1344,11 @@ log('\n-- T13: the words a job of several takeoffs is said in --');
       takeoffsOpenWords: TL.takeoffsOpenWords, statusLineShown: () => statusShown,
       workAreasOpenWords: WAM.workAreasOpenWords,
       setTimeout: f => { st.timers.push(f); return st.timers.length; }, sayToFinger: t => st.finger.push(t),
-    });
+    };
+    // (v37 R6a: the second sentence is said by sayAlsoAtOpen, lifted too
+    // where the source has it)
+    if (fnText(src, 'sayAlsoAtOpen')) env.sayAlsoAtOpen = liftFn(src, 'sayAlsoAtOpen', env);
+    const fn = liftFn(src, 'sayLeftOutAtOpen', env);
     fn();
     for (const f of st.timers.splice(0)) f();
     return st;
