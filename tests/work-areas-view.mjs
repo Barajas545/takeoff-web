@@ -1,0 +1,636 @@
+// WORKING IN THE DESKTOP'S WORK AREAS on the iPad (v37 round R6, Work Areas
+// T1), held to desktop 3.11's OWN code.
+//
+// Areas are drawn on the desktop. On the iPad he sees their outlines, double-
+// taps one (or holds it for its menu) to go in, works in it -- the rest of
+// the sheet greyed, every other piece of work hidden, what he makes filed in
+// it -- and leaves. Each rule of that is a desktop member, lifted by text
+// (tests/work-areas-view-python-truth.py, its closure checked before anything
+// runs) and run on the same cases as the web's own code:
+//
+//   1. what is painted, tapped, deleted and joined (work_area_shows painted,
+//      GLPageWidget.in_view), what markup shows (work_area_mark_shows,
+//      mark_in_view) and what the Items list lists (in_listing) -- through
+//      the web's REAL ToolController (inView / markInView / inListing), over
+//      every kind of item and mark, tag spelling, takeoff and area he is in;
+//   2. which outlines a sheet draws (outlines_here), the wash (_work_area_
+//      painted), the area under a point (work_area_at: the SMALLEST), on
+//      random records, sheets, takeoffs and paper;
+//   3. "the smaller thing wins": _covers_area on random filled shapes, the
+//      name tag's place (_area_tag_box), and the whole double-tap / hold
+//      decision (pan_click_target) through the controller's panTarget -- with
+//      the hit test both programs ask given as one list of what is under the
+//      finger, so the DECISION is what is compared;
+//   4. "Show the rest faded" (_faded_rest_items);
+//   5. what an undo follows: the areas a step touched (_areas_touched), on
+//      pictures the web's own Project makes (its undo levels), and whom it
+//      follows with what words (_undo_followed_area);
+//   6. an area's store and counted filter for its report (work_area_store,
+//      _work_area_keep) and its items (_work_area_items);
+//   7. the sentences of going in and out (enter_work_area, leave_work_area,
+//      every reason), with the iPad's "double-tap" for the desktop's
+//      "double-click" -- the only difference allowed;
+//   8. new work filed in the area through the web's two writers (Project.
+//      addItem / addAnnotation): only on the area's sheet or on no sheet,
+//      only into an area of Main, never on a callout pin; undo levels carry
+//      the area they were made in and 'undo-area' says what they touched;
+//      none of it in the file, and a job opens outside every area;
+//   9. main.js wires it (text checks of the DOM-bound functions).
+//
+// Without the desktop source (PTT_DESKTOP_SRC) the differential parts are
+// skipped and said; the web-only checks still run.
+// Run: node tests/work-areas-view.mjs
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Project, STANDALONE_PAGE } from '../js/core/project.js';
+import { ToolController } from '../js/tools/controller.js';
+import * as WA from '../js/core/work-areas.js';
+import { DESKTOP_SRC, haveDesktopSource } from './config.mjs';
+
+const run = promisify(execFile);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(here, '..');
+const TRUTH = path.join(here, 'work-areas-view-python-truth.py');
+
+let fails = 0;
+let checks = 0;
+const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x));
+function eq(label, got, want) {
+  checks += 1;
+  const a = String(canon(got)), b = String(canon(want));
+  if (a === b) return true;
+  fails += 1;
+  console.log(`FAIL ${label}\n  got  ${a.slice(0, 1500)}\n  want ${b.slice(0, 1500)}`);
+  return false;
+}
+function ok(label, cond, detail) {
+  checks += 1;
+  if (cond) return true;
+  fails += 1;
+  console.log(`FAIL ${label}${detail ? `\n  ${String(detail).slice(0, 1500)}` : ''}`);
+  return false;
+}
+
+// ── a seeded random, so a difference is found again by the same seed ──────
+const rng = s0 => { let s = s0 >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32); };
+const r = rng(37061);
+const pick = a => a[Math.floor(r() * a.length)];
+const rint = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
+
+// ── the controller the app runs, on a stand-in canvas ─────────────────────
+function controllerFor(project, { page = 0, zoom = 1, origin = [0, 0], ui = 1 } = {}) {
+  const canvas = { addEventListener() {}, setPointerCapture() {}, releasePointerCapture() {},
+    style: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+  const viewport = { zoom, width: 1024, height: 768,
+    toScreen: (x, y) => [origin[0] + x * zoom, origin[1] + y * zoom],
+    toPage: (sx, sy) => [(sx - origin[0]) / zoom, (sy - origin[1]) / zoom],
+    eventToPage: ev => [(ev.clientX - origin[0]) / zoom, (ev.clientY - origin[1]) / zoom], panBy() {} };
+  const c = new ToolController({ canvas, viewport, project, currentPage: () => page, host: {} });
+  c.uiScale = ui;
+  return c;
+}
+function projectWith({ records = [], measurements = {}, annotations = {}, pageCount = 4, lists = null } = {}) {
+  const p = new Project();
+  const metadata = { page_labels: ['A1', 'A2', 'A3', 'A4'].slice(0, pageCount), pixels_per_foot: 50, dpi: 150 };
+  if (records.length) metadata.work_areas = structuredClone(records);
+  if (lists) metadata.takeoff_lists = lists;
+  p.loadFrom({ metadata, annotations: structuredClone(annotations), measurements: structuredClone(measurements),
+    pageCount, revisionCounts: [] });
+  return p;
+}
+
+// ── the pieces of work every rule is asked about ───────────────────────────
+const TAGS = [undefined, '', 'wa-1', ' wa-1 ', 'wa-2', null, 7, 'WA-1'];
+const ITEM_TYPES = ['area', 'count', 'distance', 'polyline', 'standalone', 'group', 'slope_area', 'tile',
+  'textnote', 'page_ref', 'pitch', 'ref_distance', 'window', 'door', 'linear_count', 'grid'];
+const MARKS = [{ subtype: 'highlight' }, { subtype: 'pen' }, { subtype: 'rect' }, { subtype: 'cad', etype: 'line' },
+  { subtype: 'cad', etype: 'image', as_overlay: true }, { subtype: 'photo' }, { type: 'page_ref' }];
+function xs() {
+  const out = [];
+  for (const t of ITEM_TYPES) {
+    for (const tag of TAGS) {
+      for (const tl of [undefined, 'tl-d']) {
+        const m = { type: t, name: t, points: [[1, 1], [2, 2], [3, 1]], visible: true };
+        if (tag !== undefined) m.work_area = tag;
+        if (tl !== undefined) m.takeoff_list = tl;
+        out.push(m);
+      }
+    }
+  }
+  for (const mk of MARKS) for (const tag of TAGS) out.push(tag === undefined ? { ...mk } : { ...mk, work_area: tag });
+  return out;
+}
+const ACTIVES = ['', 'wa-1', ' wa-1', 'wa-2', 'wa-9'];
+
+const sq = (x, y, w, h = w) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+function randRecord(i) {
+  const x = rint(0, 3000), y = rint(0, 2000), w = rint(20, 2500), h = rint(20, 2000);
+  const pts = r() < 0.15 ? [[x, y], [x + w, y + h / 2], [x, y + h]] : sq(x, y, w, h);
+  return { area_id: `wa-${i}`, label: pick(['Stairs', 'Deck', 'Kitchen', 'Garage roof', 'A very long area name here']),
+    color: [r(), r(), r()], list_id: r() < 0.2 ? 'tl-d' : '', page: r() < 0.25 ? rint(0, 3) : 0,
+    points: r() < 0.05 ? [[x, y], [x + 1, y]] : pts };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+const cases = [];
+const web = {};
+const say = (name, kind, extra, webAnswer) => { cases.push({ ...extra, name, kind }); web[name] = webAnswer; };
+
+// 1. what shows, through the controller
+{
+  const X = xs();
+  say('shows', 'shows', { xs: X, actives: ACTIVES },
+    X.map(x => ACTIVES.flatMap(a => [WA.workAreaShows(x, a, true), WA.workAreaShows(x, a, false)])));
+  say('mark_shows', 'mark_shows', { xs: X, actives: ACTIVES },
+    X.map(x => ACTIVES.map(a => WA.workAreaMarkShows(x, a))));
+  const p = projectWith({});
+  const c = controllerFor(p);
+  say('canvas tests (in_view, mark_in_view, in_listing)', 'canvas_tests', { xs: X, actives: ACTIVES, list: '' },
+    ACTIVES.map(a => { c.activeWorkArea = a; return X.map(x => [c.inView(x), c.markInView(x), c.inListing(x)]); }));
+}
+
+// 2. outlines, the wash, the area under a point
+for (let n = 0; n < 160; n++) {
+  const recs = Array.from({ length: rint(1, 6) }, (_, i) => randRecord(i + 1));
+  // nested ones, so "the smallest wins" is asked
+  if (r() < 0.5) {
+    const b = recs[0];
+    if (b.points.length >= 3) {
+      const [x0, y0] = b.points[0];
+      recs.push({ ...b, area_id: 'wa-in', label: 'Inner', points: sq(x0 + 5, y0 + 5, 10) });
+      recs.push({ ...b, area_id: 'wa-tie', label: 'Tie', points: sq(x0 + 5, y0 + 5, 10) });
+    }
+  }
+  const page = r() < 0.8 ? 0 : 1;
+  const active = r() < 0.6 ? '' : pick(['wa-1', 'wa-2', 'wa-in', 'wa-x']);
+  const other = r() < 0.3, paper = r() < 0.7, list = r() < 0.85 ? '' : 'tl-d';
+  const pts = Array.from({ length: 12 }, () => [rint(-50, 5600), rint(-50, 4100)]);
+  for (const rec of recs) if (rec.points.length >= 3) pts.push([rec.points[0][0] + 7, rec.points[0][1] + 7]);
+  const p = projectWith({ records: recs, pageCount: 4, lists: list ? [{ list_id: 'tl-d', label: 'Deck' }] : null });
+  const c = controllerFor(p, { page });
+  c.activeWorkArea = active;
+  c.activeTakeoffList = list;
+  c.workAreaPaperOk = () => !other || paper;
+  // the records as both read them: the desktop's canvas holds work_areas()
+  const recsRead = c.workAreaRecords();
+  const outs = c.outlinesHere(recsRead);
+  const painted = c.workAreaPainted(recsRead);
+  say(`outlines ${n}`, 'outlines', { recs: recsRead, page, active, other, paper, list, pts },
+    { here: outs.map(x => x.area_id), painted: painted && painted.area_id,
+      at: pts.map(([x, y]) => WA.workAreaAt(outs, x, y)) });
+}
+
+// 3a. _covers_area
+for (let n = 0; n < 60; n++) {
+  const zoom = pick([0.25, 0.5, 1, 1.7, 3]), origin = [rint(-400, 400), rint(-300, 300)], ui = pick([1, 1.25, 2]);
+  const ms = Array.from({ length: 6 }, () => {
+    const x = rint(0, 2000), y = rint(0, 1500), w = rint(5, 1500);
+    return { type: pick(['area', 'slope_area', 'grid', 'tile', 'distance', 'count', 'polyline']),
+      points: r() < 0.1 ? [[x, y], [x + w, y]] : sq(x, y, w, rint(5, 1200)) };
+  });
+  const probes = [];
+  for (let k = 0; k < 20; k++) {
+    const i = rint(0, ms.length - 1);
+    const m = ms[i];
+    // on the line or near it, or inside
+    let sx, sy;
+    if (r() < 0.4 && m.points.length >= 2) {
+      const [a, b] = [m.points[0], m.points[1]];
+      const t = r();
+      sx = origin[0] + (a[0] + (b[0] - a[0]) * t) * zoom + rint(-9, 9);
+      sy = origin[1] + (a[1] + (b[1] - a[1]) * t) * zoom + rint(-9, 9);
+    } else {
+      sx = origin[0] + (m.points[0][0] + rint(0, 400)) * zoom;
+      sy = origin[1] + (m.points[0][1] + rint(0, 400)) * zoom;
+    }
+    probes.push([`0:${i}`, pick([-1, -1, -1, 0, 2]), sx, sy, pick([0, 100, 5000, 250000, 4e6])]);
+  }
+  say(`covers ${n}`, 'covers', { measurements: { 0: ms }, zoom, origin, ui, probes },
+    probes.map(([key, v, sx, sy, own]) => WA.coversArea(ms[Number(key.split(':')[1])], v, [sx, sy], own,
+      { origin, zoom, reach: 7 * ui })));
+}
+
+// 3b. the tag's place
+for (let n = 0; n < 60; n++) {
+  const recs = Array.from({ length: 4 }, (_, i) => randRecord(i + 1)).filter(x => x.points.length >= 3);
+  const zoom = pick([0.1, 0.3, 1, 2.5]), origin = [rint(-3000, 300), rint(-3000, 300)];
+  const canvas = [pick([390, 1024, 1280]), pick([700, 768, 844])];
+  const tagSizes = Object.fromEntries(recs.map(x => [x.label, [rint(20, 300), pick([30, 34])]]));
+  say(`tag box ${n}`, 'tag_box', { recs, zoom, origin, canvas, tagSizes },
+    recs.map(x => WA.areaTagBox(WA.areaScreenPoints(x, (px, py) => [origin[0] + px * zoom, origin[1] + py * zoom]),
+      tagSizes[x.label], canvas)));
+}
+
+// 3c. the double-tap / hold: who it is for, through the controller
+for (let n = 0; n < 200; n++) {
+  const zoom = pick([0.2, 0.5, 1, 2]), origin = [rint(-200, 200), rint(-200, 200)], ui = pick([1, 1.5]);
+  const canvas = [1024, 768];
+  const recs = [];
+  const base = [rint(0, 1500), rint(0, 1000)];
+  const sz = rint(100, 1500);
+  recs.push({ area_id: 'wa-1', label: 'Stairs', color: [1, 0, 0], list_id: '', page: 0, points: sq(base[0], base[1], sz) });
+  if (r() < 0.6) {
+    recs.push({ area_id: 'wa-2', label: 'Landing', color: [0, 1, 0], list_id: '', page: 0,
+      points: sq(base[0] + sz / 4, base[1] + sz / 4, sz / 3) });
+  }
+  if (r() < 0.3) recs.push({ area_id: 'wa-3', label: 'Deck', color: [0, 0, 1], list_id: 'tl-d', page: 0, points: sq(0, 0, 4000) });
+  const ms = Array.from({ length: 5 }, () => {
+    const big = r() < 0.4;
+    const x = big ? base[0] - 50 : base[0] + rint(0, sz), y = big ? base[1] - 50 : base[1] + rint(0, sz);
+    const w = big ? sz + rint(100, 900) : rint(5, sz);
+    return { type: pick(['area', 'area', 'tile', 'count', 'distance', 'slope_area']), points: sq(x, y, w), visible: true };
+  });
+  const hits = [];
+  for (let i = 0; i < ms.length; i++) if (r() < 0.55) hits.push([`0:${i}`, pick([-1, -1, -1, 0, 1])]);
+  // the finger: inside the area, on its line, on its tag, or elsewhere
+  const k = r();
+  let screen;
+  const toS = (x, y) => [origin[0] + x * zoom, origin[1] + y * zoom];
+  if (k < 0.45) screen = toS(base[0] + rint(1, sz - 1), base[1] + rint(1, sz - 1));
+  else if (k < 0.6) screen = [toS(base[0], base[1] + sz / 2)[0] + rint(-6, 6), toS(base[0], base[1] + sz / 2)[1]];
+  else if (k < 0.75) screen = toS(base[0] + 3, base[1]).map((v, i) => v + (i ? -12 : 10));
+  else screen = [rint(0, 1023), rint(0, 767)];
+  const active = r() < 0.15 ? 'wa-1' : '';
+  const tagSizes = { Stairs: [70, 30], Landing: [80, 30], Deck: [60, 30] };
+  const p = projectWith({ records: recs, pageCount: 2, measurements: { 0: ms },
+    lists: [{ list_id: 'tl-d', label: 'Deck' }] });
+  const c = controllerFor(p, { page: 0, zoom, origin, ui });
+  c.activeWorkArea = active;
+  // the tags where paint puts them: the renderer's own rule, per outline drawn
+  const boxes = new Map();
+  for (const x of c.outlinesHere()) {
+    const b = WA.areaTagBox(WA.areaScreenPoints(x, toS), tagSizes[x.label], canvas);
+    if (b) boxes.set(x.area_id, b);
+  }
+  c.areaTagBoxes = () => boxes;
+  const items = p.measurements[0];
+  const keyOf = m => `0:${items.indexOf(m)}`;
+  c.hitTest = (pt, skip) => {
+    for (const [key, v] of hits) {
+      const m = items[Number(key.split(':')[1])];
+      if (!(skip && skip.has(m))) return { item: m, vertexIndex: v };
+    }
+    return null;
+  };
+  const pt = [(screen[0] - origin[0]) / zoom, (screen[1] - origin[1]) / zoom];
+  const t = c.panTarget(pt, screen[0], screen[1]);
+  say(`pan target ${n}`, 'pan_target', { recs: c.workAreaRecords(), measurements: { 0: ms }, hits, zoom, origin,
+    ui, canvas, tagSizes, active, page: 0, screen },
+  { area: t.area, how: t.how, item: t.item ? keyOf(t.item) : null, vertex: t.vertex,
+    passed: t.passed.map(([m, v]) => [keyOf(m), v]) });
+}
+
+// 4. the rest faded
+for (let n = 0; n < 30; n++) {
+  const ms = Array.from({ length: 10 }, () => {
+    const m = { type: pick(['area', 'count', 'group', 'textnote', 'distance']), points: [[1, 1]],
+      visible: r() < 0.8 };
+    const tag = pick([undefined, 'wa-1', 'wa-2']);
+    if (tag) m.work_area = tag;
+    if (r() < 0.2) m.takeoff_list = 'tl-d';
+    return m;
+  });
+  const active = pick(['', 'wa-1', 'wa-2']);
+  const p = projectWith({ measurements: { 0: ms }, pageCount: 1, lists: [{ list_id: 'tl-d', label: 'Deck' }] });
+  const c = controllerFor(p);
+  c.activeWorkArea = active;
+  const items = p.measurements[0];
+  const got = WA.fadedRestItems(items, { shown: m => m.visible !== false && c.inActiveList(m),
+    inView: m => c.inView(m) });
+  say(`faded ${n}`, 'faded', { measurements: { 0: ms }, active, page: 0 }, got.map(m => `0:${items.indexOf(m)}`));
+}
+
+// 5a. the areas a step touched: on the web Project's own undo pictures
+{
+  const recs = [{ area_id: 'wa-1', label: 'Stairs', color: [1, 0, 0], list_id: '', page: 0, points: sq(0, 0, 900) },
+    { area_id: 'wa-2', label: 'Deck', color: [0, 1, 0], list_id: '', page: 1, points: sq(0, 0, 900) }];
+  for (let n = 0; n < 40; n++) {
+    const p = projectWith({ records: recs, pageCount: 2,
+      measurements: { 0: [{ type: 'area', name: 'Floor', points: sq(10, 10, 50), value: 1, work_area: 'wa-1' },
+        { type: 'count', name: 'Posts', points: [[5, 5]], value: 1 }],
+      1: [{ type: 'distance', name: 'Joist', points: [[1, 1], [9, 9]], value: 1, work_area: 'wa-2' }] },
+      annotations: { 0: [{ subtype: 'highlight', points: sq(1, 1, 5), work_area: 'wa-1' }, { subtype: 'pen', points: [[1, 1], [2, 2]] }] } });
+    const area = pick(['', 'wa-1', 'wa-2']);
+    p.workAreaNow = () => area;
+    const steps = rint(1, 3);
+    for (let s = 0; s < steps; s++) {
+      const op = rint(0, 5);
+      const page = area === 'wa-2' ? 1 : 0;
+      if (op === 0) p.addItem(page, { type: 'count', name: 'New', points: [[3, 3]], value: 1 });
+      else if (op === 1) p.addAnnotation(page, { subtype: 'pen', points: [[1, 1], [5, 5]] });
+      else if (op === 2) p.removeItems([p.measurements[0][0]?._uid].filter(Boolean));
+      else if (op === 3) p.addItem(STANDALONE_PAGE, { type: 'standalone', name: 'Nails', points: [], value: 2 });
+      else if (op === 4) p.removeAnnotations([(p.annotations[0] || [])[0]?._uid].filter(Boolean));
+      else p.updateItem(p.measurements[1][0]._uid, { name: 'Joist 2' });
+    }
+    const step = p._undo[p._undo.length - 1];
+    const strip = store => JSON.parse(JSON.stringify(store));
+    const now = [strip(p.measurements), strip(p.annotations)];
+    const then = [strip(step.state.measurements), strip(step.state.annotations)];
+    let told = null;
+    p.addEventListener('undo-area', ev => { told = ev.detail; });
+    const want = [...WA.areasTouched(now[0], now[1], then[0], then[1])].sort();
+    p.undo();
+    eq(`undo ${n}: 'undo-area' says the areas the pure rule finds, and where the step was made`,
+      told && [[...(told.touched || [])].sort(), told.madeIn], [want, area]);
+    say(`touched ${n}`, 'touched', { now, then, has: true, active: '' }, want);
+  }
+  say('touched: no areas, in none', 'touched', { now: [{}, {}], then: [{}, {}], has: false, active: '' }, null);
+}
+
+// 5b. whom an undo follows, and what it says
+{
+  const records = [{ area_id: 'wa-1', label: 'Stairs', color: [1, 0, 0], list_id: '', page: 0, points: sq(0, 0, 9) },
+    { area_id: 'wa-2', label: 'Deck', color: [0, 1, 0], list_id: '', page: 1, points: sq(0, 0, 9) }];
+  const exists = id => records.some(x => x.area_id === id);
+  let n = 0;
+  for (const direction of ['undo', 'redo']) {
+    for (const touched of [null, [], [''], ['wa-1'], ['wa-2'], ['wa-9'], ['', 'wa-1'], ['wa-1', 'wa-2']]) {
+      for (const made of [null, '', 'wa-1', 'wa-2', 'wa-9']) {
+        for (const active of ['', 'wa-1', 'wa-2']) {
+          for (const line of ['', 'Undone.', 'Redone.', 'Undone', 'Undone: the count']) {
+            n += 1;
+            const want = WA.undoAreaWant(touched ? new Set(touched) : null, made, active, exists);
+            const lab = id => (records.find(x => x.area_id === id) || {}).label || '';
+            const text = want === null ? line : WA.undoAreaWords(direction, want,
+              { label: lab(want), left: lab(active) || 'the work area', line });
+            say(`undo follow ${n}`, 'undo_follow', { records, pages: 2, labels: ['A1', 'A2'], direction,
+              touched, made, active, line, page: 0, measurements: {} },
+            { moved: want !== null, text, active: want === null ? active : want, entered: want ? [want] : [] });
+          }
+        }
+      }
+    }
+  }
+}
+
+// 6. an area's store, its counted filter, its items
+for (let n = 0; n < 20; n++) {
+  const store = {};
+  for (const pg of [0, 1, STANDALONE_PAGE]) {
+    store[pg] = Array.from({ length: rint(0, 6) }, () => {
+      const m = { type: pick(['area', 'count', 'standalone', 'textnote', 'group']), name: 'x', points: [],
+        counted: r() < 0.7 };
+      const tag = pick([undefined, 'wa-1', ' wa-1', 'wa-2']);
+      if (tag) m.work_area = tag;
+      if (r() < 0.2) m.group_child = true;
+      return m;
+    });
+  }
+  const area = pick(['wa-1', 'wa-2', 'wa-0']);
+  const st = WA.workAreaStore(store, area);
+  const keep = Object.assign((pg, m) => !!m.counted, { book: 'B', run: 'R' });
+  const kept = WA.workAreaKeep(keep, area);
+  const its = WA.workAreaItems(store, area);
+  const keys = Object.keys(store).map(Number).sort((a, b) => a - b);
+  say(`store ${n}`, 'store', { records: [{ area_id: area, label: 'A', color: [1, 0, 0], list_id: '', page: 0,
+    points: sq(0, 0, 9) }], measurements: store, area, pages: 2 },
+  { store: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.map(m => store[k].indexOf(m))])),
+    keep: keys.map(k => store[k].map(m => kept(k, m))), attrs: [kept.book, kept.run, 'waiting' in kept],
+    items: keys.flatMap(k => store[k].map((m, i) => [k, i, m])).filter(([k, i, m]) => its.some(([, x]) => x === m))
+      .map(([k, i]) => [k, i]) });
+}
+
+// 7. the sentences of going in and out
+const tapWords = t => t.replace(/Double-click/g, 'Double-tap').replace(/double-click/g, 'double-tap');
+{
+  const records = [{ area_id: 'wa-1', label: 'Stairs', color: [1, 0, 0], list_id: '', page: 1, points: sq(0, 0, 9) }];
+  const labels = ['A1', 'A2', 'A2', ''];
+  let n = 0;
+  for (const why of [null, 'sheet', 'paper', 'page', 'takeoff', 'gone', 'deleted', 'undone']) {
+    for (const items of [0, 1, 3]) {
+      for (const page of [1, 2, 3, 0]) {
+        for (const had of [false, true]) {
+          for (const gone of [false, true]) {
+            for (const line of ['', 'Deleted A2.']) {
+              n += 1;
+              const store = { 1: Array.from({ length: items }, () => ({ type: 'area', name: 'F', points: [], work_area: 'wa-1' })) };
+              const rec = gone ? null : records[0];
+              const name = why === 'deleted' ? 'Stairs' : null;
+              const { sheet, here: hereW } = WA.leavePlaceWords(rec ? rec.page : null, page,
+                p => labels[p] || 'this sheet');
+              const text = WA.leaveWords(why, { name: name || (rec ? rec.label : '') || 'the work area',
+                n: items, sheet, here: hereW, line: (why === 'page' || why === 'deleted') ? line : '',
+                putDown: had, deletedSheet: 'A2' });
+              say(`leave ${n}`, 'leave', { records: gone ? [] : records, pages: 4, labels, why, page, had,
+                active: 'wa-1', line, measurements: store, leaveName: name, dropped: { 'wa-1': ['Stairs', 'A2'] } },
+              { ok: true, text, active: '' });
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const items of [0, 1, 2]) {
+    for (const had of [false, true]) {
+      for (const page of [0, 1]) {
+        n += 1;
+        const store = { 1: Array.from({ length: items }, () => ({ type: 'count', name: 'P', points: [], work_area: 'wa-1' })),
+          0: [{ type: 'count', name: 'Q', points: [], work_area: 'wa-1', group_child: true }] };
+        say(`enter ${n}`, 'enter', { records, pages: 4, labels, area: 'wa-1', page, had, active: '', measurements: store },
+          { ok: true, active: 'wa-1', page: 1,
+            text: WA.enterWords({ label: 'Stairs', where: 'A2', n: WA.workAreaItems(store, 'wa-1').length, putDown: had }) });
+      }
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+let diff = 'skipped: no PTT_DESKTOP_SRC';
+if (await haveDesktopSource()) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ptt-waview-'));
+  const inFile = path.join(dir, 'cases.json');
+  await writeFile(inFile, JSON.stringify(cases));
+  let truth = null;
+  try {
+    const { stdout } = await run('python', ['-B', TRUTH, DESKTOP_SRC, inFile],
+      { maxBuffer: 1 << 28, windowsHide: true, timeout: 600000, env: { ...process.env } });
+    truth = JSON.parse(stdout);
+  } catch (err) {
+    ok('the desktop\'s own members could be lifted (a closure) and run', false,
+      `${err.stdout || ''}${err.stderr || ''}${err.message}`);
+  }
+  await rm(dir, { recursive: true, force: true });
+  if (truth && truth.closure_problems) {
+    ok('the lifted set is a closure', false, truth.closure_problems.join('\n'));
+  } else if (truth) {
+    const tally = new Map();
+    let differ = 0;
+    for (const c of cases) {
+      const t = truth[c.name];
+      const fam = c.kind;
+      tally.set(fam, (tally.get(fam) || 0) + 1);
+      if (!t || !t.ok) {
+        ok(`${c.name}: the desktop ran it`, false, t ? t.err : 'no answer');
+        continue;
+      }
+      let want = t.v;
+      if (c.kind === 'leave' || c.kind === 'enter') want = { ...want, text: tapWords(want.text) };
+      if (c.kind === 'enter') delete want.page;
+      let got = web[c.name];
+      if (c.kind === 'enter') got = { ...got }, delete got.page;
+      if (c.kind === 'tag_box') want = want.map(b => b || null);
+      if (canon(got) !== canon(want)) {
+        differ += 1;
+        if (differ <= 8) eq(`${c.name} == the desktop's own`, got, want);
+        else { checks += 1; fails += 1; }
+      } else checks += 1;
+    }
+    console.log(`   compared ${cases.length} cases: ${[...tally].map(([k, v]) => `${k} ${v}`).join(', ')}`);
+    // the enter case also lands on the area's sheet
+    const ent = cases.filter(c => c.kind === 'enter').map(c => truth[c.name].v.page);
+    eq('going in turns to the area\'s sheet (both programs: its record\'s page)', [...new Set(ent)], [1]);
+    diff = 'live differential run';
+  }
+} else {
+  console.log('-- the differential against the desktop SKIPPED (set PTT_DESKTOP_SRC) --');
+}
+
+// ── 8. new work filed in the area, through the web's two writers ─────────
+{
+  const recs = [{ area_id: 'wa-1', label: 'Stairs', color: [1, 0, 0], list_id: '', page: 1, points: sq(0, 0, 900) },
+    { area_id: 'wa-d', label: 'Deck stairs', color: [0, 1, 0], list_id: 'tl-d', page: 2, points: sq(0, 0, 900) },
+    { area_id: 'wa-g', label: 'Gone takeoff', color: [0, 1, 0], list_id: 'tl-gone', page: 3, points: sq(0, 0, 900) }];
+  const p = projectWith({ records: recs, pageCount: 4, lists: [{ list_id: 'tl-d', label: 'Deck' }] });
+  const c = controllerFor(p, { page: 1 });
+  eq('a job opens outside every area', c.activeWorkArea, '');
+  const a0 = p.addItem(1, { type: 'count', name: 'Out', points: [[1, 1]], value: 1, work_area: 'wa-1' });
+  eq('outside every area a new item carries no tag -- not even one its dict brought', 'work_area' in a0, false);
+  c.activeWorkArea = 'wa-1';
+  const a1 = p.addItem(1, { type: 'count', name: 'In', points: [[1, 1]], value: 1 });
+  eq('in an area, a new item on its sheet is filed in it', a1.work_area, 'wa-1');
+  const a2 = p.addItem(STANDALONE_PAGE, { type: 'standalone', name: 'Nails', points: [], value: 2 });
+  eq('...an item on no sheet too (desktop add_standalone)', a2.work_area, 'wa-1');
+  const a3 = p.addItem(0, { type: 'count', name: 'Elsewhere', points: [[1, 1]], value: 1 });
+  eq('...never one on another sheet (heal rule 6)', 'work_area' in a3, false);
+  const pin = p.addItem(1, { type: 'page_ref', points: [[1, 1]], detail: '3', ref_page: 0 });
+  eq('...never a callout pin (heal rule 3)', 'work_area' in pin, false);
+  const note = p.addAnnotation(1, { subtype: 'highlight', points: sq(1, 1, 4) });
+  eq('a mark made in it is its own (desktop _add_annotation)', note.work_area, 'wa-1');
+  const ov = p.addAnnotation(1, { subtype: 'cad', etype: 'image', as_overlay: true, pts: [] });
+  eq('...never a picture kept for the overlay', 'work_area' in ov, false);
+  const other = p.addItem(2, { type: 'count', name: 'X', points: [[1, 1]], value: 1, work_area: 'wa-1' });
+  eq('a dict copied from an area\'s item does not carry the tag onto another sheet', 'work_area' in other, false);
+  c.activeWorkArea = 'wa-d';
+  const d1 = p.addItem(2, { type: 'count', name: 'D', points: [[1, 1]], value: 1 });
+  eq('an area of another takeoff takes nothing from the iPad (it works in Main: heal rule 4)', 'work_area' in d1, false);
+  c.activeWorkArea = 'wa-g';
+  const g1 = p.addItem(3, { type: 'count', name: 'G', points: [[1, 1]], value: 1 });
+  eq('an area of a takeoff the job has no record of is Main\'s (heal rule 1), and takes it', g1.work_area, 'wa-g');
+  c.activeWorkArea = 'wa-zz';
+  const z1 = p.addItem(1, { type: 'count', name: 'Z', points: [[1, 1]], value: 1 });
+  eq('an area the job does not have takes nothing (heal rule 2)', 'work_area' in z1, false);
+  // undo levels carry where they were made
+  c.activeWorkArea = 'wa-1';
+  p.addItem(1, { type: 'count', name: 'Last', points: [[2, 2]], value: 1 });
+  eq('an undo level remembers the area it was made in', p.undoTop.area, 'wa-1');
+  c.activeWorkArea = '';
+  p.addItem(0, { type: 'count', name: 'Plain', points: [[2, 2]], value: 1 });
+  eq('...and outside one, none', p.undoTop.area, '');
+  let said = null;
+  p.addEventListener('undo-area', ev => { said = ev.detail; });
+  p.undo();
+  p.undo();
+  eq('undoing the step made in the area says it touched that area and was made there',
+    [[...said.touched], said.madeIn], [['wa-1'], 'wa-1']);
+  eq('...the reversing level (redo) was made there too', p._redo[p._redo.length - 1].area, 'wa-1');
+  p.redo();
+  eq('redo says the same', [[...said.touched], said.madeIn, said.direction], [['wa-1'], 'wa-1', 'redo']);
+  // view state never in the file, never an undo level of its own
+  const before = p._undo.length;
+  const md0 = JSON.stringify(p.buildSaveMetadata());
+  c.activeWorkArea = 'wa-1';
+  eq('going in is no undo level', p._undo.length, before);
+  eq('...and writes nothing the file holds', JSON.stringify(p.buildSaveMetadata()), md0);
+  ok('...the file holds no word of the area he is in', !/active_work_area|work_area_active/.test(md0));
+  // another job: outside every area
+  p.loadFrom({ metadata: { page_labels: ['A1'], work_areas: recs.slice(0, 1) }, annotations: {}, measurements: {},
+    pageCount: 1, revisionCounts: [] });
+  eq('another job opens outside every area', c.activeWorkArea, '');
+  // a job with no areas: no store scan for the undo follow
+  const q = projectWith({ pageCount: 1 });
+  q.addItem(0, { type: 'count', name: 'A', points: [[1, 1]], value: 1 });
+  let qs = 'none';
+  q.addEventListener('undo-area', ev => { qs = ev.detail.touched; });
+  q.undo();
+  eq('in a job with no work areas (and in none) an undo follows nothing (touched null)', qs, null);
+}
+
+// ── 8b. the controller paints, taps, erases and lists by the area rule ────
+{
+  const recs = [{ area_id: 'wa-1', label: 'Stairs', color: [1, 0, 0], list_id: '', page: 0, points: sq(100, 100, 400) }];
+  const p = projectWith({ records: recs, pageCount: 1,
+    measurements: { 0: [{ type: 'count', name: 'In', points: [[200, 200]], value: 1, work_area: 'wa-1', visible: true },
+      { type: 'count', name: 'Out', points: [[205, 205]], value: 1, visible: true }] },
+    annotations: { 0: [{ subtype: 'highlight', points: sq(300, 300, 10), color: [1, 1, 0, 0.3], work_area: 'wa-1' },
+      { subtype: 'highlight', points: sq(300, 300, 10), color: [1, 1, 0, 0.3] }] } });
+  const c = controllerFor(p);
+  const [inn, out] = p.measurements[0];
+  eq('outside the area a tap finds the ordinary count, never the area\'s', c.hitTest([200, 200])?.item?.name, 'Out');
+  c.activeWorkArea = 'wa-1';
+  eq('in the area a tap finds the area\'s count, never the ordinary one', c.hitTest([205, 205])?.item?.name, 'In');
+  eq('...the Items list lists the area\'s only', [inn, out].map(m => c.inListing(m)), [true, false]);
+  c.activeWorkArea = '';
+  eq('outside, the list lists both (an area\'s items are in the totals)', [inn, out].map(m => c.inListing(m)), [true, true]);
+  // the eraser in the normal view leaves the area's mark
+  c._eraseSnapshot = p.snapshot();
+  c._eraseAt([305, 305]);
+  eq('outside the area the eraser takes the job mark, not the area\'s', p.annotations[0].map(a => a.work_area || ''), ['wa-1']);
+  // drop transient: a half-traced shape is put down and said
+  c.current = [[1, 1], [2, 2]];
+  c.selected.add(inn._uid);
+  eq('going in or out puts down a half-traced shape and says so', c.dropTransientForWorkArea(), true);
+  eq('...and the selection', [c.current.length, c.selected.size], [0, 0]);
+  eq('...nothing half-traced: nothing said', c.dropTransientForWorkArea(), false);
+}
+
+// ── 9. main.js wires it ───────────────────────────────────────────────────
+{
+  const src = await readFile(path.join(ROOT, 'js', 'main.js'), 'utf8');
+  const body = name => {
+    const i = src.search(new RegExp(`\\n(async )?function ${name}\\(`));
+    if (i < 0) return '';
+    const j = src.indexOf('\n}\n', i);
+    return src.slice(i, j + 2);
+  };
+  ok('the renderer paints by the area rule (isVisible asks controller.inView)',
+    /isVisible: m => \(m\.scratch \? m\.visible !== false : app\.project\.isVisible\(m\) && controller\.inView\(m\)\)/.test(src));
+  ok('...markup by mark_in_view', /\.filter\(a => controller\.markInView\(a\)\)/.test(src));
+  ok('...and is handed the outlines, the wash and the rest faded', /workAreas: waRecs\.length \? workAreasFrame\(waRecs, real\) : null/.test(src));
+  ok('the Items list lists by in_listing', /inActiveList: m => controller\.inListing\(m\)/.test(src));
+  ok('the sheet cards count by in_view', /inView: m => controller\.inView\(m\)/.test(src));
+  ok('a page turn checks the area (goToPage -> workAreaSheetCheck)', /workAreaSheetCheck\(\);/.test(body('goToPage')));
+  ok('...and so does a flip of drawing (syncVersionUi)', /workAreaSheetCheck\(\);/.test(body('syncVersionUi')));
+  ok('an undo or redo follows its step (Project \'undo-area\')', /addEventListener\('undo-area'/.test(src));
+  ok('another job takes the bar down', /addEventListener\('reset', \(\) => \{ waView = null; waDropped = null; syncWorkAreaBar\(\); \}\)/.test(src));
+  ok('the bar\'s Leave and Faded are NEW runAction cases', /case 'work-area-leave': leaveWorkArea\(\); break;/.test(src)
+    && /case 'work-area-faded': setWorkAreaRest\(!app\.settings\.get\('work_area_show_rest'\)\); break;/.test(src));
+  const ent = body('enterWorkArea');
+  ok('going in: no undo level, no unsaved mark (no transact, no markDirty)', ent && !/transact|markDirty|_dirty/.test(ent));
+  ok('...turns to the area\'s own drawing and frames the outline', /goToPage\(rec\.page, \{ version: '',/.test(ent) && /frameWorkArea\(rec\)/.test(ent));
+  ok('...says the desktop\'s words', /enterWords\(/.test(ent));
+  const lv = body('leaveWorkArea');
+  ok('leaving: no undo level, no unsaved mark', lv && !/transact|markDirty|_dirty/.test(lv) && /leaveWords\(/.test(lv));
+  const rest = body('setWorkAreaRest');
+  ok('"Show the rest faded" is a setting of this device (app.settings), never the job', /app\.settings\.set\('work_area_show_rest'/.test(rest)
+    && !/metadata|transact|markDirty/.test(rest));
+  const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
+  ok('index.html has the bar: its name, "only this area\'s work is shown", Faded and Leave',
+    /id="workAreaBar"/.test(html) && /— only this area's work is shown/.test(html)
+    && /data-act="work-area-faded"/.test(html) && /data-act="work-area-leave"/.test(html));
+  const ctl = await readFile(path.join(ROOT, 'js', 'tools', 'controller.js'), 'utf8');
+  ok('every canvas reader asks inView: _onScreen is the takeoff AND area test',
+    /_onScreen\(m\) \{\s*return onThisVersion\([^)]*\)\s*&& this\.inView\(m\);/.test(ctl));
+}
+
+if (fails) {
+  console.log(`\n${fails} of ${checks} checks FAILED`);
+  process.exit(1);
+}
+console.log(`\nAll ${checks} checks pass -- the iPad shows, enters, files in and leaves the desktop's work areas `
+  + `by the desktop's own rules (${diff})`);
