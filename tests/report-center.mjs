@@ -2393,21 +2393,35 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
       // and hover)
       { type: 'distance', value: 18, ppf: 10, visible: true, points: [[0, 0], [180, 0]] },
       { type: 'distance', value: 7, ppf: 10, visible: true, unit_cost: 2, points: [[0, 0], [70, 0]] },
+      // drawn after W1 and W2 but Pin # 0: the schedule is in Pin # order,
+      // not drawing order
+      PIN('window', 'W0', 'Level 1', 'Openings', 'win_', 0, 'Z', '1-0', '1-0'),
+      // a height and no width: "5-0", never "× 5-0"
+      PIN('window', 'W4', 'Level 1', 'Openings', 'win_', 5, '', '', '5-0'),
+      // a width stored as null: the desktop's str(None), "None"
+      PIN('door', 'D2', 'Level 1', 'Openings', 'door_', 2, 'D-2', null, '6-8'),
+      // a roof with no pitch stored (the desktop's "pitch 0:12") and a
+      // scale with spaces round it
+      { type: 'slope_area', name: 'Roof2', label: 'Roof2', floor_level: 'Level 1', category: 'Roofing',
+        cost_type: 'material', value: 300, ppf: 10, visible: true, unit_cost: 1.1, scale: '  1/8" = 1\'  ',
+        points: [[0, 0], [30, 0], [30, 20], [0, 20]] },
     ],
   };
   const MD = { project_name: 'Job & Sons', internal_id_number: '42', client_name: 'C', project_address: '1 St' };
   const COMPANY = { company_name: 'DCR Co', company_address: '9 Rd', company_phone: '555', company_email: 'a@b.c',
     company_license: 'L1' };
+  // ticks: [notes, sheets, totals] (Subtotals then the opposite of Totals
+  // only) or [notes, sheets, totals, subtotals]
   const wordCases = (keys, filters, ticks) => {
     const out = [];
     for (const key of keys) {
       for (const [floor, trade] of filters) {
-        for (const [notes, sheets, totals] of ticks) {
+        for (const [notes, sheets, totals, subs] of ticks) {
           for (const groupBy of [0, 1]) {
             for (const materials of [true, false]) {
               for (const costs of [true, false]) {
-                out.push({ id: `w${out.length}`, key, floor, trade, materials, groupBy, costs, subtotals: !totals,
-                  notes, sheets, totals });
+                out.push({ id: `w${out.length}`, key, floor, trade, materials, groupBy, costs,
+                  subtotals: subs ?? !totals, notes, sheets, totals });
               }
             }
           }
@@ -2417,8 +2431,26 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
     return out;
   };
   const KEYS = ['estimate', 'mto', 'matlist', 'labor', 'rollup', 'windows', 'doors'];
-  const W_CASES = wordCases(KEYS, [[null, null], ['Level 1', null], [null, 'Framing'], ['Level 2', 'Openings'],
+  // every filter with three sets of ticks; then three filters with every
+  // set of ticks the dialog allows: Notes, Sheet, Totals only and
+  // Subtotals each on or off (Subtotals stays ticked when Totals only is
+  // ticked; Notes and Sheet apart while item rows print) -- the Material
+  // List left out of the second, which no tick but Materials changes
+  const ALL_TICKS = [true, false].flatMap(n => [true, false].flatMap(s => [true, false].flatMap(t =>
+    [true, false].map(u => [n, s, t, u]))));
+  const caseKey = c => J([c.key, c.floor, c.trade, c.notes, c.sheets, c.totals, c.subtotals, c.groupBy, c.materials,
+    c.costs]);
+  const W_FIRST = wordCases(KEYS, [[null, null], ['Level 1', null], [null, 'Framing'], ['Level 2', 'Openings'],
     ['', ''], [null, 'Admin'], [null, 'Cleanup']], [[true, true, false], [false, false, false], [true, false, true]]);
+  const firstKeys = new Set(W_FIRST.map(caseKey));
+  const W_CASES = [...W_FIRST, ...wordCases(KEYS.filter(k => k !== 'matlist'), [[null, null], ['Level 1', null],
+    ['', '']], ALL_TICKS).filter(c => !firstKeys.has(caseKey(c)))].map((c, i) => ({ ...c, id: `w${i}` }));
+  ok('words: the ticks are the case -- Totals only with Subtotals on and off, Notes and Sheet each on alone, '
+    + 'with item rows printed',
+  ['estimate', 'mto', 'labor', 'rollup', 'windows', 'doors'].every(k => [[true, true], [true, false]]
+    .every(([t, u]) => W_CASES.some(c => c.key === k && c.totals === t && c.subtotals === u)
+      && [[true, false], [false, true]].every(([n, s]) => W_CASES.some(c => c.key === k && !c.totals && c.notes === n
+        && c.sheets === s && c.materials)))), W_CASES.length);
   const pageOf = (html, web) => {
     const m = web
       ? /^<style>[\s\S]*?<\/style><div class="ptt-report" style="([^"]*)">([\s\S]*)<\/div>$/.exec(html)
@@ -2502,13 +2534,29 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
       /pitch 6:12/, /1,234 tiles \(12″×24″ /, /3-0 × 4-0 · bedroom — egress/, /\b3-6\b/, /\b6-0\b/,
       /↳ 2x10 joist/, /Rim board \(material of Floor A\)/, /not priced/, /Item Qty Unit Rate Total \$ Sheet Notes/,
       /Item Total Qty Unit Total \$ Line Items/, /Pin # Window No\. Width Height Sheet Floor Notes/,
-      /TOTAL: 2 windows \(1 without size yet\)/, /L#: Qty\.: Item: Purpose:/, /Takeoff Name: #42 - Job & Sons/,
+      /TOTAL: 4 windows \(1 without size yet\)/, /L#: Qty\.: Item: Purpose:/, /Takeoff Name: #42 - Job & Sons/,
       /Project: #42 - Job & Sons/, /DCR Co 9 Rd · 555 · a@b\.c · Lic\. L1/, /Floor: Level 2 · Trade: Openings/,
       /All floors · all trades/, /Floor: \(No Floor Level\) · Trade: \(Uncategorized\)/, /No matching items\./,
       /No door pins found\./, /No material items in this selection\./, /Total Level 1: /, /Subtotal Framing: /,
-      /Nails and screws - whole job/, /Owner's "A&B" wall/, /say "hi" & <bye>/, /42 · C · 1 St/]) {
+      /Nails and screws - whole job/, /Owner's "A&B" wall/, /say "hi" & <bye>/, /42 · C · 1 St/,
+      /pitch 0:12/, /None × 6-8/]) {
       ok(`words: the desktop's reports say ${re}`, re.test(all));
     }
+    // a height-only pin's size is "5-0" (no "×" before it), and Pin # 0,
+    // drawn after Pin # 1 and 2, leads the window schedule
+    ok('words: the desktop\'s reports print a height-only pin\'s size as "5-0", never "× 5-0"',
+      /\b5-0\b/.test(all) && !/× 5-0/.test(all));
+    const winSched = Object.entries(dW.html).filter(([id, h]) => h && W_CASES.find(c => c.id === id).key === 'windows'
+      && W_CASES.find(c => c.id === id).floor === null
+      && W_CASES.find(c => c.id === id).trade === null).map(([, h]) => strip(h.replace(/</g, ' <')));
+    ok('words: the desktop\'s window schedule is in Pin # order (W0, drawn last, first)',
+      winSched.length > 0 && winSched.every(s => /\b0 Z 1-0 1-0\b[\s\S]*\b1 A 3-0 4-0\b/.test(s)),
+      winSched[0] && winSched[0].slice(0, 400));
+    // a Survey of unit '  ' prints a blank Unit cell, and its unit in the
+    // totals is nothing: the desktop strips it
+    ok('words: the desktop\'s reports print an item not on a sheet with a unit of spaces as a blank Unit cell',
+      Object.values(dW.html).some(h => h && /<td>Survey<\/td><td align="right">2\.5<\/td><td><\/td>/.test(h))
+      && !Object.values(dW.html).some(h => h && /<td>  <\/td>/.test(h)));
   }
   // the Report Center's ticks: the desktop's words, order, defaults; the
   // dimensions tick's count and hover (two rulers, one priced)
