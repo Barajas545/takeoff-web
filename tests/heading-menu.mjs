@@ -44,7 +44,10 @@
 //  7. The forms: dialogs.js classChoices and every Floor/Trade box in
 //     dialogs.js and assemblies.js, opened on stand-in elements.
 //  8. The wiring, by text: main.js, the stylesheet, sw.js, modules-parse,
-//     run-all.
+//     run-all. 8b the footer under the Floor and Group boxes; 8c the
+//     boxes' own order == the desktop's (its two sort statements lifted
+//     by text, tests/items-filter-order-python-truth.py, when it is here)
+//     and == the Report Center's Floor and Trade choices.
 //  9. Live: the desktop source as it is now, when it is here.
 //
 // The differences from the desktop are the web's on purpose, each checked:
@@ -2228,6 +2231,63 @@ log('\n-- 8b. the footer under the Floor and Group boxes --');
     } finally {
       t.restore();
     }
+  }
+}
+
+// ═══ 8c. the Floor and Group boxes in the desktop's order ═══════════════
+// The desktop sorts the two boxes' names (TakeoffItemsPanel.refresh) the way
+// Python sorts text: the blank one last, the rest by code point -- 'Main'
+// before 'basement', a floor that begins with an invisible U+FEFF after
+// 'L2'. The browser's language order put 'basement' first, so the Items
+// list's Floor box and the Report Center's (reports.js distinct, in the
+// desktop's order since R4) offered the same floors in two orders.
+log('\n-- 8c. the Floor and Group boxes in the desktop\'s order --');
+{
+  const R = await import('../js/ui/reports.js');
+  const ORDER_JOB = [['Main', 'Framing'], ['basement', 'hardware'], ['Level 10', 'Sheathing'], ['Level 2', 'Zinc'],
+    ['', ''], ['\ufeffL1', '\u00e9crou'], ['L1', 'Hardware'], ['level 1', 'framing']];
+  const area = (name, floor, cat) => ({ type: 'area', name, label: name, floor_level: floor, category: cat,
+    cost_type: 'material', value: 100, ppf: 10, visible: true, unit_cost: 1.0,
+    points: [[0, 0], [100, 0], [100, 100], [0, 100]], associated_items: [] });
+  const p = new Project();
+  p.loadFrom({ metadata: { project_name: 'Box order', page_labels: ['X1.0'], dpi: 150 },
+    measurements: { 0: ORDER_JOB.map(([f, c], i) => area(`I${i}`, f, c)) }, annotations: {}, pageCount: 1 });
+  const r = panelRig({ project: p });
+  const offered = el => el.children.map(o => o.value).filter(v => v !== '\x00ALL');
+  let boxes = null;
+  try {
+    r.panel.refresh();
+    boxes = { floors: offered(r.panel.floorFilterEl), cats: offered(r.panel.groupFilterEl) };
+  } finally {
+    r.restore();
+  }
+  // Python's answer, pinned (python: sorted(names, key=lambda s: (s == "", s)))
+  const PY = {
+    floors: ['L1', 'Level 10', 'Level 2', 'Main', 'basement', 'level 1', '\ufeffL1', ''],
+    cats: ['Framing', 'Hardware', 'Sheathing', 'Zinc', 'framing', 'hardware', '\u00e9crou', ''],
+  };
+  eq('the Floor box: the blank last, the rest by code point (Main before basement, the U+FEFF floor after level 1)',
+    boxes.floors, PY.floors);
+  eq('the Group box: the same rule (Zinc before framing, \u00e9crou after hardware)', boxes.cats, PY.cats);
+  // ...the same order the Report Center offers the same floors and trades in
+  eq('...the Report Center\'s Floor choices are the same names in the same order', R.distinct(p, 'floor_level'), PY.floors);
+  eq('...and its Trade choices', R.distinct(p, 'category'), PY.cats);
+  if (await haveDesktopSource()) {
+    const ascii = s => s.replace(/[\u007f-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+    const shuffled = { floors: [...PY.floors].reverse(), cats: [...PY.cats].reverse() };
+    try {
+      const { stdout } = await run('python', ['-B', path.join(here, 'items-filter-order-python-truth.py'), DESKTOP_SRC,
+        ascii(JSON.stringify(shuffled))], { windowsHide: true });
+      const truth = JSON.parse(stdout);
+      log(`   (lifted by text from TakeoffItemsPanel.refresh: ${truth.lifted.join(' / ')})`);
+      eq('live: the desktop\'s own sort of the Floor box\'s names == the pinned answer == the web\'s box', truth.floors, boxes.floors);
+      eq('live: ...and of the Group box\'s', truth.cats, boxes.cats);
+    } catch (err) {
+      fails += 1;
+      log(`FAIL the desktop's Floor and Group box sort could not be lifted and run:\n${err.stderr || err.message}`);
+    }
+  } else {
+    log('   (live: the desktop\'s sort SKIPPED -- set PTT_DESKTOP_SRC; the pinned answer is Python\'s)');
   }
 }
 
