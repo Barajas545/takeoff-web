@@ -208,6 +208,18 @@ export class Project extends EventTarget {
     return this._waShown;
   }
 
+  /** Where the proof places each area now: Map(area id -> page), or null
+   *  with no proof (no sizes hook). A renumber reads it BEFORE it changes a
+   *  number: a record left on an out-of-date page is the area of the sheet
+   *  it is shown on (work-areas.js restampSheetLabels). */
+  workAreasPlaced() {
+    const proof = this.workAreaProofNow();
+    if (!proof) return null;
+    const out = new Map();
+    for (const [id, v] of proof) if (v && typeof v === 'object' && Number.isInteger(v.page)) out.set(id, v.page);
+    return out;
+  }
+
   /** The ids of the areas shown (workAreasShown): a tag naming another is
    *  ordinary work to the view (work-areas.js knownTag). */
   workAreaIdsShown() { return this._waProven().ids; }
@@ -862,6 +874,8 @@ export class Project extends EventTarget {
    * just typing it back.
    */
   setPageLabel(index, label) {
+    // where each area is shown, read before the number changes
+    const placed = this.workAreasPlaced();
     this.transact('Rename sheet', () => {
       const was = { [String(index)]: sheetLabelRaw(this.metadata, index) };
       const custom = { ...(this.metadata.page_labels_custom || {}) };
@@ -872,8 +886,9 @@ export class Project extends EventTarget {
       // A work area on this sheet that was in step with its old number takes
       // the new one, in this same step (one Undo takes both back): left with
       // the old number, the desktop's open-time proof could not match an
-      // area with no work to its sheet (js/core/work-areas.js).
-      restampSheetLabels(this.metadata, was);
+      // area with no work to its sheet (js/core/work-areas.js). "On this
+      // sheet": where it is shown (a stale record's own page may be another).
+      restampSheetLabels(this.metadata, was, placed);
     });
     this.emit('pages-changed', {});
   }
@@ -886,6 +901,7 @@ export class Project extends EventTarget {
    * (restampSheetLabels) in it.
    */
   applySheetNumbers(rows) {
+    const placed = this.workAreasPlaced();
     this.transact('Rename sheets', () => {
       const was = {};
       for (let i = 0; i < this.pageCount; i++) was[String(i)] = sheetLabelRaw(this.metadata, i);
@@ -899,7 +915,7 @@ export class Project extends EventTarget {
       });
       this.metadata.page_labels_custom = custom;
       this.metadata.page_names = names;
-      restampSheetLabels(this.metadata, was);
+      restampSheetLabels(this.metadata, was, placed);
     });
   }
 

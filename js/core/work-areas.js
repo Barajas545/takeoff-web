@@ -510,15 +510,23 @@ export function dropWorkAreaTags(stores, ids) {
  * decides it. sheet_size is never touched. Call it inside the transact that
  * changes the number, so one Undo takes both back.
  */
-export function restampSheetLabels(md, oldLabels) {
+export function restampSheetLabels(md, oldLabels, placed = null) {
   if (!isDict(md) || !Array.isArray(md.work_areas) || !md.work_areas.length) return 0;
   let n = 0;
   const out = md.work_areas.map(r => {
     if (!isDict(r) || r.sheet_label === undefined || r.sheet_label === null) return r;
     const p = pyInt(r.page);
-    if (!p.ok || !Object.prototype.hasOwnProperty.call(oldLabels, String(p.n))) return r;
-    const was = oldLabels[String(p.n)];
-    const now = sheetLabelRaw(md, p.n);
+    if (!p.ok) return r;
+    // `placed` (area id -> page, Project.workAreasPlaced): the sheet the
+    // desktop's proof places a record on, before the renumber. A record a
+    // job moved by 3.10 or the v36 iPad left on an out-of-date page is the
+    // area of the sheet it is SHOWN on (the desktop moves it there on its
+    // next open); its page is not rewritten here.
+    const aid = idStr(r.area_id);
+    const pg = placed && placed.has(aid) ? placed.get(aid) : p.n;
+    if (!Object.prototype.hasOwnProperty.call(oldLabels, String(pg))) return r;
+    const was = oldLabels[String(pg)];
+    const now = sheetLabelRaw(md, pg);
     if (now === was) return r;
     if (idStr(r.sheet_label) !== was) return r;
     n += 1;

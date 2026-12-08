@@ -1006,6 +1006,40 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
   eq('a sheet size not read yet: the area is not shown until it is', controllerOf(k.p, { n: 0 }).outlinesHere().length, 0);
 }
 {
+  // R6a pass 2: an EMPTY area on a stale record (A1 deleted by 3.10 or the
+  // v36 iPad: Porch drawn on A2, then page 1; the record still says page 1),
+  // placed by the proof on A2 by its number alone. He renumbers A2 on the
+  // iPad: the record is that sheet's area, so it takes the new number (its
+  // page is not rewritten) -- still shown there, and the desktop's proof
+  // still finds it there. Left with the old number, no sheet has it: the
+  // area vanished from the iPad at once (he was put out of it, "gone") and
+  // the desktop kept it on A3, the wrong sheet, "to be checked".
+  const parts = () => job9({ labels: ['A2', 'A3'], sheets: ['big', 'big'],
+    areas: [area('wa-p', 'Porch', 1, 'A2', 'big')] });
+  const shown = p => p.workAreasShown().map(r => [r.label, r.page]);
+  const j = await provenJob(parts());
+  eq('empty stale area: shown on A2, the sheet its number is on', shown(j.p), [['Porch', 0]]);
+  j.p.setPageLabel(0, 'A2R');
+  eq('...renumbered there on the iPad (Sheet number), it is still shown on that sheet', shown(j.p), [['Porch', 0]]);
+  eq('...its record takes the new number; its page is not rewritten',
+    j.p.metadata.work_areas.map(r => [r.page, r.sheet_label]), [[1, 'A2R']]);
+  j.p.undo();
+  eq('...one Undo puts the number and the record back', [shown(j.p), j.p.metadata.work_areas.map(r => r.sheet_label)],
+    [[['Porch', 0]], ['A2']]);
+  j.p.redo();
+  cases.push({ ...(await stateOf('stale empty area renumbered', j)), kind: 'proof' });
+  const k = await provenJob(parts());
+  k.p.applySheetNumbers([['A2S', ''], ['A3', '']]);
+  eq("...and by Review Sheet Numbers' Apply the same", [shown(k.p), k.p.metadata.work_areas.map(r => r.sheet_label)],
+    [[['Porch', 0]], ['A2S']]);
+  cases.push({ ...(await stateOf('stale empty area renumbered by Review', k)), kind: 'proof' });
+  // ...and the sheet its record names (A3, page 1), renumbered: not its sheet
+  const m = await provenJob(parts());
+  m.p.setPageLabel(1, 'A2');
+  eq('...the sheet its stale record names is not its sheet: renumbering that one leaves the record',
+    m.p.metadata.work_areas.map(r => r.sheet_label), ['A2']);
+}
+{
   // P5: the open sentence counts only the areas whose sheet is in the job
   const md = { page_labels: ['A1', 'A2', 'A3'], work_areas: [
     { area_id: 'wa-a', label: 'Kitchen', page: 0, points: sq(1, 1, 8), list_id: '' },
@@ -1157,6 +1191,10 @@ if (live) {
     nProof += 1;
   }
   ok('the proof was compared on the delete jobs and the stale ones', nProof >= 15, String(nProof));
+  for (const nm of ['stale empty area renumbered', 'stale empty area renumbered by Review']) {
+    eq(`${nm} on the iPad: the desktop's proof finds it on the sheet he renumbered`, deskVerdicts(A[nm]),
+      { placed: [['wa-p', 0]], check: [] });
+  }
   {
     const w = A['stale P2: worked in on the iPad'];
     const k = A['stale P2: control, untouched'];
