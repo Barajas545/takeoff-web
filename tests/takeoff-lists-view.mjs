@@ -1169,8 +1169,21 @@ log('\n-- T13: the words a job of several takeoffs is said in --');
         return out;
       };
       const got = seq(pm, cm, M);
-      eq('a job with Main alone: the foot and its tooltip through ALL, LAB (nothing listed), ALL, MAT, LAB are v31\'s own',
-        got, seq(await fresh({ mods: v31, edit: noDeck }), null, v31));
+      // ...but for one line, by the estimator's decision of 2026-12-07 (v37,
+      // round R4): under MAT the tooltip ends with what that money is, and
+      // the emptied foot after it (LAB, nothing listed) does not keep it --
+      // v31's own words stay exactly as v31 left them, the NOT COUNTED ones
+      // over the emptied foot included.
+      const MAT_NOTE = 'With MAT on, this is the money of the material items listed and everything they carry, '
+        + 'their labor lines too. No report is filtered this way: the Material Takeoff counts '
+        + 'every material line, whatever item it is under, and no labor lines.';
+      const v31Seq = seq(await fresh({ mods: v31, edit: noDeck }), null, v31);
+      ok('...v31 itself says nothing of what the filtered money is (the v31 side is v31\'s)',
+        !JSON.stringify(v31Seq).includes('With MAT on') && v31Seq[3][1] > 0, JSON.stringify(v31Seq[3]));
+      const want = v31Seq.map(([cost, n, foot, title]) => [cost, n, foot,
+        cost === 'material' && n ? `${title}${title ? '\n' : ''}${MAT_NOTE}` : title]);
+      eq('a job with Main alone: the foot and its tooltip through ALL, LAB (nothing listed), ALL, MAT, LAB are v31\'s own, MAT\'s note added',
+        got, want);
       ok('...LAB lists nothing there, and the tooltip v31 left over the empty foot is the NOT COUNTED words',
         got[1][1] === 0 && got[1][2] === '' && got[1][3] === NOT_COUNTED, JSON.stringify(got[1]));
     }
