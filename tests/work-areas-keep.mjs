@@ -65,6 +65,7 @@ import { Project, STANDALONE_PAGE, promoteMastersLeaving } from '../js/core/proj
 import { PageStore } from '../js/core/page-store.js';
 import { openProject, writeProject } from '../js/core/takeoff-file.js';
 import * as WA from '../js/core/work-areas.js';
+import { ToolController } from '../js/tools/controller.js';
 import { DESKTOP_SRC, haveDesktopSource } from './config.mjs';
 
 const run = promisify(execFile);
@@ -875,6 +876,103 @@ console.log('-- 7. what the web does not read passes through byte for byte --');
     [(await openBytes(BYTES)).p.buildSaveMetadata().work_areas, JSON.stringify((await openBytes(BYTES)).p.buildSaveMetadata().measurements)]);
 }
 
+// ── 10. the iPad shows an area only where the desktop's proof places it ──
+// A job last moved by 3.10, or by the iPad before v37, can carry a record
+// whose page names ANOTHER sheet. The desktop proves every record on open
+// (_work_area_sheet_proof); the iPad asks the same proof (workAreaProof)
+// before it draws an outline or files work in one -- each area on the sheet
+// the proof places it on, the page NOT written back -- and shows none it
+// cannot place (their work then shows as ordinary work, and the open
+// sentence says so). Differential: the proof's verdict on every job of
+// section 9 before its delete, and on these, against the desktop's own.
+console.log('-- 10. an area is shown where the desktop\'s proof places it --');
+const proofCases = [];        // [name, web proof] -- compared in the live block
+function controllerOf(p, page) {
+  const canvas = { addEventListener() {}, setPointerCapture() {}, releasePointerCapture() {},
+    style: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+  const viewport = { zoom: 1, width: 1024, height: 768, toScreen: (x, y) => [x, y], toPage: (x, y) => [x, y],
+    eventToPage: e => [e.clientX, e.clientY], panBy() {} };
+  return new ToolController({ canvas, viewport, project: p, currentPage: () => page.n, host: {} });
+}
+/** The app's wiring (main.js workAreaSheetSize): each sheet's true size, read
+ *  from the page store first. */
+async function provenJob(parts) {
+  const j = await openBytes(await fileOf(parts));
+  const sizes = [];
+  for (let i = 0; i < j.p.pageCount; i++) sizes.push(await WA.sheetPxSize(j.s, i));
+  j.p.sheetSizeOf = q => (q >= 0 && q < sizes.length ? sizes[q] : null);
+  return { ...j, sizes };
+}
+const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 200, 100), value: 1 });
+{
+  // P2: Kitchen drawn on A2 (then page 1) by 3.11, one item in it; 3.10 (or
+  // the live v36 iPad) deleted A1 and moved the item, not the record.
+  const stale = () => job9({ labels: ['A2', 'A3'], sheets: ['big', 'big'],
+    areas: [area('wa-k', 'Kitchen', 1, 'A2', 'big')],
+    measurements: { 0: [line('Old', 'wa-k')] } });
+  const j = await provenJob(stale());
+  const page = { n: 1 };
+  const c = controllerOf(j.p, page);
+  eq('stale record: no outline on sheet A3, the page its record names', c.outlinesHere().map(r => r.label), []);
+  page.n = 0;
+  eq('...its outline on A2, the sheet the desktop\'s proof finds it on', c.outlinesHere().map(r => r.label), ['Kitchen']);
+  eq('...and the record in the job is not rewritten (the desktop moves it on its next open)',
+    j.p.metadata.work_areas.map(r => r.page), [1]);
+  c.activeWorkArea = 'wa-k';
+  const onA3 = j.p.addItem(1, newItem('New on A3'));
+  const onA2 = j.p.addItem(0, newItem('New on A2'));
+  eq('in Kitchen, work made on A3 is not filed in it; work made on A2 is', [onA3.work_area || '', onA2.work_area || ''],
+    ['', 'wa-k']);
+  c.activeWorkArea = '';
+  const st = await stateOf('stale P2: worked in on the iPad', j);
+  cases.push(st);
+  const ctl = await stateOf('stale P2: control, untouched', await openBytes(await fileOf(stale())));
+  cases.push(ctl);
+  proofCases.push(['P2 stale record', stale(), j.p.workAreaProofNow()]);
+  // P2 control on old code: with no proof (no sizes hook) the record is
+  // taken as it is -- the outline on A3. That is what the hook changes.
+  const bare = await openBytes(await fileOf(stale()));
+  eq('(without the proof the record would be drawn on A3: the case this guards)',
+    controllerOf(bare.p, { n: 1 }).outlinesHere().map(r => r.label), ['Kitchen']);
+}
+{
+  // An area the proof cannot place (step 5: its number is on no sheet, its
+  // size fits where it is): the desktop keeps it to be checked; the iPad
+  // does not show it, shows its work as ordinary work, and says so.
+  const parts = job9({ labels: ['A1', 'B7'], sheets: ['big', 'big'],
+    areas: [area('wa-x', 'Pantry', 1, 'A2', 'big'), area('wa-d', 'Deck', 0, 'A1', 'big')],
+    // its work on two sheets of its size, its number on none: steps 1-4 fail
+    measurements: { 1: [line('Shelf', 'wa-x')], 0: [line('Joist', 'wa-d'), count('Bin', 'wa-x')] } });
+  const j = await provenJob(parts);
+  const c = controllerOf(j.p, { n: 1 });
+  const proof = j.p.workAreaProofNow();
+  eq('an area the proof cannot place is not shown', [c.outlinesHere().map(r => r.label), proof.get('wa-x')], [[], 'check']);
+  const shelf = j.p.measurements[1][0];
+  eq('...its work is ordinary work: painted, tappable, listed', [c.inView(shelf), c.hitTest([300, 150])?.item?.name, c.inListing(shelf)],
+    [true, 'Shelf', true]);
+  c.activeWorkArea = 'wa-x';
+  eq('...and no work is filed in it', j.p.addItem(1, newItem('More')).work_area || '', '');
+  c.activeWorkArea = '';
+  eq('...the open sentence counts the area shown and names the one it cannot place',
+    WA.workAreasOpenWords(j.p.metadata, { pageCount: j.p.pageCount, proof }),
+    'This job has 1 work area (1 sheet). Double-tap an outline to work in one. Work area Pantry (sheet A2) '
+      + 'could not be matched to its sheet here, so it is not shown and its work shows as ordinary work — '
+      + 'open the job on the desktop to check.');
+  proofCases.push(['step 5 kept to check', parts, proof]);
+  // a size not read yet: not shown until it is, never guessed
+  const k = await openBytes(await fileOf(parts));
+  k.p.sheetSizeOf = () => undefined;
+  eq('a sheet size not read yet: the area is not shown until it is', controllerOf(k.p, { n: 0 }).outlinesHere().length, 0);
+}
+{
+  // P5: the open sentence counts only the areas whose sheet is in the job
+  const md = { page_labels: ['A1', 'A2', 'A3'], work_areas: [
+    { area_id: 'wa-a', label: 'Kitchen', page: 0, points: sq(1, 1, 8), list_id: '' },
+    { area_id: 'wa-b', label: 'Stairs', page: 7, points: sq(1, 1, 8), list_id: '' }] };
+  eq('the open sentence leaves out an area whose sheet is not in the job (the desktop\'s heal drops it first)',
+    WA.workAreasOpenWords(md, { pageCount: 3 }), 'This job has 1 work area (1 sheet). Double-tap an outline to work in one.');
+}
+
 console.log('-- 8. main.js wires it --');
 {
   const main = await readFile(path.join(ROOT, 'js', 'main.js'), 'utf8');
@@ -906,7 +1004,10 @@ console.log('-- 8. main.js wires it --');
   ok('Review Sheet Numbers\' Apply goes through applySheetNumbers (one step, the areas restamped)',
     /app\.project\.applySheetNumbers\(/.test(rev) && !/page_labels_custom\s*=/.test(rev));
   const open = body('sayLeftOutAtOpen');
-  ok('opening a job says its work areas, on the takeoffs sentence\'s one line', /workAreasOpenWords\(app\.project\.metadata\)/.test(open));
+  ok('opening a job says its work areas, on the takeoffs sentence\'s one line -- as the proof places them',
+    /workAreasOpenWords\(md, \{ pageCount: app\.project\.pageCount, proof \}\)/.test(open)
+    && /await workAreaProofRead\(\)|workAreaProofRead\(\)\.then/.test(open));
+  ok('the app hands the Project each sheet\'s true size for the proof', /app\.project\.sheetSizeOf = p => workAreaSheetSize\(p\);/.test(main));
   eq('the open sentence (T1 words: desktop _work_area_open_words, with the iPad double-tap)', [WA.workAreasOpenWords(jobParts().metadata), WA.workAreasOpenWords({}),
     WA.workAreasOpenWords({ work_areas: [jobParts().metadata.work_areas[0]] })],
   ['This job has 3 work areas (3 sheets). Double-tap an outline to work in one.',
@@ -918,6 +1019,9 @@ console.log('-- 8. main.js wires it --');
 let diff = 'skipped: no PTT_DESKTOP_SRC';
 if (live) {
   console.log('-- 1-3, 6. the desktop\'s own proof, heal, funnel, words, records and promote --');
+  for (const [name, parts] of proofCases) {
+    cases.push({ ...(await stateOf(`proof ${name}`, await openBytes(await fileOf(parts)))), kind: 'proof' });
+  }
   const inFile = path.join(dir, 'cases.json');
   await writeFile(inFile, JSON.stringify(cases.map(({ bytes, ...c }) => c)));
   const t = await python('cases', inFile);
@@ -984,6 +1088,42 @@ if (live) {
         !st.said.some(x => /removed|could not be matched/.test(x)) && !st.heal, JSON.stringify([st.said, st.heal]));
     }
     eq(`${r.name}: ...and takes no tag off`, st.tags_after, st.tags_before);
+  }
+  // 10. where the desktop's proof puts each area == the iPad's proof
+  const verdicts = (md, proof) => {
+    const placed = [], check = [];
+    for (const rec of WA.areaRecords(md)) {
+      const v = proof && proof.get(rec.area_id);
+      if (v && typeof v === 'object' && Number.isInteger(v.page)) placed.push([rec.area_id, v.page]);
+      else if (v === 'check') { placed.push([rec.area_id, rec.page]); check.push(rec.label); }
+    }
+    return { placed, check: check.sort() };
+  };
+  const deskVerdicts = a => ({ placed: a.proven,
+    check: a.said.map(x => (/^Work area (.+?) could not be matched to its sheet.*check it/.exec(x) || [])[1])
+      .filter(Boolean).sort() });
+  let nProof = 0;
+  for (const c of cases.filter(x => x.kind === 'proofdelete')) {
+    const proof = WA.workAreaProof(c.metadata, c.measurements, c.annotations, c.sizes.length,
+      q => (q >= 0 && q < c.sizes.length ? c.sizes[q] : null));
+    eq(`${c.name}: where each area is == the desktop's open-time proof (workAreaProof)`,
+      verdicts(c.metadata, proof), deskVerdicts(A[c.name]));
+    nProof += 1;
+  }
+  for (const [name, parts, proof] of proofCases) {
+    eq(`${name}: where each area is == the desktop's open-time proof`, verdicts(parts.metadata, proof),
+      deskVerdicts(A[`proof ${name}`]));
+    nProof += 1;
+  }
+  ok('the proof was compared on the delete jobs and the stale ones', nProof >= 15, String(nProof));
+  {
+    const w = A['stale P2: worked in on the iPad'];
+    const k = A['stale P2: control, untouched'];
+    eq('P2: on the job the iPad worked in, the desktop says only what it says of the untouched job',
+      [w.said, w.heal], [k.said, k.heal]);
+    eq('P2: ...takes no tag off (the work made in Kitchen on A2 stays in it)', w.tags_after, w.tags_before);
+    ok('P2: ...and the new work is in Kitchen', w.tags_after.filter(x => x.endsWith('wa-k')).length === 2,
+      JSON.stringify(w.tags_after));
   }
   eq('the open sentence on a messy record list counts the areas the desktop reads',
     webSide.openMessy, `This job has ${A['records messy funnel job'].records.length} work areas `

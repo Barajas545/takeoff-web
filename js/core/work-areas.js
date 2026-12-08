@@ -296,12 +296,13 @@ function proofPlace(rec, ctx, page, on) {
   const labels = ctx.labels || [];
   const n = labels.length;
   const sizes = ctx.sizes || {};
+  const sizeOf = ctx.sizeOf || (p => sizes[String(p)]);
   const need = new Set();
   // Is sheet p's true size the record's? true / false, or undefined when it
   // is not known (needed, or unreadable).
   const sizeIs = p => {
     if (!want || !(p >= 0 && p < n)) return false;
-    const s = sizes[String(p)];
+    const s = sizeOf(p);
     if (s === undefined) { need.add(p); return undefined; }
     if (!Array.isArray(s)) return undefined;
     return pyRoundInt(Number(s[0])) === want[0] && pyRoundInt(Number(s[1])) === want[1];
@@ -368,6 +369,75 @@ export function sheetDeleteJudge(md, measurements, annotations, pageCount, index
     const v = deleteVerdict(rec, ctx);
     return v && v.need ? 'keep' : v;
   };
+}
+
+/**
+ * Where desktop 3.11's open-time proof (_work_area_sheet_proof) puts each
+ * record, on the job as it is NOW: Map(area id -> verdict). The desktop
+ * proves every record when it opens a job, because 3.10 and the iPad before
+ * v37 moved sheets without moving the record; the iPad cannot know a job
+ * was proven since, so it asks the same question before it shows an
+ * outline or files work in one -- or it draws an area on the wrong sheet,
+ * and the desktop takes the work filed there out of it on its next open.
+ * On a job in step every record is placed where it says.
+ *
+ *   {page}   placed: on its own sheet, or on the sheet the proof finds it
+ *            on (steps 1-4), or a record with no proof fields whose page is
+ *            in the job (taken as it is, as the desktop takes it);
+ *   'check'  step 5, kept where it is to be checked (the desktop shows it
+ *            and says "could not be matched -- check it"), or a size the
+ *            proof needs could not be read;
+ *   'gone'   the desktop drops it (no such sheet in the job, or step 5 on a
+ *            sheet of another size);
+ *   {need: [pages]}  a sheet size it must compare is not read yet.
+ *
+ * `sizeOf(p)` = sheet p's TRUE pixel size [w, h] (sheetPxSize), null when it
+ * could not be read, undefined when it has not been read yet. Records are
+ * areaRecords' (the repaired list); a record twice is proven once.
+ */
+export function workAreaProof(md, measurements, annotations, pageCount, sizeOf) {
+  const out = new Map();
+  const recs = areaRecords(md);
+  if (!recs.length) return out;
+  const ctx = deleteContext(md, measurements, annotations, pageCount, -1, {});
+  ctx.sizeOf = sizeOf || (() => undefined);
+  for (const rec of recs) {
+    const page = rec.page;
+    const inJob = page >= 0 && page < pageCount;
+    const size = rec.sheet_size;
+    const hasProof = rec.sheet_label !== undefined && rec.sheet_label !== null
+      && Array.isArray(size) && size.length >= 2;
+    if (!hasProof) { out.set(rec.area_id, inJob ? { page } : 'gone'); continue; }
+    const on = ctx.evidence.get(rec.area_id) || new Set();
+    const v = proofPlace(rec, ctx, page, on);
+    if (v && v.need) { out.set(rec.area_id, v); continue; }
+    if (v && typeof v === 'object') { out.set(rec.area_id, { page: v.page }); continue; }
+    if (v === 'unknown') { out.set(rec.area_id, 'check'); continue; }
+    // step 5: kept where it is when the sheet there is its size, else dropped
+    if (!inJob) { out.set(rec.area_id, 'gone'); continue; }
+    const w = pyFloat(size[0]), h = pyFloat(size[1]);
+    const want = w !== null && h !== null && Number.isFinite(w) && Number.isFinite(h)
+      ? [pyRoundInt(w), pyRoundInt(h)] : null;
+    const here = ctx.sizeOf(page);
+    if (here === undefined) { out.set(rec.area_id, { need: [page] }); continue; }
+    if (!Array.isArray(here)) { out.set(rec.area_id, 'check'); continue; }
+    const fits = !!want && pyRoundInt(Number(here[0])) === want[0] && pyRoundInt(Number(here[1])) === want[1];
+    out.set(rec.area_id, fits ? 'check' : 'gone');
+  }
+  return out;
+}
+
+/** The records of `proof` (workAreaProof) the iPad cannot show, each with
+ *  its verdict: [{rec, why: 'check' | 'gone' | 'need'}]. */
+export function unprovenWorkAreas(md, proof) {
+  const out = [];
+  if (!proof) return out;
+  for (const rec of areaRecords(md)) {
+    const v = proof.get(rec.area_id);
+    if (v && typeof v === 'object' && !v.need) continue;
+    out.push({ rec, why: v && v.need ? 'need' : (v || 'gone') });
+  }
+  return out;
 }
 
 /** Does this record go with the deleted sheet? (`judge` = a
@@ -482,16 +552,40 @@ export function workAreaPageWords(md, measurements, idx, judge = null) {
  *  has no takeoff for, as the desktop's heal reads it) -- an area of a
  *  takeoff it hides does not show here at all, and takeoffsOpenWords says
  *  that takeoff is not shown. */
-export function workAreasOpenWords(md) {
+export function workAreasOpenWords(md, { pageCount, proof = null } = {}) {
   const others = new Set(takeoffLists(md).map(r => r.list_id));
-  const regs = areaRecords(md).filter(r => !others.has(r.list_id));
-  if (!regs.length) return '';
-  const sheets = new Set(regs.map(r => r.page)).size;
-  const one = regs.length === 1;
-  // T1 (v37 R6): the desktop's own words (_work_area_open_words, the
-  // areas of the takeoff on screen), with the iPad's double-tap.
-  return `This job has ${regs.length} work area${one ? '' : 's'} (${sheets} sheet${sheets === 1 ? '' : 's'}). `
-    + 'Double-tap an outline to work in one.';
+  // The areas the iPad shows: a record whose sheet is not in the job is no
+  // area (the desktop's heal drops it before it says this), and with the
+  // proof (workAreaProof) each one on the sheet the proof places it on.
+  const regs = webAreaRecords(md, pageCount, proof).filter(r => !others.has(r.list_id));
+  const lost = unprovenWorkAreas(md, proof).filter(x => !others.has(x.rec.list_id) && x.why !== 'need');
+  const said = [];
+  if (regs.length) {
+    const sheets = new Set(regs.map(r => r.page)).size;
+    const one = regs.length === 1;
+    // T1 (v37 R6): the desktop's own words (_work_area_open_words, the
+    // areas of the takeoff on screen), with the iPad's double-tap.
+    said.push(`This job has ${regs.length} work area${one ? '' : 's'} (${sheets} sheet${sheets === 1 ? '' : 's'}). `
+      + 'Double-tap an outline to work in one.');
+  }
+  if (lost.length) said.push(unprovenWords(lost));
+  return said.join(' ');
+}
+
+/** What the iPad says of the areas it cannot place (unprovenWorkAreas): it
+ *  does not show them, and their work is shown as ordinary work; the
+ *  desktop checks them when it opens the job. '' for none. */
+export function unprovenWords(lost) {
+  if (!lost || !lost.length) return '';
+  const names = lost.map(x => {
+    const lab = classStrip(x.rec.sheet_label === undefined || x.rec.sheet_label === null ? '' : String(x.rec.sheet_label));
+    return lab ? `${x.rec.label} (sheet ${lab})` : x.rec.label;
+  });
+  const one = names.length === 1;
+  const list = one ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `Work area${one ? '' : 's'} ${list} could not be matched to ${one ? 'its sheet' : 'their sheets'} here, `
+    + `so ${one ? 'it is' : 'they are'} not shown and ${one ? 'its' : 'their'} work shows as ordinary work — `
+    + 'open the job on the desktop to check.';
 }
 
 /** A sheet's true pixel size [w, h] from the page store -- the PNG's own
@@ -539,8 +633,8 @@ export async function sheetPxSize(pages, i) {
  *  normal view (in the takeoff's totals) but PAINTED only in its area; a
  *  mark in no area is on screen in every area. Painted == tappable ==
  *  deletable == joinable. (desktop work_area_shows) */
-export function workAreaShows(x, active, painted = true) {
-  const tag = workAreaOf(x);
+export function workAreaShows(x, active, painted = true, known = null) {
+  const tag = knownTag(x, known);
   const a = idStr(active);
   if (takeoffListScoped(x)) {
     if (!a) return painted ? tag === '' : true;
@@ -551,16 +645,26 @@ export function workAreaShows(x, active, painted = true) {
 
 /** workAreaShows for MARKUP (an annotations entry): in no area, or in the
  *  one he is in. Never a takeoff test. (desktop work_area_mark_shows) */
-export function workAreaMarkShows(a, active) {
-  const tag = workAreaOf(a);
+export function workAreaMarkShows(a, active, known = null) {
+  const tag = knownTag(a, known);
   const act = idStr(active);
   return tag === '' || (!!act && tag === act);
 }
 
 /** Is this item in the Items list he is looking at: in his takeoff and, in
  *  an area, in that area (`inList` = the takeoff test). (desktop in_listing) */
-export function inListing(m, active, inList = () => true) {
-  return !!inList(m) && workAreaShows(m, active, false);
+export function inListing(m, active, inList = () => true, known = null) {
+  return !!inList(m) && workAreaShows(m, active, false, known);
+}
+
+/** The work area a piece of work is in, as the iPad's view reads it: its
+ *  tag, when `known` (a Set of the area ids the iPad shows) names it -- a
+ *  tag naming no area shown is ordinary work, as the desktop's heal makes
+ *  it on open (a record it drops), or as the iPad must show it while it
+ *  cannot place the record (workAreaProof). `known` null: the tag as it is. */
+export function knownTag(x, known = null) {
+  const t = workAreaOf(x);
+  return known && t && !known.has(t) ? '' : t;
 }
 
 /** The shoelace area in px², summed in the desktop's order (polygon_area_px),
@@ -595,10 +699,18 @@ export function pointInOutline(x, y, polygon) {
 /** The job's areas as the iPad works with them: areaRecords, with the
  *  desktop heal's rule 1 -- a record whose sheet the job does not have is
  *  no area, and a takeoff the job does not have is Main (list_id ''). */
-export function webAreaRecords(md, pageCount) {
+export function webAreaRecords(md, pageCount, proof = null) {
   const lids = new Set(['', ...takeoffLists(md).map(r => r.list_id)]);
   const out = [];
   for (const r of areaRecords(md)) {
+    // With the desktop's proof (workAreaProof): only a record it places,
+    // on the sheet it places it on (its page is NOT written back: the
+    // desktop moves it there itself on its next open).
+    if (proof) {
+      const v = proof.get(r.area_id);
+      if (!(v && typeof v === 'object' && Number.isInteger(v.page))) continue;
+      r.page = v.page;
+    }
     if (pageCount !== undefined && !(r.page >= 0 && r.page < pageCount)) continue;
     if (!lids.has(r.list_id)) r.list_id = '';
     out.push(r);
@@ -989,10 +1101,12 @@ export function undoAreaWords(direction, want, { label = '', left = '', line = '
  * (Project.addItem / addAnnotation); setWorkArea then pops it off a callout
  * pin or an overlay picture (rule 3).
  */
-export function newWorkAreaFor(md, pageCount, active, pageKey, standalonePage) {
+export function newWorkAreaFor(md, pageCount, active, pageKey, standalonePage, recs = null) {
   const aid = idStr(active);
   if (!aid) return '';
-  const rec = workAreaRecord(webAreaRecords(md, pageCount), aid);
+  // `recs`: the records as the iPad shows them (Project.workAreasShown:
+  // each on the sheet the desktop's proof places it on)
+  const rec = workAreaRecord(recs || webAreaRecords(md, pageCount), aid);
   if (!rec || rec.list_id !== '') return '';
   const k = Number(pageKey);
   return (k === rec.page || k === standalonePage) ? aid : '';

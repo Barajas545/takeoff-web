@@ -47,7 +47,7 @@ import { deleteItemQuestion } from './core/counting.js';
 import {
   workAreaPageWords, workAreasOpenWords, sheetDeleteJudge, workAreaDeleteSizes,
   workAreaRecord, workAreaPoints, workAreaColour, workAreaItems, fadedRestItems,
-  enterWords, leaveWords, leavePlaceWords, undoAreaWant, undoAreaWords,
+  enterWords, leaveWords, leavePlaceWords, undoAreaWant, undoAreaWords, sheetPxSize,
 } from './core/work-areas.js';
 import { importPdf, canvasToPng } from './core/pdf-import.js';
 import {
@@ -1593,10 +1593,23 @@ function sayLeftOutAtOpen() {
   // sentence is the finger's toast as well.
   // ...and a job with work areas (desktop 3.11) says so in the same breath,
   // the same way: the two sentences are one line, one toast.
-  const also = [
-    takeoffsOpenWords(app.project.metadata, app.project.measurements),
-    workAreasOpenWords(app.project.metadata),
-  ].filter(Boolean).join(' ');
+  const md = app.project.metadata;
+  const tw = takeoffsOpenWords(md, app.project.measurements);
+  if (!(Array.isArray(md.work_areas) && md.work_areas.length)) { sayAlsoAtOpen(tw); return; }
+  // The areas are said as the iPad shows them: each placed by the desktop's
+  // proof, which compares sheet sizes -- read first (PNG heads: quick). Said
+  // only while it is still this job.
+  const job = waJob;
+  void workAreaProofRead().then(proof => {
+    if (job !== waJob || app.project.metadata !== md) return;
+    sayAlsoAtOpen([tw, workAreasOpenWords(md, { pageCount: app.project.pageCount, proof })]
+      .filter(Boolean).join(' '));
+  }, err => console.error(err));
+}
+
+/** sayLeftOutAtOpen's second sentence (the takeoffs', the work areas'),
+ *  said the way the open says it. */
+function sayAlsoAtOpen(also) {
   if (!also) return;
   sayPrice(also);
   if (!statusLineShown()) setTimeout(() => sayToFinger(also), 0);
@@ -6670,6 +6683,67 @@ for (const grip of document.querySelectorAll('.grip')) {
 
 // (its state: waEntering, waView, waDropped, waPageOp -- declared before the
 // controller, as listeners and the first goToPage read them)
+
+// Where each area is: the desktop's proof (work-areas.js workAreaProof)
+// compares sheets' TRUE pixel sizes, read once per sheet from the page store
+// (sheetPxSize: the PNG's head) and kept with the sheet's source, so a page
+// moved by a delete or an insert keeps its size. Until a size is read the
+// record it decides is not shown; when it arrives, the canvas is drawn again.
+const waSizes = new WeakMap();      // page source -> [w, h] | null
+const waSizeReads = new WeakMap();  // page source -> Promise
+let waJob = 0;                      // the job a sentence was made for
+let waSizesDrawDue = false;
+app.project.addEventListener('reset', () => { waJob += 1; });
+
+/** Sheet p's true size now: [w, h], null (unreadable), or undefined while it
+ *  is being read (the read is started). */
+function workAreaSheetSize(p) {
+  const src = (app.pages.sources || [])[p];
+  if (!src) return null;
+  if (waSizes.has(src)) return waSizes.get(src);
+  void workAreaSizeRead(p);
+  return undefined;
+}
+
+/** Read sheet p's true size into waSizes (once per source). */
+function workAreaSizeRead(p) {
+  const src = (app.pages.sources || [])[p];
+  if (!src) return Promise.resolve(null);
+  if (waSizes.has(src)) return Promise.resolve(waSizes.get(src));
+  let job = waSizeReads.get(src);
+  if (!job) {
+    job = sheetPxSize(app.pages, p).catch(() => null).then(sz => {
+      waSizeReads.delete(src);
+      // moved while it was read: asked again where it is now
+      if ((app.pages.sources || [])[p] !== src) return sz;
+      waSizes.set(src, sz);
+      app.project.noteSheetSizes();
+      // the outlines, and what the sheet cards count, once for a burst
+      if (!waSizesDrawDue) {
+        waSizesDrawDue = true;
+        setTimeout(() => { waSizesDrawDue = false; thumbs.refresh(app.currentPage); requestDraw(); }, 0);
+      }
+      return sz;
+    });
+    waSizeReads.set(src, job);
+  }
+  return job;
+}
+app.project.sheetSizeOf = p => workAreaSheetSize(p);
+
+/** The proof with every size it needs read (a few rounds at most: a size
+ *  read can send it to another sheet). */
+async function workAreaProofRead() {
+  for (let i = 0; i < 6; i++) {
+    const proof = app.project.workAreaProofNow();
+    if (!proof) return null;
+    const need = new Set();
+    for (const v of proof.values()) if (v && v.need) for (const q of v.need) need.add(q);
+    if (!need.size) return proof;
+    await Promise.all([...need].map(q => workAreaSizeRead(q)));
+  }
+  return app.project.workAreaProofNow();
+}
 
 /** Is the drawing on screen paper an outline fits: the sheet's own, or a
  *  reissue on the same paper (desktop _work_area_paper_ok)? */

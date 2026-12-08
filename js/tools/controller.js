@@ -2710,24 +2710,33 @@ export class ToolController extends EventTarget {
    *  takeoff AND his work area, or none? Painted == tappable == deletable
    *  == joinable. (desktop GLPageWidget.in_view) */
   inView(m) {
-    return this.inActiveList(m) && workAreaShows(m, this.activeWorkArea, true);
+    return this.inActiveList(m) && workAreaShows(m, this.activeWorkArea, true, this._areasKnown());
   }
 
   /** inView for markup: the work area test alone. (desktop mark_in_view) */
   markInView(a) {
-    return workAreaMarkShows(a, this.activeWorkArea);
+    return workAreaMarkShows(a, this.activeWorkArea, this._areasKnown());
+  }
+
+  /** The ids of the areas the iPad shows (Project.workAreaIdsShown): a tag
+   *  naming any other area -- one the desktop's proof would not place, or
+   *  drop -- is ordinary work here, never hidden work no tap can reach. */
+  _areasKnown() {
+    return this.project.workAreaIdsShown ? this.project.workAreaIdsShown() : null;
   }
 
   /** Is this item in the Items list he is looking at? Every item of his
    *  takeoff in the normal view (an area's included: it is in the totals);
    *  in an area only that area's. (desktop in_listing) */
   inListing(m) {
-    return inListing(m, this.activeWorkArea, x => this.inActiveList(x));
+    return inListing(m, this.activeWorkArea, x => this.inActiveList(x), this._areasKnown());
   }
 
   /** The job's areas, as the iPad reads them (work-areas.js webAreaRecords). */
   workAreaRecords() {
-    return webAreaRecords(this.project.metadata, this.project.pageCount);
+    // each on the sheet the desktop's proof places it on (Project.workAreasShown)
+    return this.project.workAreasShown ? this.project.workAreasShown()
+      : webAreaRecords(this.project.metadata, this.project.pageCount);
   }
 
   /** The record of the area he is in, or null. */

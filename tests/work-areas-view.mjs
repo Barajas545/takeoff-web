@@ -126,6 +126,9 @@ function xs() {
   return out;
 }
 const ACTIVES = ['', 'wa-1', ' wa-1', 'wa-2', 'wa-9'];
+// a record for every area id TAGS name (a tag naming no area is no area's)
+const TAG_RECS = ['wa-1', 'wa-2', '7', 'WA-1'].map(id => ({ area_id: id, label: `Area ${id}`, color: [1, 0, 0],
+  list_id: '', page: 0, points: [[0, 0], [100, 0], [100, 100], [0, 100]] }));
 
 const sq = (x, y, w, h = w) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 function randRecord(i) {
@@ -148,7 +151,10 @@ const say = (name, kind, extra, webAnswer) => { cases.push({ ...extra, name, kin
     X.map(x => ACTIVES.flatMap(a => [WA.workAreaShows(x, a, true), WA.workAreaShows(x, a, false)])));
   say('mark_shows', 'mark_shows', { xs: X, actives: ACTIVES },
     X.map(x => ACTIVES.map(a => WA.workAreaMarkShows(x, a))));
-  const p = projectWith({});
+  // The desktop holds no tag naming no area (its heal takes it off on open),
+  // so the job has a record for every tag asked about; the iPad reads a tag
+  // naming no area it shows as ordinary work (checked on its own below).
+  const p = projectWith({ records: TAG_RECS, pageCount: 1 });
   const c = controllerFor(p);
   say('canvas tests (in_view, mark_in_view, in_listing)', 'canvas_tests', { xs: X, actives: ACTIVES, list: '' },
     ACTIVES.map(a => { c.activeWorkArea = a; return X.map(x => [c.inView(x), c.markInView(x), c.inListing(x)]); }));
@@ -296,7 +302,7 @@ for (let n = 0; n < 30; n++) {
     return m;
   });
   const active = pick(['', 'wa-1', 'wa-2']);
-  const p = projectWith({ measurements: { 0: ms }, pageCount: 1, lists: [{ list_id: 'tl-d', label: 'Deck' }] });
+  const p = projectWith({ records: TAG_RECS, measurements: { 0: ms }, pageCount: 1, lists: [{ list_id: 'tl-d', label: 'Deck' }] });
   const c = controllerFor(p);
   c.activeWorkArea = active;
   const items = p.measurements[0];
@@ -721,6 +727,26 @@ if (await haveDesktopSource()) {
     eq('...on the area where only the floor lies under it: the area, the floor passed over',
       [t2.area, t2.passed.map(([m]) => m.name)], ['wa-1', ['Floor']]);
   }
+}
+
+// ── 8c. a tag naming no area the iPad shows is ordinary work ─────────────
+// (the desktop's heal takes such a tag off on open; the iPad shows the work
+// as ordinary rather than hide it where no tap can reach it)
+{
+  const recs = [{ area_id: 'wa-1', label: 'Stairs', color: [1, 0, 0], list_id: '', page: 0, points: sq(100, 100, 400) }];
+  const p = projectWith({ records: recs, pageCount: 1,
+    measurements: { 0: [{ type: 'count', name: 'Lost', points: [[700, 700]], value: 1, work_area: 'wa-gone', visible: true },
+      { type: 'count', name: 'InStairs', points: [[200, 200]], value: 1, work_area: 'wa-1', visible: true }] },
+    annotations: { 0: [{ subtype: 'highlight', points: sq(700, 700, 10), work_area: 'wa-gone' }] } });
+  const c = controllerFor(p);
+  const [lost, st] = p.measurements[0];
+  const mark = p.annotations[0][0];
+  eq('outside every area: work tagged with an area the job does not have is painted, as ordinary work',
+    [c.inView(lost), c.markInView(mark), c.inView(st)], [true, true, false]);
+  eq('...a tap finds it', c.hitTest([700, 700])?.item?.name, 'Lost');
+  c.activeWorkArea = 'wa-1';
+  eq('...and in an area it is hidden with the other ordinary work (the mark, in no area, stays)',
+    [c.inView(lost), c.markInView(mark), c.inView(st), c.inListing(lost)], [false, true, true, false]);
 }
 
 // ── 9. main.js wires it ───────────────────────────────────────────────────

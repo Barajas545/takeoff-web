@@ -303,6 +303,16 @@ def run_proofdelete(c):
                         for r in (f.metadata.get("work_areas") or [])]}
 
 
+def run_proof(c):
+    """The desktop opening the job: its _work_area_sheet_proof alone --
+    where each record is put, and what it says."""
+    w = window(c)
+    said = w._work_area_sheet_proof()
+    return {"said": said,
+            "proven": [[r.get("area_id"), r.get("page")]
+                       for r in (w.metadata.get("work_areas") or [])]}
+
+
 def run_words(c):
     w = window(c)
     return {"words": w._work_area_page_words(c["page"])}
@@ -322,7 +332,7 @@ def run_promote(c):
 
 
 RUN = {"state": run_state, "funnel": run_funnel, "words": run_words,
-       "proofdelete": run_proofdelete,
+       "proofdelete": run_proofdelete, "proof": run_proof,
        "records": run_records, "promote": run_promote}
 
 if MODE == "cases":

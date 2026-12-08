@@ -35,6 +35,7 @@ import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.
 import {
   setWorkArea, workAreaOf, sheetLabelRaw, sheetDeleteJudge,
   dropWorkAreaTags, restampSheetLabels, areaRecords, newWorkAreaFor, areasTouched,
+  webAreaRecords, workAreaProof,
 } from './work-areas.js';
 
 export { STANDALONE_PAGE };
@@ -159,8 +160,57 @@ export class Project extends EventTarget {
     // undo level, which remembers where it was made. Never saved, never in
     // a snapshot. A Project with no canvas is in no area.
     this.workAreaNow = () => '';
+    // A sheet's TRUE pixel size for the desktop's proof of where each work
+    // area is (workAreaProof): p -> [w, h], null (could not be read) or
+    // undefined (not read yet -- the app reads it and calls noteSheetSizes).
+    // Set by the app, which has the page store; with none (a Project with
+    // no sheets to read) the records are taken as they are.
+    this.sheetSizeOf = null;
+    this._waSizes = 0;
+    this._waShown = null;
     this.reset();
   }
+
+  /** A sheet size the proof asked for has been read: ask it again. */
+  noteSheetSizes() { this._waSizes += 1; }
+
+  /**
+   * The work areas as the iPad shows them and files work in them: the
+   * records (work-areas.js webAreaRecords), each on the sheet desktop
+   * 3.11's open-time proof places it on now (workAreaProof) -- a record it
+   * cannot place yet, or would drop, is not shown. Asked by every frame and
+   * every tap, so kept until anything it reads changes (every edit moves
+   * changeCount; an undo puts back new store objects; a sheet size read).
+   */
+  workAreasShown() { return this._waProven().recs; }
+
+  /** The proof itself (Map area id -> verdict), or null with no sizes hook. */
+  workAreaProofNow() { return this._waProven().proof; }
+
+  _waProven() {
+    const md = this.metadata;
+    const k = this._waShown;
+    if (k && k.changes === this.changeCount && k.md === md && k.ms === this.measurements
+        && k.an === this.annotations && k.pc === this.pageCount && k.sz === this._waSizes
+        && k.hook === this.sheetSizeOf) return k;
+    let recs = [];
+    let proof = null;
+    if (md && Array.isArray(md.work_areas) && md.work_areas.length) {
+      if (this.sheetSizeOf) {
+        const hook = this.sheetSizeOf;
+        proof = workAreaProof(md, this.measurements, this.annotations, this.pageCount, p => hook(p));
+      }
+      recs = webAreaRecords(md, this.pageCount, proof);
+    }
+    this._waShown = { changes: this.changeCount, md, ms: this.measurements, an: this.annotations,
+      pc: this.pageCount, sz: this._waSizes, hook: this.sheetSizeOf, recs, proof,
+      ids: new Set(recs.map(r => r.area_id)) };
+    return this._waShown;
+  }
+
+  /** The ids of the areas shown (workAreasShown): a tag naming another is
+   *  ordinary work to the view (work-areas.js knownTag). */
+  workAreaIdsShown() { return this._waProven().ids; }
 
   /** The area he is in now ('' none): the canvas's answer, never a throw. */
   _areaNow() {
@@ -484,7 +534,7 @@ export class Project extends EventTarget {
       // _add_annotation; a callout pin or an overlay picture never carries
       // one: setWorkArea pops it). Written, never kept from the dict.
       setWorkArea(created, newWorkAreaFor(this.metadata, this.pageCount, this._areaNow(),
-        pageKey, STANDALONE_PAGE));
+        pageKey, STANDALONE_PAGE, this.workAreasShown()));
       this.annotationsOn(pageKey).push(created);
     });
     this.emit('annotations-changed', { pageKey });
@@ -532,7 +582,7 @@ export class Project extends EventTarget {
       // and on a callout pin -- set-or-pop, so a dict copied from an area's
       // item does not carry its tag into another view (heal rules 2-6).
       setWorkArea(created, newWorkAreaFor(this.metadata, this.pageCount, this._areaNow(),
-        pageKey, STANDALONE_PAGE));
+        pageKey, STANDALONE_PAGE, this.workAreasShown()));
       created._uid = created._uid || newId('m');
       list.push(created);
     });
