@@ -808,6 +808,10 @@ export class ToolController extends EventTarget {
     if (ev.pointerType === 'touch') {
       this._pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       this._touchDown = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      // A gesture that ever had two fingers down is a pinch (or a palm),
+      // never a tap: no finger of it may count toward a double-tap, until
+      // every finger is up (_onPointerUp).
+      if (this._pointers.size >= 2) { this._multiTouch = true; this._lastTap = null; }
       if (this._pointers.size === 2) { this._enterPinch(); return; }
       if (this._pointers.size > 2) return;   // a palm; ignore it
     }
@@ -1265,10 +1269,13 @@ export class ToolController extends EventTarget {
     this.canvas.releasePointerCapture?.(ev.pointerId);
 
     const wasTouch = ev.pointerType === 'touch';
-    const pinched = !!this._pinch || this._pointers.size > 1;
+    const pinched = !!this._pinch || this._pointers.size > 1 || !!this._multiTouch;
     const held = this._lpFired;
     if (wasTouch) {
       this._pointers.delete(ev.pointerId);
+      // The last finger of a two-finger gesture is up: the next touch is a
+      // new gesture (it was never a tap -- `pinched` above).
+      if (!this._pointers.size) this._multiTouch = false;
       // Either of the pinch's own fingers lifting ends it.
       if (this._pinch && this._pinch.ids.includes(ev.pointerId)) {
         this._pinch = null;
@@ -1328,6 +1335,9 @@ export class ToolController extends EventTarget {
 
     // A finger's tap in Pan, the second within a moment of the first and
     // where it was: a double-tap (the work area's way in, or Properties).
+    // A lift that ends (or follows) two fingers down is no tap, and forgets
+    // the one before it: two quick two-finger taps are not a double-tap.
+    if (wasTouch && pinched) this._lastTap = null;
     if (wasTouch && this.mode === 'pan' && ev.type === 'pointerup' && !pinched && !held) {
       const down = this._touchDown;
       const now = Date.now();

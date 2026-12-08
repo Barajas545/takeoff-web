@@ -589,6 +589,140 @@ if (await haveDesktopSource()) {
   eq('...nothing half-traced: nothing said', c.dropTransientForWorkArea(), false);
 }
 
+// ── 10. a finger's taps, through the controller's OWN pointer handlers ────
+// No browser can be relied on to send a finger's double-tap as a dblclick,
+// so the controller tells it by the lifts (_onPointerUp). Driven here with
+// touch pointer events, as an iPad sends them -- never through a dblclick:
+// a double-tap goes in; slow taps, far taps, a moved finger do not; and a
+// gesture that ever had two fingers down (a two-finger tap, a pinch with one
+// finger kept still) is never a tap -- no going in, no Properties.
+{
+  const sleep = ms => new Promise(res => setTimeout(res, ms));
+  const tev = (type, id, x, y) => ({ type, pointerId: id, pointerType: 'touch', clientX: x, clientY: y, button: 0,
+    preventDefault() {}, stopPropagation() {}, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false });
+  function rigTouch({ areas = true, item = true } = {}) {
+    const recs = areas ? [{ area_id: 'wa-1', label: 'Kitchen', color: [1, 0, 0], list_id: '', page: 0,
+      points: sq(0, 0, 1000) }] : [];
+    const p = projectWith({ records: recs, pageCount: 1,
+      measurements: item ? { 0: [{ type: 'count', name: 'Outlets', points: [[1400, 1400]], value: 1, visible: true }] } : {} });
+    const canvas = { addEventListener() {}, setPointerCapture() {}, releasePointerCapture() {},
+      style: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+    const viewport = { zoom: 0.5, width: 1024, height: 768,
+      toScreen: (x, y) => [x * 0.5, y * 0.5], toPage: (sx, sy) => [sx / 0.5, sy / 0.5],
+      eventToPage: ev => [ev.clientX / 0.5, ev.clientY / 0.5], serialize() { return {}; },
+      zoomAt() {}, setZoom() {}, setZoomAt() {}, panBy() {} };
+    const said = [];
+    const c = new ToolController({ canvas, viewport, project: p, currentPage: () => 0,
+      host: { enterWorkArea: a => said.push(['enter', a]), openProperties: m => said.push(['properties', m.name]),
+        showWorkAreaMenu: (a, ev, passed) => said.push(['area menu', a, passed.map(m => m.name)]),
+        showItemMenu: m => said.push(['item menu', m.name]) } });
+    return { p, c, said };
+  }
+  const tap = async (c, id, x, y, hold = 30) => {
+    c._onPointerDown(tev('pointerdown', id, x, y));
+    await sleep(hold);
+    c._onPointerUp(tev('pointerup', id, x, y));
+  };
+  const twoTap = async (c, a, b, x, y) => {
+    c._onPointerDown(tev('pointerdown', a, x + 60, y));
+    c._onPointerDown(tev('pointerdown', b, x, y));
+    await sleep(40);
+    c._onPointerUp(tev('pointerup', a, x + 60, y));
+    c._onPointerUp(tev('pointerup', b, x, y));
+  };
+  {
+    const { c, said } = rigTouch();
+    eq('the canvas starts in Pan', c.mode, 'pan');
+    await tap(c, 1, 200, 200); await sleep(120); await tap(c, 2, 203, 202);
+    eq('a finger\'s double-tap inside an outline goes in -- told by the lifts, no dblclick sent', said, [['enter', 'wa-1']]);
+    // the dblclick a browser may still send after it is the same gesture
+    c._onDoubleClick({ clientX: 203, clientY: 202 });
+    eq('...and a dblclick the browser sends after it does not go in a second time', said, [['enter', 'wa-1']]);
+  }
+  {
+    const { c, said } = rigTouch();
+    await tap(c, 1, 200, 200); await sleep(450); await tap(c, 2, 200, 200);
+    eq('two taps more than 400 ms apart are two taps, not a double-tap', said, []);
+  }
+  {
+    const { c, said } = rigTouch();
+    await tap(c, 1, 200, 200); await sleep(100); await tap(c, 2, 260, 200);
+    eq('two taps 60 px apart are two taps, not a double-tap', said, []);
+  }
+  {
+    const { c, said } = rigTouch();
+    c._onPointerDown(tev('pointerdown', 1, 200, 200));
+    c._onPointerMove(tev('pointermove', 1, 240, 200));
+    c._onPointerUp(tev('pointerup', 1, 240, 200));
+    await sleep(80); await tap(c, 2, 240, 200);
+    eq('a finger that moved (a pan) and a tap are not a double-tap', said, []);
+  }
+  {
+    const { c, said } = rigTouch();
+    await twoTap(c, 1, 2, 200, 200); await sleep(150); await twoTap(c, 3, 4, 203, 201);
+    eq('two two-finger taps 150 ms apart in an area job: nobody goes in', said, []);
+  }
+  {
+    const { c, said } = rigTouch({ areas: false });
+    await twoTap(c, 1, 2, 700, 700); await sleep(150); await twoTap(c, 3, 4, 700, 700);
+    eq('two two-finger taps on a count in a job with no areas: no Properties', said, []);
+  }
+  {
+    const { c, said } = rigTouch();
+    for (let k = 0; k < 2; k++) {
+      c._onPointerDown(tev('pointerdown', 10 + k * 2, 400, 400));
+      c._onPointerDown(tev('pointerdown', 11 + k * 2, 200, 200));
+      for (let i = 1; i <= 5; i++) { c._onPointerMove(tev('pointermove', 10 + k * 2, 400 + i * 20, 400 + i * 20)); await sleep(10); }
+      c._onPointerUp(tev('pointerup', 10 + k * 2, 500, 500));
+      c._onPointerUp(tev('pointerup', 11 + k * 2, 201, 201));
+      await sleep(60);
+    }
+    eq('two quick pinches with one finger kept still: nobody goes in', said, []);
+  }
+  {
+    const { c, said } = rigTouch();
+    await twoTap(c, 1, 2, 200, 200); await sleep(60); await tap(c, 3, 200, 200);
+    eq('a two-finger tap then one finger\'s tap: not a double-tap', said, []);
+    await sleep(100); await tap(c, 4, 201, 200);
+    eq('...but the next tap after a clean one is (a two-finger gesture leaves nothing behind)', said, [['enter', 'wa-1']]);
+  }
+  // ── 10b. a hold (long press) on an outline: the AREA's menu ──────────────
+  {
+    const { c, said } = rigTouch();
+    c._onPointerDown(tev('pointerdown', 1, 200, 200));
+    await sleep(650);
+    c._onPointerUp(tev('pointerup', 1, 200, 200));
+    eq('a finger held inside an outline opens the area\'s menu, not an item\'s', said, [['area menu', 'wa-1', []]]);
+  }
+  {
+    const { c, said } = rigTouch();
+    c._onPointerDown(tev('pointerdown', 1, 700, 700));
+    await sleep(650);
+    c._onPointerUp(tev('pointerup', 1, 700, 700));
+    eq('a finger held on a count outside every outline opens the item\'s menu', said, [['item menu', 'Outlets']]);
+  }
+  // ── 10c. the REAL hit test's skip list: a floor round the house is passed
+  // over and the item under it asked next (desktop pan_click_target) ──────
+  {
+    const recs = [{ area_id: 'wa-1', label: 'Kitchen', color: [1, 0, 0], list_id: '', page: 0, points: sq(100, 100, 400) }];
+    const floor = { type: 'area', name: 'Floor', points: sq(0, 0, 2000), value: 1, visible: true };
+    const small = { type: 'area', name: 'Closet', points: sq(250, 250, 40), value: 1, visible: true };
+    const p = projectWith({ records: recs, pageCount: 1, measurements: { 0: [small, floor] } });
+    const c = controllerFor(p);
+    const [cl, fl] = p.measurements[0];
+    eq('the real hit test with nothing skipped finds the topmost shape (the floor, drawn last)',
+      c.hitTest([270, 270])?.item?.name, 'Floor');
+    eq('...and with the floor skipped, the shape under it', c.hitTest([270, 270], new Set([fl]))?.item?.name, 'Closet');
+    eq('...and with both skipped, nothing', c.hitTest([270, 270], new Set([fl, cl])), null);
+    const t = c.panTarget([270, 270], 270, 270);
+    eq('a double-tap on the closet inside the area: the closet (smaller than the area) wins over the floor',
+      [t.area, t.item?.name], ['', 'Closet']);
+    const t2 = c.panTarget([400, 400], 400, 400);
+    eq('...on the area where only the floor lies under it: the area, the floor passed over',
+      [t2.area, t2.passed.map(([m]) => m.name)], ['wa-1', ['Floor']]);
+  }
+}
+
 // ── 9. main.js wires it ───────────────────────────────────────────────────
 {
   const src = await readFile(path.join(ROOT, 'js', 'main.js'), 'utf8');
