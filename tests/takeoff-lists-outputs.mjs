@@ -59,6 +59,11 @@
 //        list button, then Print / PDF) is buildReportHtml's with that
 //        company, not without it. Here because this suite carries the
 //        Report Center's stand-in elements.
+//   T13  (v37 R6b review) in a work area the Reports menu is the area's:
+//        Report Center… (its title and print), Export CSV… and Export
+//        Excel… (rows and file names "Job - Work area Kitchen") through the
+//        hook main.js sets; the Report Center's own Export buttons export
+//        the report it shows; an empty area's export says so in its words.
 //
 // Run: node tests/takeoff-lists-outputs.mjs
 import { execFileSync } from 'node:child_process';
@@ -783,6 +788,85 @@ log('\n-- T12e: the Material List the Report Center prints carries this device\'
   if (hadStore) globalThis.localStorage = oldStore; else delete globalThis.localStorage;
   delete rootStyle.setProperty;
 }
+
+// ── T13 (v37 R6b review): in a work area, the Reports menu is the area's ──
+// Desktop _open_report: the toolbar's Report reports what the Items list
+// shows, and inside an area that is the area's; the desktop's CSV and Excel
+// exports are that dialog's, so they are the area's too. On the iPad the
+// Reports menu has Report Center…, Export CSV… and Export Excel… side by
+// side (main.js runAction hands each app.project, as ever); all three ask
+// the hook main.js sets (setReportScope: the area he is in) and report the
+// area alone, named "Work area Kitchen" -- never two scopes from one menu.
+// The Report Center's own Export buttons export the report it shows,
+// whatever the hook: the area's, or the whole takeoff's when it was opened
+// for the whole takeoff. An empty area's export says it in the area's words.
+log('\n-- T13: in a work area, Reports > Report Center, Export CSV and Export Excel are the area\'s --');
+{
+  const area = (name, wa, floor = 'Level 1') => ({ type: 'area', name, label: name, floor_level: floor, category: 'Framing',
+    cost_type: 'material', value: 100, ppf: 10, visible: true, unit_cost: 1.5,
+    points: [[0, 0], [100, 0], [100, 100], [0, 100]], associated_items: [],
+    ...(wa ? { work_area: wa } : {}) });
+  const REC = { area_id: 'wa-k', label: 'Kitchen', page: 0, list_id: '', color: [0.2, 0.6, 0.9],
+    points: [[0, 0], [400, 0], [400, 400], [0, 400]] };
+  const EMPTY = { ...REC, area_id: 'wa-e', label: 'Empty' };
+  const p = new M.Project();
+  p.loadFrom({ metadata: { project_name: 'Job', page_labels: ['X1.0'], dpi: 150, work_areas: [REC, EMPTY] },
+    measurements: { 0: [area('K floor', 'wa-k'), area('Out floor', null)] }, annotations: {}, pageCount: 1 });
+  let active = REC;
+  M.setReportScope(() => ({ active, names: { 'wa-k': 'Kitchen', 'wa-e': 'Empty' } }));
+  const rows = bytes => text(bytes).split('\r\n').slice(1).filter(Boolean).map(l => l.split(',')[0]);
+  try {
+    // Reports > Report Center… (runAction: openReportCenter(app.project, pageFinalLabel))
+    const rc = await reportCenter(M, p);
+    eq('in Kitchen, Reports > Report Center… is Kitchen\'s: its title', rc.title, 'Report Center — Work area Kitchen');
+    ok('...and what it prints lists Kitchen\'s item alone', printed.length > 0
+      && printed[printed.length - 1].html.includes('K floor') && !printed[printed.length - 1].html.includes('Out floor'),
+    rc.print);
+    // Reports > Export CSV… / Export Excel… (runAction: exportCsv(app.project, pageFinalLabel))
+    const csv = await exported(M, p, 'csv');
+    eq('in Kitchen, Reports > Export CSV… writes Kitchen\'s rows alone, named for the area as the Report Center\'s',
+      [csv.name, csv.bytes && rows(csv.bytes)], ['Job - Work area Kitchen.csv', ['K floor']]);
+    const xl = await exported(M, p, 'xlsx');
+    ok('in Kitchen, Reports > Export Excel… writes Kitchen\'s workbook, named for the area',
+      xl.name === 'Job - Work area Kitchen.xlsx' && text(xl.bytes).includes('K floor') && !text(xl.bytes).includes('Out floor'),
+      xl.name);
+    // the Report Center's own Export buttons: the report it shows
+    const ownExport = async (opts, button) => {
+      const n = handed.length;
+      const pr = M.openReportCenter(p, labelOf(p), opts);
+      await Promise.resolve();
+      const d = topDialog();
+      d.press(button);
+      await Promise.resolve();
+      await new Promise(r => setTimeout(r, 0));
+      d.press('Close');
+      await pr;
+      const h = handed.slice(n);
+      return h.length === 1 ? { name: h[0].name, bytes: new Uint8Array(await h[0].blob.arrayBuffer()) } : { name: null };
+    };
+    const inside = await ownExport({}, 'Export CSV');
+    eq('the Report Center opened in Kitchen: its own Export CSV is Kitchen\'s',
+      [inside.name, inside.bytes && rows(inside.bytes)], ['Job - Work area Kitchen.csv', ['K floor']]);
+    const whole = await ownExport({ area: null }, 'Export CSV');
+    eq('...opened for the whole takeoff while he is in Kitchen: its own Export CSV is the whole takeoff\'s',
+      [whole.name, whole.bytes && rows(whole.bytes).sort()], ['Job.csv', ['K floor', 'Out floor']]);
+    // out of the area: the whole takeoff, as ever
+    active = null;
+    const out = await exported(M, p, 'csv');
+    eq('out of every area: Export CSV… is the whole takeoff\'s, named as ever',
+      [out.name, out.bytes && rows(out.bytes).sort()], ['Job.csv', ['K floor', 'Out floor']]);
+    eq('...and the Report Center\'s title is the plain one', (await reportCenter(M, p)).title, 'Report Center');
+    // an empty area: the export says so in the area's words
+    active = EMPTY;
+    eq('in an empty area, Export CSV… says there is nothing in it -- in its words, no other takeoff named',
+      await alertSaid(() => M.exportCsv(p, labelOf(p), {})), { said: 'No measurements found in Work area Empty.', handed: 0 });
+    eq('...and Export Excel… the same', await alertSaid(() => M.exportWorkbook(p, labelOf(p), {})),
+      { said: 'No measurements found in Work area Empty.', handed: 0 });
+  } finally {
+    M.setReportScope(null);
+  }
+}
+
 
 log(fails ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- every report, table and export is Main's and says so, and a job with only `

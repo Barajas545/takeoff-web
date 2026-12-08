@@ -917,7 +917,15 @@ export function buildCsv(rows) {
   return `﻿${lines.join('\r\n')}\r\n`;
 }
 
-export function exportCsv(project, pageLabel, filters = {}) {
+/**
+ * Reports > Export CSV… (and the Report Center's own Export CSV, which
+ * hands its report's project and `{ area: null }`). In a work area the
+ * menu's export is the area's, as the Report Center one line above it is
+ * (desktop: every export goes through _open_report's dialog, and in an area
+ * that is the area's) -- `opts.area` as openReportCenter takes it.
+ */
+export function exportCsv(project, pageLabel, filters = {}, opts = {}) {
+  project = reportScoped(project, opts).project;
   const rows = collectRows(project, pageLabel, filters);
   // The cells are the same whatever the takeoff, and there is no title line
   // (desktop R3-11): only the file's name says which takeoff it is.
@@ -1294,7 +1302,9 @@ const WB_FLAT_COLUMNS = [
   'ItemTotalCost', 'ItemDescription',
 ];
 
-export async function exportWorkbook(project, pageLabel, filters = {}) {
+/** Reports > Export Excel… -- in a work area, the area's (as exportCsv). */
+export async function exportWorkbook(project, pageLabel, filters = {}, opts = {}) {
+  project = reportScoped(project, opts).project;
   const sheets = workbookSheets(project, pageLabel, filters);
   const tl = reportTakeoff(project);
   if (!sheets) {
@@ -1354,6 +1364,22 @@ let reportScopeHook = null;
 export function setReportScope(fn) { reportScopeHook = typeof fn === 'function' ? fn : null; }
 
 /**
+ * What a report or an export asked for without naming its scope is of:
+ * {project (the area's report view when in an area), areaNames}. `opts.area`
+ * the record of the area (null: the whole takeoff); left out, the area he
+ * is in (the hook's `active`). A project that is already a report view (an
+ * area's) is that report's, whatever the hook says.
+ */
+function reportScoped(project, opts = {}) {
+  let scope = { active: null, names: null };
+  try { if (reportScopeHook) scope = { ...scope, ...(reportScopeHook() || {}) }; } catch { /* the whole takeoff */ }
+  const area = opts.area !== undefined ? opts.area : scope.active;
+  const areaNames = opts.areaNames !== undefined ? opts.areaNames : scope.names;
+  if (!project.reportArea && area && area.area_id) project = workAreaReport(project, area.area_id, area.label);
+  return { project, areaNames };
+}
+
+/**
  * The Report Center. `area`: the record of the work area it reports (its
  * Report button, its menu's This Area's Report…), null for the whole
  * takeoff; left out, the area he is in (desktop _open_report: the toolbar's
@@ -1361,17 +1387,17 @@ export function setReportScope(fn) { reportScopeHook = typeof fn === 'function' 
  * of the job's areas, for "Group: Work Area → Trade"; left out, the app's.
  */
 export async function openReportCenter(project, pageLabel, opts = {}) {
-  let scope = { active: null, names: null };
-  try { if (reportScopeHook) scope = { ...scope, ...(reportScopeHook() || {}) }; } catch { /* the whole takeoff */ }
-  const area = opts.area !== undefined ? opts.area : scope.active;
-  const areaNames = opts.areaNames !== undefined ? opts.areaNames : scope.names;
-  if (area && area.area_id) project = workAreaReport(project, area.area_id, area.label);
+  const scoped = reportScoped(project, opts);
+  project = scoped.project;
+  const areaNames = scoped.areaNames;
   // "Group: Work Area → Trade": a job with areas whose takeoff has work in
   // one (desktop ReportCenterDialog); an area's own report has none
   const byArea = offersAreaGroupBy(project, areaNames);
   const floors = distinct(project, 'floor_level');
   const cats = distinct(project, 'category');
   const tl = reportTakeoff(project);
+  // (its own Export buttons export exactly this report: `{ area: null }`,
+  // the project as handed -- an area's view stays the area's)
   // the letterhead's company, from this device's Settings (the desktop's
   // Material List reads its own)
   const company = savedCompany();
@@ -1497,9 +1523,9 @@ export async function openReportCenter(project, pageLabel, opts = {}) {
       buttons: [
         D.button('Print / PDF', '', () => printHtml(lastHtml, printTitle())),
         D.button('Export CSV', '', () => exportCsv(project, pageLabel,
-          { includeDims: checks.dims.checked })),
+          { includeDims: checks.dims.checked }, { area: null })),
         D.button('Export Excel', '', () => exportWorkbook(project, pageLabel,
-          { includeDims: checks.dims.checked })),
+          { includeDims: checks.dims.checked }, { area: null })),
         D.button('Close', 'primary', () => close(true)),
       ],
     });
