@@ -841,10 +841,10 @@ for (const r of judged) {
     WA.workAreasOpenWords({ takeoff_lists: lists, work_areas: [a('wa-1', 'tl-d', 0)] }), '');
   eq('...one in Main and one in Deck: Main\'s only',
     WA.workAreasOpenWords({ takeoff_lists: lists, work_areas: [a('wa-1', 'tl-d', 0), a('wa-2', '', 1)] }),
-    'This job has 1 work area (1 sheet), made on the desktop: here its work shows as ordinary work, and it is kept.');
+    'This job has 1 work area (1 sheet). Double-tap an outline to work in one.');
   eq('...a takeoff the job has no record of is Main (the desktop\'s heal)',
     WA.workAreasOpenWords({ takeoff_lists: lists, work_areas: [a('wa-1', 'tl-gone', 0), a('wa-2', ' tl-d ', 1)] }),
-    'This job has 1 work area (1 sheet), made on the desktop: here its work shows as ordinary work, and it is kept.');
+    'This job has 1 work area (1 sheet). Double-tap an outline to work in one.');
 }
 
 console.log('-- 7. what the web does not read passes through byte for byte --');
@@ -907,10 +907,10 @@ console.log('-- 8. main.js wires it --');
     /app\.project\.applySheetNumbers\(/.test(rev) && !/page_labels_custom\s*=/.test(rev));
   const open = body('sayLeftOutAtOpen');
   ok('opening a job says its work areas, on the takeoffs sentence\'s one line', /workAreasOpenWords\(app\.project\.metadata\)/.test(open));
-  eq('the open sentence (T0 words until R6)', [WA.workAreasOpenWords(jobParts().metadata), WA.workAreasOpenWords({}),
+  eq('the open sentence (T1 words: desktop _work_area_open_words, with the iPad double-tap)', [WA.workAreasOpenWords(jobParts().metadata), WA.workAreasOpenWords({}),
     WA.workAreasOpenWords({ work_areas: [jobParts().metadata.work_areas[0]] })],
-  ['This job has 3 work areas (3 sheets), made on the desktop: here their work shows as ordinary work, and they are kept.',
-    '', 'This job has 1 work area (1 sheet), made on the desktop: here its work shows as ordinary work, and it is kept.']);
+  ['This job has 3 work areas (3 sheets). Double-tap an outline to work in one.',
+    '', 'This job has 1 work area (1 sheet). Double-tap an outline to work in one.']);
   const sw = await readFile(path.join(ROOT, 'sw.js'), 'utf8');
   ok('sw.js precaches js/core/work-areas.js', sw.includes("'js/core/work-areas.js'"));
 }
@@ -987,8 +987,8 @@ if (live) {
   }
   eq('the open sentence on a messy record list counts the areas the desktop reads',
     webSide.openMessy, `This job has ${A['records messy funnel job'].records.length} work areas `
-      + `(${new Set(A['records messy funnel job'].records.map(x => x.page)).size} sheets), made on the desktop: `
-      + 'here their work shows as ordinary work, and they are kept.');
+      + `(${new Set(A['records messy funnel job'].records.map(x => x.page)).size} sheets). `
+      + 'Double-tap an outline to work in one.');
   diff = 'live differential run';
 }
 

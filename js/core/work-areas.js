@@ -9,8 +9,9 @@
 //   * a TAG on the work made in it: `work_area: "wa-..."` on its items and
 //     marks (absent = in no area).
 //
-// This round the iPad does not draw, enter or report areas (the desktop
-// does). What it must do is KEEP them: a sheet deleted, added or renumbered
+// The iPad does not draw, rename or delete areas (the desktop does); since
+// v37 it shows them and works in them (the T1 half, at the end of this
+// file). Before anything else it must KEEP them: a sheet deleted, added or renumbered
 // here must leave every record on its own sheet, or the desktop's open-time
 // proof (_work_area_sheet_proof) finds an area on the wrong sheet or none.
 //
@@ -34,7 +35,7 @@
 
 import { isTakeoffType, pyInt } from './revisions.js';
 import { classStrip, pyCasefold } from './classify.js';
-import { cleanTakeoffName, idStr, takeoffLists } from './takeoff-lists.js';
+import { cleanTakeoffName, idStr, takeoffLists, takeoffListScoped } from './takeoff-lists.js';
 import { pyRound, pyRoundInt } from './pyformat.js';
 import { TAKEOFF_PALETTE } from '../render/theme.js';
 
@@ -487,12 +488,10 @@ export function workAreasOpenWords(md) {
   if (!regs.length) return '';
   const sheets = new Set(regs.map(r => r.page)).size;
   const one = regs.length === 1;
-  // TODO(R6): Work Areas T1 lands in R6 (the user's Q1 answer: see and work
-  // in areas). Then word this the T1 way -- "Double-tap an outline to work
-  // in one." -- in place of "shows here as ordinary work".
-  return `This job has ${regs.length} work area${one ? '' : 's'} (${sheets} sheet${sheets === 1 ? '' : 's'}), `
-    + `made on the desktop: here ${one ? 'its' : 'their'} work shows as ordinary work, and `
-    + `${one ? 'it is' : 'they are'} kept.`;
+  // T1 (v37 R6): the desktop's own words (_work_area_open_words, the
+  // areas of the takeoff on screen), with the iPad's double-tap.
+  return `This job has ${regs.length} work area${one ? '' : 's'} (${sheets} sheet${sheets === 1 ? '' : 's'}). `
+    + 'Double-tap an outline to work in one.';
 }
 
 /** A sheet's true pixel size [w, h] from the page store -- the PNG's own
@@ -507,4 +506,494 @@ export async function sheetPxSize(pages, i) {
   }
   if (!nat || !nat.width || !nat.height) return null;
   return [Math.round(nat.width), Math.round(nat.height)];
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// T1 (v37 round R6): SEE AND WORK IN the desktop's areas.
+//
+// The iPad does not draw, rename or delete an area (that is the desktop's,
+// v38 at the earliest). It shows them -- a dashed outline and a name tag on
+// their sheet -- and lets him go into one: the rest of the sheet greys, every
+// other piece of work is hidden, and what he makes is filed in it. Which
+// area he is in is VIEW state (ToolController.activeWorkArea): never saved,
+// never an undo level, and a job always opens outside every area.
+//
+// The desktop's own rules this ports, by name (each diffed against the
+// desktop's own lines in tests/work-areas-view.mjs):
+//   workAreaShows / workAreaMarkShows      work_area_shows / work_area_mark_shows
+//   inListing                              GLPageWidget.in_listing
+//   polygonAreaPx                          polygon_area_px
+//   outlinesHere / workAreaAt              GLPageWidget.outlines_here / work_area_at
+//   workAreaPainted                        GLPageWidget._work_area_painted
+//   coversArea                             GLPageWidget._covers_area
+//   workAreaStore / workAreaKeep           PDFCacheViewer.work_area_store / _work_area_keep
+//   workAreaItems                          PDFCacheViewer._work_area_items
+//   areasTouched                           GLPageWidget._areas_touched (its picture)
+//   undoAreaWant                           PDFCacheViewer._undo_followed_area (whom it follows)
+//   enterWords / leaveWords / undoAreaWords  the sentences of enter_work_area,
+//                                          leave_work_area, _undo_followed_area
+// ════════════════════════════════════════════════════════════════════════
+
+/** THE work-area predicate: does this piece of work show in the view he is
+ *  in (`active`, '' = none)? A takeoff item of an area is LISTED in the
+ *  normal view (in the takeoff's totals) but PAINTED only in its area; a
+ *  mark in no area is on screen in every area. Painted == tappable ==
+ *  deletable == joinable. (desktop work_area_shows) */
+export function workAreaShows(x, active, painted = true) {
+  const tag = workAreaOf(x);
+  const a = idStr(active);
+  if (takeoffListScoped(x)) {
+    if (!a) return painted ? tag === '' : true;
+    return tag === a;
+  }
+  return tag === '' || (!!a && tag === a);
+}
+
+/** workAreaShows for MARKUP (an annotations entry): in no area, or in the
+ *  one he is in. Never a takeoff test. (desktop work_area_mark_shows) */
+export function workAreaMarkShows(a, active) {
+  const tag = workAreaOf(a);
+  const act = idStr(active);
+  return tag === '' || (!!act && tag === act);
+}
+
+/** Is this item in the Items list he is looking at: in his takeoff and, in
+ *  an area, in that area (`inList` = the takeoff test). (desktop in_listing) */
+export function inListing(m, active, inList = () => true) {
+  return !!inList(m) && workAreaShows(m, active, false);
+}
+
+/** The shoelace area in px², summed in the desktop's order (polygon_area_px),
+ *  so "the smallest area wins" ties the way it does there. */
+export function polygonAreaPx(points) {
+  const n = (points || []).length;
+  if (n < 3) return 0;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += points[i][0] * points[j][1];
+    area -= points[j][0] * points[i][1];
+  }
+  return Math.abs(area) / 2;
+}
+
+/** The desktop's _point_in_polygon (ray casting), its own arithmetic. */
+export function pointInOutline(x, y, polygon) {
+  const n = polygon.length;
+  let inside = false;
+  if (!n) return false;
+  let [px, py] = polygon[n - 1];
+  for (const [qx, qy] of polygon) {
+    if (((qy > y) !== (py > y)) && (x < (px - qx) * (y - qy) / (py - qy + 1e-12) + qx)) {
+      inside = !inside;
+    }
+    px = qx; py = qy;
+  }
+  return inside;
+}
+
+/** The job's areas as the iPad works with them: areaRecords, with the
+ *  desktop heal's rule 1 -- a record whose sheet the job does not have is
+ *  no area, and a takeoff the job does not have is Main (list_id ''). */
+export function webAreaRecords(md, pageCount) {
+  const lids = new Set(['', ...takeoffLists(md).map(r => r.list_id)]);
+  const out = [];
+  for (const r of areaRecords(md)) {
+    if (pageCount !== undefined && !(r.page >= 0 && r.page < pageCount)) continue;
+    if (!lids.has(r.list_id)) r.list_id = '';
+    out.push(r);
+  }
+  return out;
+}
+
+/** The record of area `id` among `recs`, or null. */
+export function workAreaRecord(recs, id) {
+  const aid = idStr(id);
+  if (!aid) return null;
+  return (recs || []).find(r => idStr(r.area_id) === aid) || null;
+}
+
+/** The record of the area he is in, when its wash belongs on the drawing on
+ *  screen (its sheet, paper that fits); else null. (desktop
+ *  _work_area_painted) */
+export function workAreaPainted(recs, { active = '', page = -1, paperOk = true } = {}) {
+  const aid = idStr(active);
+  if (!aid) return null;
+  const r = workAreaRecord(recs, aid);
+  if (!r) return null;
+  const p = pyInt(r.page);
+  if (!p.ok || p.n !== page) return null;
+  if (!paperOk) return null;
+  return workAreaPoints(r).length >= 3 ? r : null;
+}
+
+/** The areas whose outlines the normal view draws on sheet `page`: his
+ *  takeoff's (`listId`), when the paper fits; none while he is in one.
+ *  (desktop outlines_here) */
+export function outlinesHere(recs, { active = '', page = -1, listId = '', paperOk = true } = {}) {
+  if (idStr(active) || !paperOk) return [];
+  const out = [];
+  for (const r of recs || []) {
+    const p = pyInt(r.page);
+    if (!p.ok || p.n !== page) continue;
+    if (idStr(r.list_id) !== listId) continue;
+    if (workAreaPoints(r).length >= 3) out.push(r);
+  }
+  return out;
+}
+
+/** The smallest of `outlines` holding sheet point (px, py): its id, or ''.
+ *  (desktop work_area_at) */
+export function workAreaAt(outlines, px, py) {
+  let best = '';
+  let bestA = null;
+  for (const r of outlines || []) {
+    const pts = workAreaPoints(r);
+    if (pointInOutline(px, py, pts)) {
+      const a = Math.abs(polygonAreaPx(pts));
+      if (bestA === null || a < bestA) { best = idStr(r.area_id); bestA = a; }
+    }
+  }
+  return best;
+}
+
+/** Item types whose INSIDE is tappable (a fill), not only their line.
+ *  (desktop GLPageWidget._FILL_TYPES) */
+export const FILL_TYPES = Object.freeze(['area', 'slope_area', 'grid', 'tile']);
+
+function distSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * Does this hit lose to the work area under the finger? Only the INSIDE
+ * (`vertex` -1) of a filled shape BIGGER than the area (`ownPx2`) does -- a
+ * floor traced round the whole house. A corner, a count, a line, a note, a
+ * shape smaller than the area, or the bigger shape's own line all win.
+ * `screen` = [x, y] of the finger on screen; `origin` = [ox, oy] where the
+ * sheet's (0, 0) is on screen; `zoom`; `reach` = 7 x the UI scale.
+ * (desktop GLPageWidget._covers_area)
+ */
+export function coversArea(m, vertex, screen, ownPx2, { origin, zoom, reach }) {
+  if (vertex !== -1 || !FILL_TYPES.includes(String(m?.type || ''))) return false;
+  const pts = m.points || [];
+  if (pts.length < 3) return false;
+  if (!origin) return false;
+  const [ox, oy] = origin;
+  const [mx, my] = screen;
+  for (let i = 0; i < pts.length; i++) {
+    const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+    if (distSeg(mx, my, ox + p1[0] * zoom, oy + p1[1] * zoom, ox + p2[0] * zoom, oy + p2[1] * zoom) <= reach) {
+      return false;
+    }
+  }
+  return Math.abs(polygonAreaPx(pts)) > ownPx2;
+}
+
+/** An outline in screen points: `toScreen(x, y)` -> [sx, sy]. */
+export function areaScreenPoints(rec, toScreen) {
+  return workAreaPoints(rec).map(([x, y]) => toScreen(x, y));
+}
+
+/** Screen px between an outline and its name tag (desktop AREA_TAG_GAP). */
+export const AREA_TAG_GAP = 4;
+
+/**
+ * Where an area's name tag sits on screen, [left, top, w, h], or null: just
+ * ABOVE the outline's top-left edge, or INSIDE its top-left corner when the
+ * canvas has no room above; never a sliver at the right edge; none for an
+ * outline wholly off the canvas. The one place paint and the tap rule both
+ * ask. `size` = [w, h] of the tag (the renderer measures its text).
+ * (desktop GLPageWidget._area_tag_box)
+ */
+export function areaTagBox(spts, size, canvas) {
+  if (!spts || spts.length < 3) return null;
+  const [w, h] = size;
+  const g = AREA_TAG_GAP;
+  const cw = Math.max(canvas[0], 1), ch = Math.max(canvas[1], 1);
+  const xs = spts.map(s => s[0]), ys = spts.map(s => s[1]);
+  const left = Math.min(...xs), right = Math.max(...xs);
+  const top = Math.min(...ys), bot = Math.max(...ys);
+  if (right < 0 || left > cw || bot < 0 || top > ch) return null;
+  let tx, ty;
+  if (top - g - h >= 0) { tx = Math.max(left, 0); ty = top - g - h; }
+  else { tx = Math.max(left, 0) + g; ty = Math.max(top, 0) + g; }
+  tx = Math.max(Math.min(tx, cw - w), 0);
+  return [tx, ty, w, h];
+}
+
+/**
+ * Who a double-tap, a long press or the hover in Pan is for, while outlines
+ * are drawn (the normal view): {area, how, item, vertex, passed}.
+ *   (a) an outline's name tag or its line is always the AREA's;
+ *   (b) inside an outline the smaller target wins: an item smaller than the
+ *       area -- or a point, a count, a line -- is the ITEM's; one bigger
+ *       than the area (a floor round the house) loses to it, and whatever
+ *       is under THAT is asked next. `passed` = the items the area won over.
+ * In an area, or with no outline here, it is the plain hit test (area '').
+ * `ctx`: {active, outlines, page: [x, y] sheet point, screen: [x, y],
+ *  tagBoxes: Map(area id -> [l, t, w, h]) as painted, toScreen, origin,
+ *  zoom, reach, hitTest(skip:Set) -> {item, vertexIndex} | null}.
+ * (desktop GLPageWidget.pan_click_target)
+ */
+export function panTapTarget(ctx) {
+  const plain = () => {
+    const h = ctx.hitTest(new Set());
+    return { area: '', how: '', item: h ? h.item : null, vertex: h ? h.vertexIndex : -1, passed: [] };
+  };
+  if (idStr(ctx.active) || !(ctx.outlines || []).length) return plain();
+  const [mx, my] = ctx.screen;
+  const under = () => {
+    const out = [], skip = new Set();
+    for (let i = 0; i < 8; i++) {
+      const h = ctx.hitTest(skip);
+      if (!h) break;
+      out.push([h.item, h.vertexIndex]);
+      skip.add(h.item);
+    }
+    return out;
+  };
+  // (a) a tag or a line, the smallest area when two qualify
+  let best = '', bestA = null, bestHow = '';
+  for (const r of ctx.outlines) {
+    let how = '';
+    const box = ctx.tagBoxes?.get(idStr(r.area_id));
+    if (box && box[0] <= mx && mx <= box[0] + box[2] && box[1] <= my && my <= box[1] + box[3]) how = 'tag';
+    else {
+      const s = areaScreenPoints(r, ctx.toScreen);
+      for (let i = 0; i < s.length; i++) {
+        const a = s[i], b = s[(i + 1) % s.length];
+        if (distSeg(mx, my, a[0], a[1], b[0], b[1]) <= ctx.reach) { how = 'line'; break; }
+      }
+    }
+    if (how) {
+      const ar = Math.abs(polygonAreaPx(workAreaPoints(r)));
+      if (bestA === null || ar < bestA) { best = idStr(r.area_id); bestA = ar; bestHow = how; }
+    }
+  }
+  if (best) return { area: best, how: bestHow, item: null, vertex: -1, passed: under() };
+  // (b) inside
+  const aid = workAreaAt(ctx.outlines, ctx.page[0], ctx.page[1]);
+  if (!aid) return plain();
+  const rec = workAreaRecord(ctx.outlines, aid);
+  const own = rec ? Math.abs(polygonAreaPx(workAreaPoints(rec))) : 0;
+  const skip = new Set(), passed = [];
+  for (let i = 0; i < 64; i++) {
+    const h = ctx.hitTest(skip);
+    if (!h) break;
+    if (!coversArea(h.item, h.vertexIndex, ctx.screen, own,
+      { origin: ctx.origin, zoom: ctx.zoom, reach: ctx.reach })) {
+      return { area: '', how: '', item: h.item, vertex: h.vertexIndex, passed: [] };
+    }
+    passed.push([h.item, h.vertexIndex]);
+    skip.add(h.item);
+  }
+  return { area: aid, how: 'inside', item: null, vertex: -1, passed };
+}
+
+/** [[page, item]] -- the items of one area, each once, by its main shape.
+ *  (desktop _work_area_items) */
+export function workAreaItems(measurements, areaId) {
+  const aid = idStr(areaId);
+  const out = [];
+  for (const [k, lst] of Object.entries(measurements || {})) {
+    for (const m of lst || []) {
+      if (isDict(m) && isTakeoffType(m) && !m.group_child && workAreaOf(m) === aid) out.push([Number(k), m]);
+    }
+  }
+  return out;
+}
+
+/** {page: [items]} of ONE area out of a takeoff's store: only the work filed
+ *  in it -- the same item objects. (desktop work_area_store) */
+export function workAreaStore(store, areaId) {
+  const aid = idStr(areaId);
+  const out = {};
+  for (const [pg, lst] of Object.entries(store || {})) {
+    out[pg] = Array.isArray(lst) ? lst.filter(m => workAreaOf(m) === aid) : lst;
+  }
+  return out;
+}
+
+/** A counted filter keep(page, m) with one area composed in; .book / .run /
+ *  .waiting handed on. (desktop _work_area_keep) */
+export function workAreaKeep(keep, areaId) {
+  const aid = idStr(areaId);
+  const kept = (pg, m) => workAreaOf(m) === aid && keep(pg, m);
+  for (const a of ['book', 'run', 'waiting']) if (keep && a in keep) kept[a] = keep[a];
+  return kept;
+}
+
+/** The items "Show the rest faded" paints in grey: the shapes of his takeoff
+ *  on this drawing the view hides. Never tapped. (desktop _faded_rest_items;
+ *  `shown(m)` = on this drawing, visible, in his takeoff; `inView(m)` the
+ *  canvas test) */
+export function fadedRestItems(items, { shown, inView }) {
+  return (items || []).filter(m => isDict(m) && takeoffListScoped(m) && m.type !== 'group'
+    && shown(m) && !inView(m));
+}
+
+// a stable text of a value, keys sorted (Python's json.dumps(sort_keys=True)
+// as far as a comparison of two pictures of one store needs)
+function stableText(v) {
+  return JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+    ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x));
+}
+
+/**
+ * The areas whose work differs between two pictures of the job (now, and
+ * the undo picture about to be put back): '' for a takeoff item in no area;
+ * an area's id for its items AND its own marks. Job marks (markup in no
+ * area) name none. A Set. (desktop GLPageWidget._areas_touched)
+ */
+export function areasTouched(measNow, annNow, measThen, annThen) {
+  const picture = (meas, ann) => {
+    const out = new Map();
+    const add = key => out.set(key, (out.get(key) || 0) + 1);
+    for (const lst of Object.values(meas || {})) {
+      for (const m of lst || []) {
+        if (!isDict(m)) continue;
+        const a = workAreaOf(m);
+        if (!a && !takeoffListScoped(m)) continue;
+        add(`${a}\u0000${stableText(m)}`);
+      }
+    }
+    for (const lst of Object.values(ann || {})) {
+      for (const e of lst || []) {
+        if (isDict(e) && workAreaOf(e)) add(`${workAreaOf(e)}\u0000${stableText(e)}`);
+      }
+    }
+    return out;
+  };
+  const now = picture(measNow, annNow), then = picture(measThen, annThen);
+  const touched = new Set();
+  const diff = (a, b) => {
+    for (const [k, n] of a) if (n > (b.get(k) || 0)) touched.add(k.slice(0, k.indexOf('\u0000')));
+  };
+  diff(now, then);
+  diff(then, now);
+  return touched;
+}
+
+/**
+ * Whom an undo or redo follows: the area id to go into, '' to leave the
+ * area he is in, or null to stay. `touched` = areasTouched (null: not
+ * known); `madeArea` = the area the step was made in (null: not known);
+ * `exists(id)` = is that area in the job. (desktop _undo_followed_area,
+ * its choice; the drawing of a boundary being traced is the caller's)
+ */
+export function undoAreaWant(touched, madeArea, active, exists) {
+  if (!touched || touched.size !== 1) return null;
+  const act = idStr(active);
+  let want;
+  if (madeArea !== null && madeArea !== undefined && (madeArea === '' || exists(madeArea))) want = madeArea;
+  else want = [...touched][0];
+  if (want === act) return null;
+  if (want && !exists(want)) return null;
+  return want;
+}
+
+const plural = (n, one, many) => (n === 1 ? one : many);
+
+/** What going in says. `where` = the sheet's words (+ ", takeoff X" in a job
+ *  of several takeoffs); `n` = its items; `putDown` = a shape being traced
+ *  was put down. (desktop enter_work_area's sentence) */
+export function enterWords({ label, where, n, putDown = false, fell = '' }) {
+  let text = `Working in work area ${label} (${where}) — `
+    + `${n ? `${n} item${plural(n, '', 's')}` : 'nothing in it yet'}. `
+    + 'The rest of the sheet is greyed and other work is hidden.';
+  if (putDown) text = `The shape you were drawing was put down. ${text}`;
+  if (fell) text += ` ${fell}`;
+  return text;
+}
+
+/**
+ * What leaving says, by why (desktop leave_work_area's sentences, with the
+ * iPad's "double-tap" for the desktop's "double-click"):
+ *   null    his choice (the bar's Leave, the long-press menu)
+ *   'sheet' he went to another sheet ('page': a sheet op took him there;
+ *           `line` = what the status line said)
+ *   'paper' a drawing of the sheet on other paper
+ *   'gone' / 'deleted' / 'undone'
+ * {name, n, sheet, here, line, putDown, deletedSheet}
+ */
+export function leaveWords(why, { name, n = 0, sheet = '', here = '', line = '', putDown = false,
+  deletedSheet = '' } = {}) {
+  const nm = name || 'the work area';
+  const lead = line ? `${line} ` : '';
+  let text;
+  if (why === 'sheet') {
+    text = `You went to sheet ${here}, so you left work area ${nm}. Double-tap inside it on ${sheet} to go back.`;
+  } else if (why === 'paper') {
+    text = `This drawing of ${sheet} is on different paper, so you left work area ${nm}.`;
+  } else if (why === 'page') {
+    text = `${lead}You are on sheet ${here} now, so you left work area ${nm} — double-tap inside it on ${sheet} to go back.`;
+  } else if (why === 'takeoff') {
+    text = `You left work area ${nm}.`;
+  } else if (why === 'gone') {
+    text = `Work area ${nm} is gone, so you left it.`;
+  } else if (why === 'deleted') {
+    text = `${lead}Sheet ${deletedSheet || 'it'} was deleted, and work area ${nm} with it.`;
+  } else if (why === 'undone') {
+    text = `Work area ${nm} was undone.`;
+  } else {
+    text = `Left work area ${nm} — ${n ? `its ${n} item${plural(n, '', 's')} show${plural(n, 's', '')}`
+      : 'what you make in it shows'} only inside it. Double-tap inside it to go back.`;
+  }
+  if (putDown) text = `The shape you were drawing was put down. ${text}`;
+  return text;
+}
+
+/** The two sheets a leave names: the area's (`recPage`, null when it is
+ *  gone) and the one he is on -- told apart by page number when they share
+ *  a number (a Duplicate Page). `words(page)` = the sheet's words. */
+export function leavePlaceWords(recPage, currentPage, words) {
+  let sheet = recPage === null || recPage === undefined ? '' : words(recPage);
+  let here = words(currentPage);
+  if (sheet && here === sheet && currentPage !== recPage) {
+    here = `${here} (page ${currentPage + 1})`;
+    sheet = `${sheet} (page ${recPage + 1})`;
+  }
+  return { sheet, here };
+}
+
+/** What an undo or redo that took him into or out of an area says.
+ *  `line` = what the status line said of the step. (desktop
+ *  _undo_followed_area's sentences; the takeoff switch never happens here) */
+export function undoAreaWords(direction, want, { label = '', left = '', line = '', fell = '' } = {}) {
+  const verb = direction === 'undo' ? 'Undone' : 'Redone';
+  let rest = String(line || '').trim();
+  if (rest.startsWith(verb)) rest = rest.slice(verb.length).replace(/^[ .:—-]+/, '');
+  let text;
+  if (want) {
+    text = `${verb} in work area ${label}${rest ? ` — ${rest}` : '.'}`;
+    if (!text.endsWith('.')) text += '.';
+    text += ' You are in it now.';
+    if (fell) text += ` ${fell}`;
+  } else {
+    text = `${verb} outside work area ${left || 'the work area'}${rest ? ` — ${rest}` : '.'}`;
+    if (!text.endsWith('.')) text += '.';
+    text += ' You left the area to see it.';
+  }
+  return text;
+}
+
+/**
+ * The area new work made now is filed in, or '': the one he is in, when it
+ * is an area of Main (the iPad's takeoff: heal rule 4) and the work goes on
+ * its sheet or on no sheet (rule 6). Called by the store's two writers
+ * (Project.addItem / addAnnotation); setWorkArea then pops it off a callout
+ * pin or an overlay picture (rule 3).
+ */
+export function newWorkAreaFor(md, pageCount, active, pageKey, standalonePage) {
+  const aid = idStr(active);
+  if (!aid) return '';
+  const rec = workAreaRecord(webAreaRecords(md, pageCount), aid);
+  if (!rec || rec.list_id !== '') return '';
+  const k = Number(pageKey);
+  return (k === rec.page || k === standalonePage) ? aid : '';
 }
