@@ -604,6 +604,9 @@ log('\n-- T4: nothing of Deck is selected, menued or dragged --');
   const OF = fnOf('itemOfShape');
   ok('main.js has openProperties and itemOfShape', !!OPEN && !!OF);
   const CT = await import(pathToFileURL(path.join(ROOT, 'js/core/counting.js')).href);
+  // (openProperties takes a retyped name off its catalog row: main.js
+  // imports dropCatalogStampOnRename from classify.js, round R2d)
+  const CL = await import(pathToFileURL(path.join(ROOT, 'js/core/classify.js')).href);
   const LP = M.LONG_PRESS_MS || 500;
   const splitRun = o => { delete o.measurements[2].find(m => m.name === 'Deck boards' && m.group_child)[TAG]; };
   const props = async ({ edit, page, name }) => {
@@ -618,6 +621,7 @@ log('\n-- T4: nothing of Deck is selected, menued or dragged --');
     const st = { asked: [], said: [], menus: r.st.menus.map(nameOf) };
     const env = {
       app: { project: p, currentPage: page }, controller: r.c, deleteName: CT.deleteName,
+      dropCatalogStampOnRename: CL.dropCatalogStampOnRename,
       otherTakeoffItemWords: TL.otherTakeoffItemWords, setStatus: t => st.said.push(t), sayToFinger: t => st.said.push(t),
       refScaleWords: () => '', recompute() {},
       D: { askItem: async a => { st.asked.push(a.existing); return { unit_cost: 99 }; },
