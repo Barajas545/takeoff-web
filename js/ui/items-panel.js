@@ -13,7 +13,7 @@ import {
   valueString, notesWithPurpose, displayName, itemUnit,
 } from '../core/measure.js';
 import { GROUP_HUES, mix, itemColor, hex } from '../render/theme.js';
-import { unitTotals, moneyShows } from './report-html.js';
+import { unitTotals, moneyShows, pyStrCmp } from './report-html.js';
 import { reportQty } from '../core/measure.js';
 import { STANDALONE_PAGE } from '../core/takeoff-file.js';
 import {
@@ -488,7 +488,11 @@ export class ItemsPanel extends EventTarget {
     }
     this._listedIds = new Set([...all.map(([, m]) => m), ...boxes]);
 
-    const emptyLast = (a, b) => (a === '') - (b === '') || a.localeCompare(b);
+    // in the desktop's order (refresh: sorted(key=lambda s: (s == "", s))):
+    // the blank one last, the rest by code point as Python compares text
+    // -- the browser's language order put 'basement' before 'Main', where
+    // the desktop and the Report Center's Floor box put it after
+    const emptyLast = (a, b) => (a === '') - (b === '') || pyStrCmp(a, b);
     floorsAll.sort(emptyLast);
     catsAll.sort(emptyLast);
     this._repopulateFilters(floorsAll, catsAll);
