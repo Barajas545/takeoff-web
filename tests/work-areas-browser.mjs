@@ -1,0 +1,585 @@
+// WORK AREAS IN A REAL BROWSER, by real taps, at an iPad's size in landscape
+// (1024 x 768, touch): a made-up job with three areas the desktop drew --
+// Kitchen and, inside it, Stairs on A1; Garage on A2 -- opened by a real tap
+// on "Open a .takeoff project" and the file chooser.
+//
+//   A. It opens OUTSIDE every area, says so in the desktop's words (with the
+//      iPad's "double-tap"), and nothing is marked unsaved. A tap on the
+//      ordinary count selects it.
+//   B. A finger's double-tap inside Kitchen (clear of Stairs) goes in: the
+//      bar says WORK AREA: Kitchen, the sentence is the desktop's, nothing
+//      is marked unsaved. The ordinary count is hidden: a tap on its pixels
+//      selects nothing.
+//   C. Count and Measure, picked by taps, place a count and a dimension by
+//      taps: both filed in Kitchen.
+//   D. Leave, by a tap on the bar: out, said in the desktop's words, the
+//      ordinary count back.
+//   E. Undo, by a tap: the step was Kitchen's, so he is taken back in and
+//      told so; Redo the same.
+//   F. A double-tap inside Stairs goes into Stairs -- the smaller area wins.
+//      The next-sheet button leaves it, said.
+//   G. File > Save, by taps: the file it writes holds the new work filed in
+//      Kitchen and no word of the area he was in; and the desktop 3.11's own
+//      open-time proof and heal (tests/work-areas-python-truth.py, lifted by
+//      text) say nothing on it and take no tag off. Without the desktop
+//      source (PTT_DESKTOP_SRC) that last part is SKIPPED, said.
+//
+// Chrome on a fresh profile, its service workers and caches cleared and the
+// HTTP cache off, with proof the code came from this checkout. Chrome or Edge
+// is found at its usual place or at $CHROME; without one this SKIPS (exit 2).
+// PTT_SHOTS=<folder> keeps a screenshot of each moment there.
+// Run: node tests/work-areas-browser.mjs
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { Project } from '../js/core/project.js';
+import { PageStore } from '../js/core/page-store.js';
+import { openProject, writeProject } from '../js/core/takeoff-file.js';
+import * as WA from '../js/core/work-areas.js';
+import { DESKTOP_SRC, haveDesktopSource } from './config.mjs';
+
+const run = promisify(execFile);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.normalize(path.join(here, '..'));
+const SHOTS = process.env.PTT_SHOTS || '';
+
+const CHROMES = [process.env.CHROME,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
+const EXE = CHROMES.find(p => existsSync(p));
+if (!EXE || typeof WebSocket === 'undefined') {
+  console.log('SKIPPED: no Chrome or Edge here (set CHROME), or no WebSocket in this node');
+  process.exit(2);
+}
+
+let fails = 0;
+let checks = 0;
+const log = s => console.log(s);
+function ok(label, cond, detail) {
+  checks += 1;
+  if (cond) return true;
+  fails += 1;
+  log(`FAIL ${label}${detail === undefined ? '' : `\n  ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
+  return false;
+}
+const eq = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringify(want),
+  `got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ── the sheets: real PNGs, white with a grey border ───────────────────────
+function png(w, h) {
+  const row = Buffer.alloc(1 + w * 3, 255);
+  row[0] = 0;
+  const grey = Buffer.alloc(1 + w * 3, 160);
+  grey[0] = 0;
+  const rows = [];
+  for (let y = 0; y < h; y++) rows.push(y < 6 || y >= h - 6 ? grey : row);
+  const raw = Buffer.concat(rows);
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(td) >>> 0);
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
+const W = 2592, H = 1728;
+const SHEET = png(W, H);
+
+// ── the job ────────────────────────────────────────────────────────────────
+const sq = (x, y, s) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+const it = o => ({ visible: true, floor_level: '', category: 'Framing', sub_category: '',
+  cost_type: 'material', unit_cost: 1, notes: '', scale: '1/4" = 1\'', ...o });
+const KITCHEN = 'wa-k0000001', STAIRS = 'wa-s0000002', GARAGE = 'wa-g0000003';
+const metadata = {
+  project_name: 'Made-up area job', dpi: 150, pixels_per_foot: 37.5,
+  page_labels: ['A1', 'A2'], page_labels_custom: {}, page_names: {}, revisions: [],
+  work_areas: [
+    { area_id: KITCHEN, label: 'Kitchen', color: [0.9, 0.5, 0.1], list_id: '', page: 0,
+      sheet_label: 'A1', sheet_size: [W, H], points: sq(300, 300, 1200) },
+    { area_id: STAIRS, label: 'Stairs', color: [0.2, 0.6, 0.9], list_id: '', page: 0,
+      sheet_label: 'A1', sheet_size: [W, H], points: sq(900, 900, 400) },
+    { area_id: GARAGE, label: 'Garage', color: [0.2, 0.8, 0.2], list_id: '', page: 1,
+      sheet_label: 'A2', sheet_size: [W, H], points: sq(200, 200, 800) },
+  ],
+};
+const POSTS = [1600, 700];          // the ordinary count: outside every area
+const measurements = {
+  0: [it({ type: 'count', name: 'Posts', label: 'Posts', points: [POSTS], value: 1 }),
+    it({ type: 'area', name: 'Floor', label: 'Floor', points: sq(400, 400, 200), value: 28.4, work_area: KITCHEN })],
+};
+const jobDir = mkdtempSync(path.join(tmpdir(), 'wab-job-'));
+const saveDir = mkdtempSync(path.join(tmpdir(), 'wab-save-'));
+const JOB_NAME = 'Area Job.takeoff';
+const JOB_PATH = path.join(jobDir, JOB_NAME);
+{
+  const s = new PageStore();
+  s.addPage({ kind: 'png', data: SHEET });
+  s.addPage({ kind: 'png', data: SHEET });
+  const p = new Project();
+  p.loadFrom({ metadata, annotations: {}, measurements, pageCount: 2 });
+  const bytes = new Uint8Array(await (await writeProject({ metadata: p.buildSaveMetadata(),
+    pageSources: s.saveSources() })).arrayBuffer());
+  writeFileSync(JOB_PATH, bytes);
+}
+const OPEN_WORDS = 'This job has 3 work areas (2 sheets). Double-tap an outline to work in one.';
+
+// ── a static server over this checkout, read-only, never cached ──────────
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' };
+const server = http.createServer(async (req, res) => {
+  try {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const f = path.normalize(path.join(ROOT, p));
+    if (!f.startsWith(ROOT) || f.includes(`${path.sep}tests${path.sep}`)) { res.writeHead(403); res.end(); return; }
+    const b = await readFile(f);
+    res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(b);
+  } catch {
+    res.writeHead(404);
+    res.end();
+  }
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const ORIGIN = `http://127.0.0.1:${server.address().port}`;
+
+// ── headless Chrome on a throw-away profile, the DevTools protocol ────────
+let chrome = null;
+let profile = null;
+let ws = null;
+const waiting = new Map();
+const handlers = new Set();
+let seq = 0;
+function send(method, params = {}, sessionId) {
+  const id = ++seq;
+  ws.send(JSON.stringify({ id, method, params, sessionId }));
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => { waiting.delete(id); rej(new Error(`${method}: no answer in 60 s`)); }, 60000);
+    waiting.set(id, { res: v => { clearTimeout(t); res(v); }, rej: e => { clearTimeout(t); rej(e); } });
+  });
+}
+async function startChrome() {
+  profile = mkdtempSync(path.join(tmpdir(), 'wab-'));
+  chrome = spawn(EXE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', 'about:blank'],
+  { stdio: 'ignore', windowsHide: true });
+  let port = '';
+  for (let i = 0; i < 150 && !port; i++) {
+    try { port = readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8'); } catch { await sleep(100); }
+  }
+  if (!port) return false;
+  const [p, wsPath] = port.trim().split('\n');
+  ws = new WebSocket(`ws://127.0.0.1:${p}${wsPath}`);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  ws.onmessage = m => {
+    const msg = JSON.parse(typeof m.data === 'string' ? m.data : m.data.toString());
+    if (msg.id && waiting.has(msg.id)) {
+      const w = waiting.get(msg.id);
+      waiting.delete(msg.id);
+      if (msg.error) w.rej(new Error(msg.error.message)); else w.res(msg.result);
+    } else if (msg.method) for (const h of handlers) h(msg);
+  };
+  return true;
+}
+async function finish(code) {
+  try { if (ws) await Promise.race([send('Browser.close'), sleep(2000)]); } catch { /* gone */ }
+  try { ws?.close(); } catch { /* gone */ }
+  try { chrome?.kill(); } catch { /* gone */ }
+  server.close();
+  await sleep(600);
+  for (const d of [profile, jobDir, saveDir].filter(Boolean)) {
+    try { rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* locked */ }
+  }
+  process.exit(code);
+}
+
+const L = { name: 'iPad landscape', w: 1024, h: 768 };
+
+async function main() {
+  log(`-- ${L.name} ${L.w}x${L.h} (touch) --`);
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const call = (m, prm) => send(m, prm, sessionId);
+  await call('Page.enable');
+  await call('Network.enable');
+  await call('Network.setCacheDisabled', { cacheDisabled: true });
+  await call('Emulation.setDeviceMetricsOverride', { width: L.w, height: L.h, deviceScaleFactor: 1, mobile: false });
+  await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await call('Page.addScriptToEvaluateOnNewDocument', {
+    source: 'try { localStorage.setItem(\'ptt.settings.v1\', JSON.stringify({})); } catch (e) {}',
+  });
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: saveDir, eventsEnabled: true });
+  const evaluate = async expression => {
+    const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const once = (method, pred = () => true) => new Promise(res => {
+    const h = msg => {
+      if (msg.sessionId === sessionId && msg.method === method && pred(msg.params)) { handlers.delete(h); res(msg.params); }
+    };
+    handlers.add(h);
+  });
+  const go = async url => {
+    const loaded = once('Page.loadEventFired');
+    await call('Page.navigate', { url });
+    await Promise.race([loaded, sleep(20000)]);
+  };
+  const shot = async what => {
+    if (!SHOTS) return;
+    const r = await call('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(path.join(SHOTS, `wa-${what}.png`), Buffer.from(r.data, 'base64'));
+  };
+  const touch = async (x, y, ms = 40) => {
+    await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    await sleep(ms);
+    await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const tap = async (x, y) => { await touch(x, y); await sleep(450); };
+  /** Two taps of one finger, as he double-taps (120 ms apart). */
+  const doubleTap = async (x, y) => {
+    await touch(x, y);
+    await sleep(120);
+    await touch(x + 1, y + 1);
+    await sleep(700);
+  };
+  const drag = async (x0, y0, x1, y1, steps = 8) => {
+    await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0, id: 1 }] });
+    for (let i = 1; i <= steps; i++) {
+      await sleep(25);
+      await call('Input.dispatchTouchEvent', { type: 'touchMove',
+        touchPoints: [{ x: x0 + (x1 - x0) * i / steps, y: y0 + (y1 - y0) * i / steps, id: 1 }] });
+    }
+    await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(500);
+  };
+  const key = async (k, code, vk) => {
+    await call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk });
+    await sleep(100);
+  };
+  const at = async expr => evaluate(`(() => { const e = ${expr}; if (!e) return null;
+    const r = e.getBoundingClientRect(); if (!r.width || !r.height) return null;
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+    const top = document.elementFromPoint(x, y);
+    return top && (top === e || e.contains(top)) ? [x, y] : null; })()`);
+  const tapOn = async (expr, label) => {
+    const c = await at(expr);
+    if (!ok(`${L.name}: ${label} is on screen to tap`, !!c)) return false;
+    await tap(c[0], c[1]);
+    return true;
+  };
+  const chromeAway = () => evaluate(`(() => { const a = document.getElementById('app');
+    return a.classList.contains('chrome-float') && !a.classList.contains('chrome-open'); })()`);
+  /** The toolbars, slid away, brought down by a finger from the top edge. */
+  const pullDown = async () => {
+    if (!(await chromeAway())) return;
+    await drag(L.w / 2, 2, L.w / 2, 162);
+  };
+  /** A toolbar control: the toolbars brought down first, then a tap. */
+  const tapBar = async (expr, label) => {
+    await pullDown();
+    return tapOn(expr, label);
+  };
+  /** A point of the sheet on screen (page pixels), and whether the canvas is what is under it. */
+  const onSheet = (px, py) => evaluate(`(() => { const c = document.getElementById('canvas');
+    const b = c.getBoundingClientRect(); const [sx, sy] = TakeoffApp.viewport.toScreen(${px}, ${py});
+    const x = b.left + sx, y = b.top + sy;
+    const hit = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
+    return { x, y, canvas: hit === c }; })()`);
+  /** Toolbars away (a free point of the sheet, tapped in Pan), so the sheet is clear. */
+  const clearSheet = async () => {
+    if (await chromeAway()) return;
+    const free = await evaluate(`(() => { const c = document.getElementById('canvas'); const b = c.getBoundingClientRect();
+      for (const [fx, fy] of [[0.97, 0.95], [0.5, 0.97], [0.97, 0.6]]) {
+        const x = b.left + b.width * fx, y = b.top + b.height * fy;
+        if (document.elementFromPoint(x, y) === c) return [x, y];
+      }
+      return null; })()`);
+    if (free) await tap(free[0], free[1]);
+    for (let i = 0; i < 20 && !(await chromeAway()); i++) await sleep(150);
+    await sleep(300);
+  };
+  const tapSheet = async (px, py, label) => {
+    const e = await onSheet(px, py);
+    if (!ok(`${L.name}: ${label}: its point is on screen, the canvas under it`, e.canvas, e)) return false;
+    await tap(e.x, e.y);
+    return true;
+  };
+  const doubleTapSheet = async (px, py, label) => {
+    const e = await onSheet(px, py);
+    if (!ok(`${L.name}: ${label}: its point is on screen, the canvas under it`, e.canvas, e)) return false;
+    await doubleTap(e.x, e.y);
+    return true;
+  };
+  const state = () => evaluate(`(() => { const p = TakeoffApp.app.project; const c = TakeoffApp.controller;
+    const bar = document.getElementById('workAreaBar');
+    const t = document.getElementById('fingerToast');
+    return { area: c.activeWorkArea, page: TakeoffApp.app.currentPage, mode: c.mode,
+      bar: !bar.hidden && bar.getBoundingClientRect().width > 0 ? document.getElementById('waName').textContent : null,
+      status: document.getElementById('statusText').textContent,
+      toast: t && !t.hidden ? t.textContent : null,
+      dirty: p.dirty, changes: p.changeCount, selected: [...c.selected],
+      items: (p.measurements[0] || []).map(m => [m.type, m.name, m.work_area || '']),
+      posts: (p.measurements[0] || []).find(m => m.name === 'Posts')?._uid };
+  })()`);
+  /** What was said: the status line or the finger's toast (watched, it is up 4 s). */
+  const said = async (want, label) => {
+    let s = null;
+    for (let i = 0; i < 30; i++) {
+      s = await state();
+      if (s.status.includes(want) || (s.toast && s.toast.includes(want))) break;
+      await sleep(100);
+    }
+    return ok(`${L.name}: ${label}`, s.status.includes(want) || (s.toast || '').includes(want),
+      `want ${JSON.stringify(want)}\n  status ${JSON.stringify(s.status)}\n  toast ${JSON.stringify(s.toast)}`);
+  };
+
+  // ── a clean slate ──
+  await go(`${ORIGIN}/index.html?nofsapi`);
+  await sleep(1500);
+  await evaluate(`(async () => {
+    for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    for (const k of await caches.keys()) await caches.delete(k);
+  })()`);
+  await call('Network.clearBrowserCache');
+  await go(`${ORIGIN}/index.html?nofsapi`);
+  await sleep(800);
+  const fresh = await evaluate(`(async () => {
+    const nav = performance.getEntriesByType('navigation')[0];
+    const js = performance.getEntriesByType('resource').find(e => /\\/js\\/main\\.js$/.test(e.name));
+    const served = await (await fetch('js/main.js', { cache: 'no-store' })).text();
+    return { nav: !!nav && nav.workerStart === 0 && nav.transferSize > 0,
+      js: !!js && js.workerStart === 0 && js.transferSize > 0, served: served.length };
+  })()`);
+  ok(`${L.name}: the page and main.js came over the network from this checkout`, fresh.nav && fresh.js, fresh);
+  eq(`${L.name}: ...and the main.js served is the one on disk`, fresh.served,
+    readFileSync(path.join(ROOT, 'js', 'main.js'), 'utf8').length);
+
+  // ── A. open by a real tap ──
+  await call('Page.setInterceptFileChooserDialog', { enabled: true });
+  const chooser = once('Page.fileChooserOpened');
+  const openAt = await at(`document.querySelector('.es-btn.primary')`);
+  if (!ok(`${L.name}: "Open a .takeoff project" is on screen to tap`, !!openAt)) return;
+  const tapping = tap(openAt[0], openAt[1]);
+  const fc = await Promise.race([chooser, sleep(8000).then(() => null)]);
+  if (!ok(`${L.name}: the tap opened the file chooser`, !!fc)) return;
+  await call('DOM.setFileInputFiles', { files: [JOB_PATH], backendNodeId: fc.backendNodeId });
+  await tapping;
+  await call('Page.setInterceptFileChooserDialog', { enabled: false });
+  for (let i = 0; i < 80; i++) {
+    if (await evaluate('!!(window.TakeoffApp && TakeoffApp.app.project.pageCount === 2 && document.getElementById("progress").hidden)')) break;
+    await sleep(200);
+  }
+  await said(OPEN_WORDS, 'A. opening says the job\'s work areas, in the desktop\'s words with "double-tap"');
+  let s = await state();
+  await shot('1-opened');
+  eq(`${L.name}: A. it opens outside every area: no bar, nothing unsaved`, [s.area, s.bar, s.dirty], ['', null, false]);
+
+  // Edit Mode, by a tap; the toolbars put away
+  await tapBar(`document.getElementById('modeBtn')`, 'Edit Mode');
+  await sleep(300);
+  await clearSheet();
+  if (!ok(`${L.name}: Edit Mode is on`, await evaluate('TakeoffApp.app.editing'))) return;
+  // the view: the whole of A1's areas on screen (only the view is set here)
+  await evaluate(`(() => { TakeoffApp.viewport.setZoomAt(0, 0, 0.42);
+    TakeoffApp.viewport.centerOn(1000, 950); TakeoffApp.requestDraw(); return true; })()`);
+  await sleep(400);
+  await tapSheet(POSTS[0], POSTS[1], 'A. a tap on the ordinary count');
+  s = await state();
+  eq(`${L.name}: A. outside every area, a tap on the ordinary count selects it`, s.selected, [s.posts]);
+  await shot('2-normal');
+
+  // ── B. a double-tap inside Kitchen, clear of Stairs and of Floor ──
+  const changes0 = s.changes;
+  await doubleTapSheet(700, 1350, 'B. a double-tap inside Kitchen');
+  s = await state();
+  await shot('3-in-kitchen');
+  eq(`${L.name}: B. a finger's double-tap inside Kitchen goes in: the bar names it`, [s.area, s.bar && s.bar.includes('Kitchen')],
+    [KITCHEN, true]);
+  await said(WA.enterWords({ label: 'Kitchen', where: 'A1', n: 1 }), 'B. ...said in the desktop\'s words');
+  eq(`${L.name}: B. ...nothing changed, nothing marked unsaved`, [s.changes, s.dirty], [changes0, false]);
+  const leaveBtn = await at(`document.getElementById('waLeave')`);
+  ok(`${L.name}: B. the bar's Leave is on screen, nothing over it`, !!leaveBtn);
+  await clearSheet();
+  const pe = await onSheet(POSTS[0], POSTS[1]);
+  if (ok(`${L.name}: B. the ordinary count's pixels are on screen`, pe.canvas, pe)) {
+    await tap(pe.x, pe.y);
+    s = await state();
+    eq(`${L.name}: B. in Kitchen the ordinary count is hidden: a tap on its pixels selects nothing`, s.selected, []);
+  }
+
+  // ── C. a count and a dimension, by taps: filed in Kitchen ──
+  await tapBar(`document.querySelector('#toolButtons [data-mode="count"]')`, 'C. the Count button');
+  await sleep(400);
+  const formUp = () => evaluate(`!!document.querySelector('.modal-layer:not(.behind) .dlg')`);
+  if (await formUp()) {
+    const box = `document.querySelector('.modal-layer .dlg input[type=text], .modal-layer .dlg input:not([type])')`;
+    if (await at(box)) {
+      await tapOn(box, 'C. the Count form\'s first box');
+      await call('Input.insertText', { text: 'Treads' });
+      await key('Enter', 'Enter', 13);
+      await sleep(400);
+    }
+    if (await formUp()) { await key('Escape', 'Escape', 27); await sleep(300); }
+  }
+  eq(`${L.name}: C. Count is the tool`, await evaluate('TakeoffApp.controller.mode'), 'count');
+  const n0 = (await state()).items.length;
+  await tapSheet(1100, 1420, 'C. a count tap inside Kitchen');
+  s = await state();
+  await shot('4-counted');
+  eq(`${L.name}: C. the count placed by a tap is filed in Kitchen`, s.items.slice(n0).map(x => [x[0], x[2]]), [['count', KITCHEN]]);
+  await tapBar(`document.querySelector('#toolButtons [data-mode="distance"]')`, 'C. the Measure button');
+  await sleep(300);
+  if (await formUp()) { await key('Escape', 'Escape', 27); await sleep(300); }
+  eq(`${L.name}: C. Measure is the tool`, await evaluate('TakeoffApp.controller.mode'), 'distance');
+  const n1 = (await state()).items.length;
+  await tapSheet(500, 1100, 'C. the dimension\'s first point');
+  await tapSheet(800, 1100, 'C. the dimension\'s second point');
+  s = await state();
+  eq(`${L.name}: C. the dimension measured by two taps is filed in Kitchen`, s.items.slice(n1).map(x => [x[0], x[2]]),
+    [['distance', KITCHEN]]);
+  await tapBar(`document.querySelector('#toolButtons [data-mode="pan"]')`, 'C. the Pan button');
+  await sleep(300);
+  eq(`${L.name}: C. back in Pan`, await evaluate('TakeoffApp.controller.mode'), 'pan');
+  await clearSheet();
+
+  // ── D. Leave, by a tap on the bar ──
+  // the area's items as the desktop counts them (_work_area_items: takeoff
+  // items, a ruler not among them)
+  const inKitchen = WA.workAreaItems(JSON.parse(await evaluate('JSON.stringify(TakeoffApp.app.project.measurements)')),
+    KITCHEN).length;
+  await tapOn(`document.getElementById('waLeave')`, 'D. the bar\'s Leave');
+  s = await state();
+  await shot('5-left');
+  eq(`${L.name}: D. Leave takes him out: no area, no bar`, [s.area, s.bar], ['', null]);
+  await said(WA.leaveWords(null, { name: 'Kitchen', n: inKitchen }), 'D. ...said in the desktop\'s words');
+  await clearSheet();
+  await evaluate(`(() => { TakeoffApp.viewport.setZoomAt(0, 0, 0.42);
+    TakeoffApp.viewport.centerOn(1000, 950); TakeoffApp.requestDraw(); return true; })()`);
+  await sleep(300);
+  await tapSheet(POSTS[0], POSTS[1], 'D. a tap on the ordinary count');
+  s = await state();
+  eq(`${L.name}: D. the ordinary count is back: a tap selects it`, s.selected, [s.posts]);
+
+  // ── E. Undo and Redo follow the step into Kitchen ──
+  await tapBar(`document.getElementById('undoBtn')`, 'E. Undo');
+  s = await state();
+  await shot('6-undo');
+  eq(`${L.name}: E. Undo of Kitchen's dimension, from outside: he is taken into Kitchen`, s.area, KITCHEN);
+  eq(`${L.name}: E. ...the dimension is gone`, s.items.filter(x => x[0] === 'distance').length, 0);
+  await said(WA.undoAreaWords('undo', KITCHEN, { label: 'Kitchen', line: 'Undone.' }), 'E. ...and told so');
+  await clearSheet();
+  await tapOn(`document.getElementById('waLeave')`, 'E. the bar\'s Leave');
+  await tapBar(`document.getElementById('redoBtn')`, 'E. Redo');
+  s = await state();
+  eq(`${L.name}: E. Redo, from outside: into Kitchen again, the dimension back`,
+    [s.area, s.items.filter(x => x[0] === 'distance').map(x => x[2])], [KITCHEN, [KITCHEN]]);
+  await said(WA.undoAreaWords('redo', KITCHEN, { label: 'Kitchen', line: 'Redone.' }), 'E. ...and told so');
+  await clearSheet();
+  await tapOn(`document.getElementById('waLeave')`, 'E. the bar\'s Leave, again');
+  await clearSheet();
+
+  // ── F. the smaller area wins; a page turn leaves ──
+  await evaluate(`(() => { TakeoffApp.viewport.setZoomAt(0, 0, 0.42);
+    TakeoffApp.viewport.centerOn(1000, 950); TakeoffApp.requestDraw(); return true; })()`);
+  await sleep(300);
+  await doubleTapSheet(1150, 1150, 'F. a double-tap inside Stairs (inside Kitchen too)');
+  s = await state();
+  await shot('7-stairs');
+  eq(`${L.name}: F. the double-tap inside Stairs goes into Stairs, the smaller one`, [s.area, s.bar && s.bar.includes('Stairs')],
+    [STAIRS, true]);
+  await tapBar(`document.querySelector('[data-act="next-page"]')`, 'F. the next-sheet button');
+  for (let i = 0; i < 20 && (await state()).page !== 1; i++) await sleep(150);
+  s = await state();
+  eq(`${L.name}: F. turning to A2 leaves Stairs`, [s.page, s.area, s.bar], [1, '', null]);
+  await said('so you left work area Stairs', 'F. ...said');
+  await clearSheet();
+
+  // ── G. save, by taps; the desktop's heal on the file says nothing ──
+  await pullDown();
+  await tapOn(`document.querySelector('.menu[data-menu="file"] .menu-btn')`, 'G. the File menu');
+  await sleep(300);
+  const before = new Set(readdirSync(saveDir));
+  await tapOn(`document.querySelector('.menu[data-menu="file"] [data-act="save"]')`, 'G. File > Save');
+  let file = null;
+  for (let i = 0; i < 100 && !file; i++) {
+    await sleep(200);
+    // a dialog the save may ask first (where to keep it): its first button
+    if (i === 10 && await evaluate(`!!document.querySelector('.modal-layer:not(.behind) .dlg')`)) {
+      await shot('8-save-asked');
+    }
+    const now = readdirSync(saveDir).filter(f => !before.has(f) && f.endsWith('.takeoff'));
+    if (now.length) file = path.join(saveDir, now[0]);
+  }
+  await shot('8-saved');
+  if (!ok(`${L.name}: G. Save wrote the file`, !!file, readdirSync(saveDir))) return;
+  await sleep(500);
+  const bytes = new Uint8Array(readFileSync(file));
+  const f = await openProject(new Blob([bytes]));
+  const tags = (f.measurements[0] || []).map(m => [m.type, m.name || '', m.work_area || '']);
+  eq(`${L.name}: G. the file holds the new work filed in Kitchen, the ordinary count in none`,
+    tags.map(x => [x[0], x[2]]),
+    [['count', ''], ['area', KITCHEN], ['count', KITCHEN], ['distance', KITCHEN]]);
+  ok(`${L.name}: G. ...and no word of the area he was in`, !/active_work_area|work_area_active|activeWorkArea/.test(
+    JSON.stringify(f.metadata)));
+  eq(`${L.name}: G. ...its work areas as the desktop drew them`, f.metadata.work_areas, metadata.work_areas);
+  if (await haveDesktopSource()) {
+    const ps = new PageStore();
+    ps.setFromProject(f);
+    const sizes = [];
+    for (let i = 0; i < f.pageCount; i++) sizes.push(await WA.sheetPxSize(ps, i));
+    const inFile = path.join(saveDir, 'cases.json');
+    writeFileSync(inFile, JSON.stringify([{ kind: 'state', name: 'saved', sizes, metadata: f.metadata,
+      measurements: f.measurements, annotations: f.annotations }]));
+    try {
+      const { stdout } = await run('python', ['-B', path.join(here, 'work-areas-python-truth.py'), DESKTOP_SRC, 'cases', inFile],
+        { maxBuffer: 1 << 26, windowsHide: true, timeout: 300000, env: { ...process.env } });
+      const a = JSON.parse(stdout).answers.saved;
+      eq(`${L.name}: G. on the saved file the desktop's own proof and heal say nothing`, [a.said, a.heal], [[], '']);
+      eq(`${L.name}: G. ...and take no tag off`, a.tags_after, a.tags_before);
+      ok(`${L.name}: G. ...and change no record by value`, a.value_changed === false);
+    } catch (err) {
+      ok(`${L.name}: G. the desktop's proof and heal ran`, false, `${err.stdout || ''}${err.stderr || ''}${err.message}`);
+    }
+  } else {
+    log('-- G. the desktop\'s heal on the saved file SKIPPED (set PTT_DESKTOP_SRC) --');
+  }
+  await send('Target.closeTarget', { targetId });
+}
+
+try {
+  if (!(await startChrome())) {
+    console.log('SKIPPED: Chrome did not start');
+    await finish(2);
+  }
+  await main();
+} catch (err) {
+  fails += 1;
+  log(`FAIL the browser run: ${err.stack || err}`);
+}
+
+log(fails
+  ? `\n${fails} of ${checks} checks FAILED`
+  : `\nAll ${checks} checks pass -- by real taps on an iPad: a job opens outside its work areas, a double-tap goes in `
+    + '(the smaller one wins), new work is filed in it, Leave, Undo and a page turn are said, and the desktop heals nothing');
+await finish(fails ? 1 : 0);

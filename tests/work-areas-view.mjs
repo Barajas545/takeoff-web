@@ -374,7 +374,7 @@ for (let n = 0; n < 20; n++) {
   const store = {};
   for (const pg of [0, 1, STANDALONE_PAGE]) {
     store[pg] = Array.from({ length: rint(0, 6) }, () => {
-      const m = { type: pick(['area', 'count', 'standalone', 'textnote', 'group']), name: 'x', points: [],
+      const m = { type: pick(['area', 'count', 'standalone', 'textnote', 'group', 'distance', 'page_ref', 'ref_distance', 'pitch']), name: 'x', points: [],
         counted: r() < 0.7 };
       const tag = pick([undefined, 'wa-1', ' wa-1', 'wa-2']);
       if (tag) m.work_area = tag;
