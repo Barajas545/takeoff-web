@@ -2341,6 +2341,14 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
     [STANDALONE]: [
       { type: 'standalone', name: 'Permit', label: 'Permit', qty: 1, unit: 'each', unit_cost: 150, floor_level: '',
         category: 'Admin', cost_type: 'material', notes: 'city', associated_items: [] },
+      // units only a hand-edited or foreign file holds (the web's forms trim
+      // them): spaces alone print a blank Unit cell, as the desktop's
+      // _collect strips them; and a unit Python strips otherwise than
+      // JavaScript's trim() (U+001F is Python whitespace, U+FEFF is not)
+      { type: 'standalone', name: 'Survey', label: 'Survey', qty: 2.5, unit: '  ', unit_cost: 10, floor_level: '',
+        category: 'Admin', cost_type: 'material', associated_items: [] },
+      { type: 'standalone', name: 'Skip bin', label: 'Skip bin', qty: 2, unit: '\u001f BIN\ufeff ',
+        unit_cost: 5, floor_level: 'Level 1', category: 'Admin', cost_type: 'material', associated_items: [] },
     ],
     0: [
       { ...item('Floor A', 'Level 1', 'Framing', [

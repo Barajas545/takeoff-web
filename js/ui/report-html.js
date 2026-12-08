@@ -178,8 +178,11 @@ export function unitTotals(entries, boxed = false, mats = false, boxLines = null
   }
   for (const e of entries) {
     if (e.boxOf) continue;
-    const u = e.unit || '';
-    if (!u) continue;
+    // a blank unit is a unit (desktop: tot[e["unit"]], any unit): an item
+    // not on a sheet whose unit is stripped to nothing adds "2.5 " to the
+    // total, as the desktop's does
+    if (e.unit === undefined || e.unit === null) continue;
+    const u = String(e.unit);
     tot[u] = (tot[u] || 0) + (Number(e.qty) || 0);
   }
   let tail = '';
