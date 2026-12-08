@@ -333,6 +333,9 @@ function rig({ canvas: [w, h], pages, settings: s0 = {}, revs = null, newest = t
       { revId: '~flip', revPage: page, rev: { _setIndex: -1 }, label: 'Flip', date: '' }],
     newestOf: i => (newest === false ? '' : (versOf.get(i) || []).at(-1)?.revId || ''),
     syncVersionUi() {}, clearOverlay() {}, thumbs: { setCurrent() {} }, syncPageOf() {},
+    // (v37 R6: a turn checks the work area he is in -- tests/work-areas-view.mjs
+    // and work-areas-browser.mjs hold that; here he is in none)
+    workAreaSheetCheck() {},
     // (Round 8: a turn takes the last sheet's saved overlay down and the
     // landing settles this one's -- tests/overlay-look.mjs holds that; a
     // saved overlay moves no view)
