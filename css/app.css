@@ -675,6 +675,27 @@ button { font-family: inherit; }
   background: var(--filter-bg); flex-shrink: 0;
 }
 .filter-bar select { flex: 1; min-width: 0; }
+/* The AREA row: Whole takeoff or the work area he is in (desktop 3.11's
+   AREA row, its words), the area's colour in the square beside it, and
+   ⋯ the area's menu -- a finger's size in the touch layout. */
+.area-bar {
+  display: flex; gap: 5px; align-items: center; padding: 2px 6px; min-height: var(--filter-h);
+  background: #101010; border-bottom: 1px solid #252525; flex-shrink: 0;
+}
+.area-bar[hidden] { display: none; }
+.area-bar .area-lbl { color: #5a5a5a; font-size: 9px; font-weight: 700; letter-spacing: .5px; }
+.area-bar select { flex: 1; min-width: 0; }
+.area-swatch { width: 10px; height: 10px; flex-shrink: 0; border: 1px solid #000; }
+.area-swatch[hidden] { display: none; }
+.area-more {
+  flex-shrink: 0; background: none; border: 0; color: #909090; cursor: pointer; border-radius: 4px;
+  font-size: 14px; min-height: var(--rowact-h); min-width: var(--rowact-h);
+}
+.area-more:disabled { color: #404040; cursor: default; }
+/* An item of a work area, listed outside it: a square in the area's colour. */
+.row .wa-chip {
+  width: 8px; height: 8px; flex-shrink: 0; align-self: center; border: 1px solid #000; cursor: pointer;
+}
 /* The SHEET chip: the list shows only what is drawn on the drawing on
    screen. A toggle styled like the ALL / LAB / MAT chips, and a finger's
    size in the touch layout (--rowact-h). */

@@ -17,7 +17,13 @@ tests/work-areas-view.mjs hands it:
     pan_click_target, _faded_rest_items, _areas_touched;
   * PDFCacheViewer: work_areas, work_area, work_area_label,
     _work_area_items, work_area_store, _work_area_keep, enter_work_area,
-    leave_work_area, _undo_followed_area.
+    leave_work_area, _undo_followed_area, and (round R6b) the Items list's
+    AREA row and its words: work_areas_of_takeoff, _work_area_rows_for_panel,
+    _filter_fallback_words;
+  * TakeoffItemsPanel (R6b): _sync_work_area_row, _work_area_rows,
+    _active_work_area (the AREA chooser), _repopulate_tree_filters and
+    take_filter_fallbacks (a floor or group filter that falls back);
+  * _WorkAreaBanner (R6b): set_area (the bar's name and colour).
 
 They are lifted out of pdf_fast_viewer.py BY TEXT, through `ast`, and run as
 members of small stand-ins. THE LIFTED SET MUST BE A CLOSURE, checked BEFORE
@@ -121,7 +127,8 @@ GROUPS = [
       "_wa_menu_items"}),
     ("PDFCacheViewer",
      ["work_areas", "work_area", "work_area_label", "_work_area_items", "work_area_store",
-      "_work_area_keep", "enter_work_area", "leave_work_area", "_undo_followed_area"],
+      "_work_area_keep", "enter_work_area", "leave_work_area", "_undo_followed_area",
+      "work_areas_of_takeoff", "_work_area_rows_for_panel", "_filter_fallback_words"],
      {"metadata", "gl_widget", "images", "takeoff_lists", "takeoff_store",
       "has_takeoff_lists", "takeoff_list_label", "_sheet_words", "status_label",
       "items_panel", "switch_takeoff_list", "go_to_page", "go_to_page_own_version",
@@ -129,9 +136,18 @@ GROUPS = [
       "_refresh_work_area_views", "_filter_fallback_words", "_takeoff_fell",
       "_work_area_view", "_wa_entering", "_wa_enter_fell_words", "_wa_enter_put_down",
       "_wa_dropped", "active_takeoff_list"}),
+    ("TakeoffItemsPanel",
+     ["_sync_work_area_row", "_work_area_rows", "_active_work_area", "_repopulate_tree_filters",
+      "take_filter_fallbacks"],
+     {"_wa_combo", "_wa_more", "_wa_fn", "_gl_widget", "_wa_info", "_wa_repop",
+      "_flt_floor_combo", "_flt_group_combo", "_floor_filter", "_group_filter", "_repop",
+      "_filters_fell"}),
+    ("_WorkAreaBanner", ["set_area"], {"_full", "name_label", "rest_box"}),
 ]
 CMEMS = {c: _members_of(c) for c, _m, _s in GROUPS}
-DECLARED_GLOBALS = {"json", "math", "copy", "_log_exception"}
+# the Qt names the AREA row and the bar paint with: stand-ins below that
+# keep what is painted (a QColor's three numbers, a pixmap filled with one)
+DECLARED_GLOBALS = {"json", "math", "copy", "_log_exception", "QPixmap", "QColor", "QIcon", "Qt"}
 BUILTINS = set(dir(builtins))
 
 
@@ -222,7 +238,30 @@ def _logged(*a):
     raise RuntimeError("desktop logged: %r" % (a,))
 
 
-NS = {"json": json, "math": math, "copy": copy, "_log_exception": _logged}
+class _QColor:
+    def __init__(self, r, g, b):
+        self.rgb = [r, g, b]
+
+
+class _QPixmap:
+    def __init__(self, w, h):
+        self.fill_with = None
+
+    def fill(self, c):
+        self.fill_with = c
+
+
+class _QIcon:
+    def __init__(self, pm):
+        self.pm = pm
+
+
+class _Qt:
+    ToolTipRole = "tooltip"
+
+
+NS = {"json": json, "math": math, "copy": copy, "_log_exception": _logged,
+      "QPixmap": _QPixmap, "QColor": _QColor, "QIcon": _QIcon, "Qt": _Qt}
 for _n in LIFT:
     exec(compile(ast.Module(body=[TOP[_n]], type_ignores=[]), SRC, "exec"), NS)
 STANDS = {}
@@ -235,6 +274,58 @@ for _c, _ms, _s in GROUPS:
     STANDS[_c] = NS["Stand_%s" % _c]
 Canvas = STANDS["GLPageWidget"]
 Win = STANDS["PDFCacheViewer"]
+Panel = STANDS["TakeoffItemsPanel"]
+Banner = STANDS["_WorkAreaBanner"]
+
+
+class Combo:
+    """A QComboBox stand-in: what is added, the current row, enabled."""
+
+    def __init__(self):
+        self.rows, self.tips, self.at, self.enabled = [], {}, -1, True
+
+    def clear(self):
+        self.rows, self.tips, self.at = [], {}, -1
+
+    def addItem(self, *a):
+        if len(a) == 3:
+            icon, text, data = a
+            rgb = icon.pm.fill_with.rgb
+        else:
+            text, data = a
+            rgb = None
+        self.rows.append([rgb, text, data])
+        if self.at < 0:
+            self.at = 0
+
+    def setItemData(self, i, v, role):
+        self.tips[i] = v
+
+    def setCurrentIndex(self, i):
+        self.at = i
+
+    def currentIndex(self):
+        return self.at
+
+    def findData(self, v):
+        for i, r in enumerate(self.rows):
+            if r[2] == v:
+                return i
+        return -1
+
+    def currentData(self):
+        return self.rows[self.at][2] if 0 <= self.at < len(self.rows) else None
+
+    def setEnabled(self, on):
+        self.enabled = bool(on)
+
+
+class Btn:
+    def __init__(self):
+        self.enabled = True
+
+    def setEnabled(self, on):
+        self.enabled = bool(on)
 
 
 class Pt:
@@ -323,6 +414,7 @@ class GLW:
         self._mode = c.get("mode") or "pan"
         self._current_measurement = c.get("tracing") or []
         self._had = bool(c.get("had", False))
+        self._list = str(c.get("list") or "")
         self.drops = 0
 
     def active_work_area(self):
@@ -350,7 +442,10 @@ class GLW:
         return None
 
     def active_takeoff_list(self):
-        return ""
+        return self._list
+
+    def _set_list(self, lid):
+        self._list = str(lid or "")
 
     def can_take_off_here(self):
         return True
@@ -488,7 +583,66 @@ def run(c):
         moved = w._undo_followed_area(c["direction"], touched, made)
         return {"moved": moved, "text": w.status_label.text(),
                 "active": w.gl_widget.active_work_area(), "entered": entered}
+    if kind == "panel_rows":
+        w = window(c)
+        rows = w._work_area_rows_for_panel()
+        return [[i, lbl, sh, n, list(rgb)] for i, lbl, sh, n, rgb in rows]
+    if kind == "area_row":
+        # the AREA chooser as the desktop's panel fills it, from the
+        # window's own rows (the two chained, as the window wires them)
+        w = window(c)
+        rows = w._work_area_rows_for_panel()
+        pnl = Panel.__new__(Panel)
+        pnl._wa_fn = lambda: rows
+        pnl._gl_widget = type("G", (), {"active_work_area": lambda self: str(c.get("active") or "")})()
+        pnl._wa_combo, pnl._wa_more = Combo(), Btn()
+        pnl._wa_repop = False
+        pnl._sync_work_area_row()
+        return {"rows": pnl._wa_combo.rows, "tips": {str(k): v for k, v in pnl._wa_combo.tips.items()},
+                "at": pnl._wa_combo.at, "enabled": pnl._wa_combo.enabled, "more": pnl._wa_more.enabled,
+                "info": sorted(pnl._wa_info)}
+    if kind == "fallback":
+        # the floor and group filters through one rebuild of the list
+        pnl = Panel.__new__(Panel)
+        pnl._flt_floor_combo, pnl._flt_group_combo = Combo(), Combo()
+        pnl._floor_filter, pnl._group_filter = c.get("floor"), c.get("group")
+        pnl._filters_fell = [tuple(x) for x in c.get("earlier") or []]
+        pnl._repop = False
+        pnl._repopulate_tree_filters(c["floors"], c["cats"])
+        fell = pnl.take_filter_fallbacks()
+        again = pnl.take_filter_fallbacks()
+        w = window(c)
+        return {"floor": pnl._floor_filter, "group": pnl._group_filter,
+                "fell": [list(x) for x in fell], "again": [list(x) for x in again],
+                "words": Win._filter_fallback_words(w, fell, "", name=c.get("who")),
+                "floors": [r[1] for r in pnl._flt_floor_combo.rows],
+                "groups": [r[1] for r in pnl._flt_group_combo.rows]}
+    if kind == "banner":
+        b = Banner.__new__(Banner)
+        b.name_label, b.rest_box = Label2(), Box()
+        b.set_area(c["label"], c["rgb"], False)
+        return {"text": b.name_label.text(), "tip": b.name_label.tip, "style": b.name_label.style}
     raise ValueError("unknown kind %r" % kind)
+
+
+class Label2(Label):
+    def __init__(self):
+        super().__init__("")
+        self.tip = self.style = None
+
+    def setToolTip(self, t):
+        self.tip = t
+
+    def setStyleSheet(self, s):
+        self.style = s
+
+
+class Box:
+    def blockSignals(self, on):
+        pass
+
+    def setChecked(self, on):
+        pass
 
 
 def main():

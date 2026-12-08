@@ -209,11 +209,14 @@ const ARRAY_NAME = templateOf(lineWith(CONTROLLER, 'items @ ${pyG(spacingIn)}"')
 // set, lifted too), with the counting model the panel's refresh() made --
 // made here as the panel makes it when its host lends none, which the
 // app's never does (report-center.mjs guards that the model is fresh).
+// (v37 R6b: inside a work area its job is the area's report view,
+// _footProject -- outside one, the project, as here.)
 const FOOTER_COST = (() => {
-  if (!ITEMS.includes('    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),\n')
+  if (!ITEMS.includes('    const cost = footMoney(this._footProject(), items, { model: this._model, plan: this._footPlanNow(),\n')
+    || !ITEMS.includes('    if (!aid) return this.project;\n')
     || !ITEMS.includes('    this._model = this.host.counting?.() || new CountingModel({\n'
       + '      metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount });\n')
-    || !ITEMS.includes("import { footMoney, poolPlanOf, filterPasses } from './reports.js';\n")) throw new Error('the footer\'s money moved');
+    || !ITEMS.includes("import { footMoney, poolPlanOf, filterPasses, workAreaReport } from './reports.js';\n")) throw new Error('the footer\'s money moved');
   return (project, items) => Reports.footMoney(project, items, { model: new C.CountingModel({
     metadata: project.metadata, measurements: project.measurements, pageCount: project.pageCount }) });
 })();
@@ -932,6 +935,7 @@ const ALLOWED = [
   { file: 'js/main.js', has: 'b.style.background = `rgba(${Math.round(c[0] * 255)}', why: 'a CSS colour' },
   { file: 'js/main.js', has: "$('progressFill').style.width = total ? `${Math.round(", why: 'a CSS width' },
   { file: 'js/ui/items-panel.js', has: '`rgb(${Math.round(c[0] * 255)}', why: 'a CSS colour' },
+  { file: 'js/render/renderer.js', has: 'ctx.font = `bold ${Math.round(12 * u)}px', why: 'a canvas font size in CSS pixels (the name tag of a work area), not text' },
   { file: 'js/ui/callout-preview.js', has: 'el.style.left = `${Math.round(left)}px`', why: 'CSS pixels' },
   { file: 'js/ui/callout-preview.js', has: 'el.style.top = `${Math.round(top)}px`', why: 'CSS pixels' },
   { file: 'js/render/labels.js', has: 'return `bold ${Math.max(5, Math.round(12 * scale))}px ${FONT_FAMILY}`', why: 'a canvas font size' },

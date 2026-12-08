@@ -1125,3 +1125,106 @@ export function newWorkAreaFor(md, pageCount, active, pageKey, standalonePage, r
   const k = Number(pageKey);
   return (k === rec.page || k === standalonePage) ? aid : '';
 }
+
+// ════════════════════════════════════════════════════════════════════════
+// THE ITEMS LIST'S AREA ROW AND AN AREA'S REPORT (v37 round R6b). The
+// desktop's own members, by name (held to them in tests/work-areas-view.mjs):
+//   workAreaPanelRows          PDFCacheViewer._work_area_rows_for_panel
+//   areaRowText / areaComboRgb TakeoffItemsPanel._sync_work_area_row
+//   areaChipRgb / areaChipTip  TakeoffItemsPanel._item_row's work-area chip
+//   emptyAreaWords             TakeoffItemsPanel.refresh's empty area
+//   filterFallbackWords        PDFCacheViewer._filter_fallback_words
+//   areaReportName             PDFCacheViewer._open_report's takeoff_name
+//   offersAreaGrouping         ReportCenterDialog's "Group: Work Area → Trade"
+// ════════════════════════════════════════════════════════════════════════
+
+/** Python's order of two strings: by code point. */
+function cmpCodePoint(a, b) {
+  if (a === b) return 0;
+  const x = [...a], y = [...b];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return x.length - y.length;
+}
+
+/**
+ * The AREA row's rows: the areas of takeoff `listId`, in sheet order then
+ * name (in any capitals), each [area id, name, the sheet's words, how many
+ * items, [r, g, b]]. `recs` = the records as the iPad shows them;
+ * `sheetWords(page)` = the sheet's words. (desktop _work_area_rows_for_panel)
+ */
+export function workAreaPanelRows(recs, listId, measurements, sheetWords) {
+  const lid = idStr(listId);
+  const mine = (recs || []).filter(r => idStr(r.list_id) === lid)
+    .map(r => [r, pyCasefold(String(r.label))]);
+  mine.sort((a, b) => (a[0].page - b[0].page) || cmpCodePoint(a[1], b[1]));
+  return mine.map(([r]) => [r.area_id, r.label, sheetWords(r.page),
+    workAreaItems(measurements, r.area_id).length, workAreaColour(r.color)]);
+}
+
+/** A row's words in the AREA chooser: "Stairs · A2.1 · 3 items". */
+export function areaRowText(label, sheet, n) {
+  return `${label} · ${sheet} · ${n} item${n === 1 ? '' : 's'}`;
+}
+
+/** The chooser's colour of an area, 0..255 each, as the desktop's combo
+ *  paints it (QColor(int(r * 255), ...): cut, not rounded). */
+export function areaComboRgb(rgb) {
+  return rgb.slice(0, 3).map(v => Math.trunc(v * 255));
+}
+
+/** The list's chip colour of an area, 0..255 each, as the desktop's row
+ *  paints it (int(round(v * 255)): rounded half to even). */
+export function areaChipRgb(rgb) {
+  return rgb.slice(0, 3).map(v => pyRoundInt(v * 255));
+}
+
+/** The chip's words: an item of an area, listed in the whole takeoff but
+ *  drawn only inside its area (the desktop's, with the iPad's double-tap). */
+export function areaChipTip(label, sheet) {
+  return `In work area ${label} (${sheet}) — drawn only inside it.\nDouble-tap to work in it.`;
+}
+
+/** What an empty list says inside an area: it must not read as a lost job. */
+export function emptyAreaWords(label) {
+  return `Nothing in work area ${label} yet.\n\nWhat you draw here is filed in it. The rest of the `
+    + 'takeoff is hidden while you work in this area — Leave (on the drawing) brings it back.';
+}
+
+/** A floor or group filter the list had to let go of (the area, `name`
+ *  "Work area Stairs", has nothing under it), said -- in silence the list
+ *  reads as items gone. `fell` = [[which, value]]. '' for none.
+ *  (desktop _filter_fallback_words) */
+export function filterFallbackWords(fell, name) {
+  const bits = [];
+  for (const [which, val] of fell || []) {
+    if (which === 'floor') {
+      bits.push(`${name} has nothing on the floor “${val || 'No Floor Level'}”, so the list shows All Floors`);
+    } else {
+      bits.push(`${name} has nothing in the group “${val || 'Uncategorized'}”, so the list shows All Groups`);
+    }
+  }
+  return bits.length ? `${bits.join('; ')}.` : '';
+}
+
+/** The name an area's report goes by -- in its titles, its header and its
+ *  file names: "Work area Stairs", and the takeoff's name before it in a job
+ *  of several takeoffs ("House · Work area Stairs"). (desktop _open_report) */
+export function areaReportName(label, takeoffLabel = null) {
+  const nm = `Work area ${label}`;
+  return takeoffLabel ? `${takeoffLabel} · ${nm}` : nm;
+}
+
+/** Does the Report Center offer "Group: Work Area → Trade": the job has
+ *  areas (`names`, {area id: name}) and the store it reports has work in
+ *  one of them? (desktop ReportCenterDialog.__init__) */
+export function offersAreaGrouping(store, names) {
+  if (!names || !Object.keys(names).length) return false;
+  for (const lst of Object.values(store || {})) {
+    if (!Array.isArray(lst)) continue;
+    for (const m of lst) if (isDict(m) && Object.prototype.hasOwnProperty.call(names, workAreaOf(m))) return true;
+  }
+  return false;
+}

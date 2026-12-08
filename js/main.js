@@ -48,6 +48,7 @@ import {
   workAreaPageWords, workAreasOpenWords, sheetDeleteJudge, workAreaDeleteSizes,
   workAreaRecord, workAreaPoints, workAreaColour, workAreaItems, fadedRestItems,
   enterWords, leaveWords, leavePlaceWords, undoAreaWant, undoAreaWords, sheetPxSize,
+  areaChipRgb, workAreaPanelRows, filterFallbackWords, workAreaOf,
 } from './core/work-areas.js';
 import { importPdf, canvasToPng } from './core/pdf-import.js';
 import {
@@ -70,7 +71,7 @@ import { HIGHLIGHT_COLORS, PEN_COLORS } from './tools/markup.js';
 import { ItemsPanel } from './ui/items-panel.js';
 import * as D from './ui/dialogs.js';
 import { Settings } from './ui/settings.js';
-import { openReportCenter } from './ui/reports.js';
+import { openReportCenter, setReportScope } from './ui/reports.js';
 import { openCatalog, loadCatalog } from './ui/catalog.js';
 import { Thumbnails } from './ui/thumbnails.js';
 import { ScratchStore } from './core/scratch.js';
@@ -176,6 +177,7 @@ let waView = null;           // the view Leave puts back {page, rev, view}
 let waDropped = null;        // the area a sheet delete took {id, label, sheet}
 let waPageOp = false;        // a sheet op (Delete Sheet) moved the page
 let waLayoutHold = false;    // inside a sheet op: its check waits for its sentence
+let waEnterFell = '';        // the filters the last going-in let go of, said
 
 const controller = new ToolController({
   canvas, viewport,
@@ -245,6 +247,11 @@ const itemsPanel = new ItemsPanel({
   // The SHEET chip and the title it words ('ITEMS ON X1.1').
   sheetChipEl: $('sheetChip'),
   titleEl: $('itemsTitle'),
+  // The AREA row (desktop 3.11): the work area he is in, the others to go in.
+  areaBarEl: $('areaBar'),
+  areaPickEl: $('areaPick'),
+  areaMoreEl: $('areaMore'),
+  areaSwatchEl: $('areaSwatch'),
   project: app.project,
   host: {
     pageLabel: idx => pageFinalLabel(idx),
@@ -333,8 +340,23 @@ const itemsPanel = new ItemsPanel({
     touchLayout: () => document.documentElement.dataset.ui === 'touch',
     listShown: () => itemsListShown(),
     hint: (text, when) => sayWhenQuiet(text, when),
+    // The AREA row: the work areas of the takeoff he is in (desktop
+    // _work_area_rows_for_panel), a pick ('' leaves), its ⋯ menu, and a
+    // double-tap on an area's row going in first (desktop _enter_area_of).
+    workAreaRows: () => workAreaPanelRows(controller.workAreaRecords(), controller.activeTakeoffList,
+      app.project.measurements, sheetWords),
+    pickWorkArea: aid => { void pickWorkArea(aid); },
+    workAreaMenu: (aid, ev) => showWorkAreaMenu(aid, ev),
+    enterAreaOf: m => enterAreaOf(m),
   },
 });
+// The toolbar's Report, in a work area, is that area's report (desktop
+// _open_report: it reports what the Items list shows); and the job's areas
+// by name, for "Group: Work Area → Trade".
+setReportScope(() => ({
+  active: controller.activeWorkAreaRecord(),
+  names: workAreaNames(),
+}));
 
 const thumbs = new Thumbnails({
   listEl: $('thumbList'),
@@ -6036,6 +6058,8 @@ async function runAction(act) {
     // The work area bar (desktop _WorkAreaBanner): Leave, and the rest faded.
     case 'work-area-leave': leaveWorkArea(); break;
     case 'work-area-faded': setWorkAreaRest(!app.settings.get('work_area_show_rest')); break;
+    // ...and its Report: the area's own (desktop _WorkAreaBanner's Report).
+    case 'work-area-report': await openWorkAreaReport(controller.activeWorkArea); break;
     case 'add-standalone': {
       const spec = await D.askStandalone();
       if (spec) {
@@ -6816,7 +6840,8 @@ function syncWorkAreaBar() {
   if (!bar) return;
   const rec = controller.activeWorkAreaRecord();
   if (!rec) { bar.hidden = true; return; }
-  const [r, g, b] = workAreaColour(rec.color).map(v => Math.round(v * 255));
+  // its colour as the desktop's banner paints it (int(round(v * 255)), half to even)
+  const [r, g, b] = areaChipRgb(workAreaColour(rec.color));
   const full = String(rec.label || '');
   const chars = Array.from(full);
   const shown = chars.length <= 32 ? full : `${chars.slice(0, 31).join('').trimEnd()}…`;
@@ -6862,6 +6887,9 @@ async function enterWorkArea(aid, { say = true } = {}) {
     return true;
   }
   let had = false;
+  // what an earlier rebuild dropped is not this entering's to say
+  itemsPanel.takeFilterFallbacks();
+  waEnterFell = '';
   waEntering = true;
   try {
     if (app.project.isolating) app.project.clearIsolation();
@@ -6883,14 +6911,58 @@ async function enterWorkArea(aid, { say = true } = {}) {
   } finally {
     waEntering = false;
   }
+  // A floor or group filter the area has nothing under falls back to All
+  // in the refresh: said (in silence the list reads as items gone), and it
+  // stays so after Leave (desktop 3.11 release review). Kept for a caller
+  // that says its own sentence (the undo follow), which adds it.
   refreshWorkAreaViews();
+  waEnterFell = filterFallbackWords(itemsPanel.takeFilterFallbacks(), `Work area ${rec.label}`);
   if (say) {
     const n = workAreaItems(app.project.measurements, rec.area_id).length;
     let where = sheetWords(rec.page);
     if (controller.manyTakeoffs()) where += `, takeoff ${controller.takeoffLabel()}`;
-    sayToFinger(enterWords({ label: rec.label, where, n, putDown: had }));
+    sayToFinger(enterWords({ label: rec.label, where, n, putDown: had, fell: waEnterFell }));
   }
   return true;
+}
+
+/** The AREA row picked an area ('' = Whole takeoff): go in, or leave. A
+ *  pick that could not go in puts the row back to the truth. (desktop
+ *  _on_work_area_enter_req) */
+async function pickWorkArea(aid) {
+  let went = false;
+  try {
+    if (aid) went = await enterWorkArea(aid);
+    else went = leaveWorkArea();
+  } catch (err) {
+    console.error(err);
+  }
+  if (!went) itemsPanel.refresh();
+}
+
+/** An item of a work area he is not in, double-tapped in the list: go in
+ *  first, so the item is on screen and tappable. (desktop _enter_area_of) */
+async function enterAreaOf(m) {
+  const aid = workAreaOf(m);
+  if (!aid || aid === controller.activeWorkArea) return false;
+  if (!workAreaRecord(controller.workAreaRecords(), aid)) return false;
+  return enterWorkArea(aid);
+}
+
+/** {area id: name} of the job's areas as the iPad shows them, null with
+ *  none (desktop: work_area_names, handed to the Report Center only when
+ *  the job has areas). */
+function workAreaNames() {
+  const recs = controller.workAreaRecords();
+  return recs.length ? Object.fromEntries(recs.map(r => [r.area_id, r.label])) : null;
+}
+
+/** An area's own report: the Report Center of its work alone, its name in
+ *  every title and file (desktop _open_report(area_id)). */
+async function openWorkAreaReport(aid) {
+  const rec = workAreaRecord(controller.workAreaRecords(), aid);
+  if (!rec) return;
+  await openReportCenter(app.project, pageFinalLabel, { area: rec });
 }
 
 /**
@@ -6974,7 +7046,7 @@ async function followUndoArea({ direction, touched, madeIn }) {
   if (want) {
     const rec = workAreaRecord(recs, want);
     if (!(await enterWorkArea(want, { say: false }))) return;
-    sayToFinger(undoAreaWords(direction, want, { label: rec.label, line }));
+    sayToFinger(undoAreaWords(direction, want, { label: rec.label, line, fell: waEnterFell }));
   } else {
     const nm = (workAreaRecord(recs, act) || {}).label || 'the work area';
     leaveWorkArea(null, { say: false });
@@ -6986,11 +7058,19 @@ async function followUndoArea({ direction, touched, madeIn }) {
  *  the rest faded, and the items the area won the hold over -- each one's
  *  Properties and its own menu, so none becomes unreachable. */
 function showWorkAreaMenu(aid, ev, passed = []) {
-  const rec = workAreaRecord(controller.workAreaRecords(), aid);
-  if (!rec) return null;
-  const entries = [];
-  entries.push({ label: `Work in “${rec.label}”`, run: () => { void enterWorkAreaAsked(aid); } });
+  const rec = aid ? workAreaRecord(controller.workAreaRecords(), aid) : null;
   const rest = !!app.settings.get('work_area_show_rest');
+  // The AREA row's ⋯ with Whole takeoff picked: only the rest faded is
+  // his to set (desktop: the rest say "Pick a work area first").
+  if (!rec) {
+    if (aid) return null;
+    return showMenu([{ label: `${rest ? '✓ ' : ''}Show the Rest Faded`, run: () => setWorkAreaRest(!rest) }], ev);
+  }
+  const entries = [];
+  if (controller.activeWorkArea !== rec.area_id) {
+    entries.push({ label: `Work in “${rec.label}”`, run: () => { void enterWorkAreaAsked(aid); } });
+  }
+  entries.push({ label: 'This Area’s Report…', run: () => { void openWorkAreaReport(rec.area_id); } });
   entries.push({ label: `${rest ? '✓ ' : ''}Show the Rest Faded`, run: () => setWorkAreaRest(!rest) });
   const items = (passed || []).filter(Boolean);
   if (items.length) {

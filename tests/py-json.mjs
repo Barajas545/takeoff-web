@@ -440,9 +440,15 @@ if (opened) {
   const fp1 = ITEMS.indexOf('\n  }\n', fp0);
   // eslint-disable-next-line no-new-func
   const footPlanNow = new Function('poolPlanOf', `return function ${ITEMS.slice(fp0 + 2, fp1 + 4)};`)(Reports.poolPlanOf);
+  // (v37 R6b) _footProject, lifted the same way: outside a work area, the
+  // project itself -- the panels here are in none
+  const FOOT_AREA = { _workAreaScope: () => '', _waInfo: new Map(),
+    // eslint-disable-next-line no-new-func
+    _footProject: new Function('workAreaReport', `return function ${ITEMS.slice(ITEMS.indexOf('  _footProject() {') + 2,
+      ITEMS.indexOf('\n  }\n', ITEMS.indexOf('  _footProject() {')) + 4)};`)(Reports.workAreaReport) };
   // (its money: reports.js footMoney over its job, this.project)
   const foot = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m, _filtering: () => false,
-    project: p, _footPlanNow: footPlanNow };
+    project: p, _footPlanNow: footPlanNow, ...FOOT_AREA };
   const all = Object.entries(p.measurements).flatMap(([k, l]) => l.map(m => [Number(k), m]));
   updateFoot.call(foot, all, false);
   ok(`the Items footer says no inf, nan or $nan: "${foot.footEl.textContent}"`, !WORDS.test(foot.footEl.textContent));

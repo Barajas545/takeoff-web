@@ -33,7 +33,10 @@ import {
 } from '../core/takeoff-lists.js';
 import { pyFixed } from '../core/pyformat.js';
 import { isApplied, isLaborCost } from '../core/framing-lines.js';
-import { footMoney, poolPlanOf, filterPasses } from './reports.js';
+import { footMoney, poolPlanOf, filterPasses, workAreaReport } from './reports.js';
+import {
+  areaRowText, areaComboRgb, areaChipRgb, areaChipTip, emptyAreaWords, workAreaOf,
+} from '../core/work-areas.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
 const EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
@@ -74,7 +77,8 @@ export function sheetKeyOf(view) {
 
 export class ItemsPanel extends EventTarget {
   constructor({ root, listEl, floorFilterEl, groupFilterEl, costToggleEl, footEl, project, host,
-    sheetChipEl = null, titleEl = null }) {
+    sheetChipEl = null, titleEl = null, areaBarEl = null, areaPickEl = null, areaMoreEl = null,
+    areaSwatchEl = null }) {
     super();
     this.root = root;
     this.listEl = listEl;
@@ -84,6 +88,20 @@ export class ItemsPanel extends EventTarget {
     this.footEl = footEl;
     this.sheetChipEl = sheetChipEl;
     this.titleEl = titleEl;
+    // The AREA row (desktop 3.11's, D:55430): the work area he is in, and
+    // the takeoff's others to go into -- a view, asked of the host.
+    this.areaBarEl = areaBarEl;
+    this.areaPickEl = areaPickEl;
+    this.areaMoreEl = areaMoreEl;
+    this.areaSwatchEl = areaSwatchEl;
+    /** The AREA row's rows by area id (what each row's chip says), and
+     *  whether the chooser is being filled (its change is no pick then). */
+    this._waInfo = new Map();
+    this._waRepop = false;
+    /** The floor and group filters that fell back to All in a rebuild since
+     *  this was last asked (desktop _filters_fell): going into an area says
+     *  them -- in silence the list reads as items gone. */
+    this._filtersFell = [];
     this.project = project;
     this.host = host || {};
 
@@ -311,6 +329,19 @@ export class ItemsPanel extends EventTarget {
       if (this._menu && Math.abs((this.listEl.scrollTop || 0) - this._menuTop) > 1) this._closeMenu();
     }, { passive: true });
     this.sheetChipEl?.addEventListener('click', () => this._onSheetChip());
+    // The AREA row: a pick goes in ('' leaves), through the host, which
+    // may refuse (a sheet that cannot be shown): the row is put back to the
+    // truth then (desktop _on_work_area_picked). ⋯ is the area's menu.
+    this.areaPickEl?.addEventListener('change', () => {
+      if (this._waRepop) return;
+      const aid = String(this.areaPickEl.value || '');
+      if (aid !== this._workAreaScope()) this.host.pickWorkArea?.(aid);
+    });
+    this.areaMoreEl?.addEventListener('click', ev => {
+      ev.stopPropagation();
+      const aid = this._workAreaScope() || String(this.areaPickEl?.value || '');
+      this._openedMenu(this.host.workAreaMenu?.(aid, ev));
+    });
     this.titleEl?.addEventListener('click', () => this._sayTitle());
     // Another job (every open and every new job resets the project first):
     // the drawing the list was built for is the last job's, and so is the
@@ -436,6 +467,7 @@ export class ItemsPanel extends EventTarget {
 
   refresh() {
     const p = this.project;
+    this._syncWorkAreaRow();
     const floorsAll = [];
     const catsAll = [];
     let all = [];
@@ -451,9 +483,7 @@ export class ItemsPanel extends EventTarget {
     // per rebuild -- its top line, its empty state, its foot and its title
     // (null with Main alone, where every word is as before).
     this._tl = takeoffsSaid(p.metadata, p.measurements);
-    // The list's three filters in the reports' words, read once per rebuild
-    const filtersNow = { floor: this.floorFilter, category: this.groupFilter, costType: this.costFilter };
-
+    const shown = [];
     for (const key of Object.keys(p.measurements)) {
       for (const m of p.measurements[key]) {
         if (EXCLUDED.has(m.type)) continue;
@@ -465,12 +495,29 @@ export class ItemsPanel extends EventTarget {
         // always list what is in the project even when it is filtered out.
         if (!floorsAll.includes(fl)) floorsAll.push(fl);
         if (!catsAll.includes(cat)) catsAll.push(cat);
-        // the reports' own test (filterPasses): the floor this list is
-        // filtered to is the floor the Estimate is filtered to
-        if (!filterPasses(m, filtersNow)) continue;
-        all.push([Number(key), m]);
-        this._counts.set(m, this._model.itemCountsTowards(Number(key), m));
+        shown.push([Number(key), m]);
       }
+    }
+    // in the desktop's order (refresh: sorted(key=lambda s: (s == "", s))):
+    // the blank one last, the rest by code point as Python compares text
+    // -- the browser's language order put 'basement' before 'Main', where
+    // the desktop and the Report Center's Floor box put it after
+    const emptyLast = (a, b) => (a === '') - (b === '') || pyStrCmp(a, b);
+    floorsAll.sort(emptyLast);
+    catsAll.sort(emptyLast);
+    // The filter boxes first: a floor or group this list no longer has
+    // falls back to All HERE, before the rows are filtered -- filtered by
+    // the value it fell from, going into a work area with nothing on that
+    // floor listed nothing under a box reading All Floors (v37 R6b).
+    this._repopulateFilters(floorsAll, catsAll);
+    // The list's three filters in the reports' words, read once per rebuild
+    const filtersNow = { floor: this.floorFilter, category: this.groupFilter, costType: this.costFilter };
+    for (const [k, m] of shown) {
+      // the reports' own test (filterPasses): the floor this list is
+      // filtered to is the floor the Estimate is filtered to
+      if (!filterPasses(m, filtersNow)) continue;
+      all.push([k, m]);
+      this._counts.set(m, this._model.itemCountsTowards(k, m));
     }
     // What this build lists, by item (desktop _listed_ids) -- the rename
     // form's 'hidden by the list's filters' is every other item it renames.
@@ -487,15 +534,6 @@ export class ItemsPanel extends EventTarget {
       }
     }
     this._listedIds = new Set([...all.map(([, m]) => m), ...boxes]);
-
-    // in the desktop's order (refresh: sorted(key=lambda s: (s == "", s))):
-    // the blank one last, the rest by code point as Python compares text
-    // -- the browser's language order put 'basement' before 'Main', where
-    // the desktop and the Report Center's Floor box put it after
-    const emptyLast = (a, b) => (a === '') - (b === '') || pyStrCmp(a, b);
-    floorsAll.sort(emptyLast);
-    catsAll.sort(emptyLast);
-    this._repopulateFilters(floorsAll, catsAll);
 
     this.listEl.textContent = '';
     this._tree = new Map();
@@ -1011,6 +1049,12 @@ export class ItemsPanel extends EventTarget {
       el.textContent = 'No labor items.\n\nSet an item’s Type\nto Labor in its\nproperties dialog.';
     } else if (this.costFilter === 'material') {
       el.textContent = 'No material items.';
+    } else if (this._workAreaScope()) {
+      // An empty work area must not read as a lost job either.
+      const aid = this._workAreaScope();
+      const row = this._waInfo.get(aid);
+      el.classList.add('takeoffs');
+      el.textContent = emptyAreaWords(row ? row[1] : '');
     } else if (this._tl) {
       // An empty takeoff must not read as a lost job: which one it is, and
       // where the rest is (the desktop's words, but its 'right-click an
@@ -1031,9 +1075,77 @@ export class ItemsPanel extends EventTarget {
     fill(this.groupFilterEl, 'All Groups', cats, '(Uncategorized)', this.groupFilter);
     this._repop = false;
     // The previously selected value may have vanished — an item was
-    // recategorised. Re-read rather than leaving a filter pointing at nothing.
+    // recategorised, or he went into a work area with nothing under it.
+    // Re-read rather than leaving a filter pointing at nothing -- and keep
+    // what fell back for whoever made the list lose it to say
+    // (takeFilterFallbacks; desktop _repopulate_tree_filters).
+    for (const [which, cur, values] of [['floor', this.floorFilter, floors], ['group', this.groupFilter, cats]]) {
+      if (cur !== null && cur !== undefined && !values.includes(cur)) this._filtersFell.push([which, cur]);
+    }
     this.floorFilter = this.floorFilterEl.value === '\x00ALL' ? null : this.floorFilterEl.value;
     this.groupFilter = this.groupFilterEl.value === '\x00ALL' ? null : this.groupFilterEl.value;
+  }
+
+  /** [[which, value]] -- the floor and group filters that fell back to All
+   *  in a rebuild since this was last asked, because the list no longer has
+   *  their value; asking forgets them. (desktop take_filter_fallbacks) */
+  takeFilterFallbacks() {
+    const out = this._filtersFell;
+    this._filtersFell = [];
+    return out;
+  }
+
+  // ── the work area he is in: the AREA row ────────────────────────────
+
+  /** The AREA row's rows, from the host: [[area id, name, the sheet's
+   *  words, items, [r, g, b]]] of the takeoff he is in (desktop
+   *  set_work_area_fn / _work_area_rows). [] with none. */
+  _workAreaRows() {
+    try { return [...(this.host.workAreaRows?.() || [])]; } catch { return []; }
+  }
+
+  /** The AREA chooser: Whole takeoff, then the takeoff's work areas (name ·
+   *  sheet · items), showing the one he is in -- its colour in the square
+   *  beside it. The row is on screen only when the takeoff has an area or
+   *  he is in one (the iPad draws none: the desktop's + is not here).
+   *  (desktop _sync_work_area_row) */
+  _syncWorkAreaRow() {
+    const rows = this._workAreaRows();
+    const aid = this._workAreaScope();
+    this._waInfo = new Map(rows.map(r => [r[0], r]));
+    const sel = this.areaPickEl;
+    if (!sel) return;
+    this._waRepop = true;
+    try {
+      sel.textContent = '';
+      const whole = document.createElement('option');
+      whole.value = '';
+      whole.textContent = '— Whole takeoff —';
+      sel.appendChild(whole);
+      let at = '';
+      for (const [i, lbl, sheet, n, rgb] of rows) {
+        const o = document.createElement('option');
+        o.value = i;
+        o.textContent = areaRowText(lbl, sheet, n);
+        o.title = o.textContent;
+        const [r, g, b] = areaComboRgb(rgb);
+        o.dataset.rgb = `${r},${g},${b}`;
+        sel.appendChild(o);
+        if (i === aid) at = i;
+      }
+      sel.value = at;
+      sel.disabled = !rows.length;
+    } finally {
+      this._waRepop = false;
+    }
+    const pickedOpt = sel.selectedOptions && sel.selectedOptions[0];
+    if (this.areaSwatchEl) {
+      const rgb = pickedOpt && pickedOpt.dataset.rgb;
+      this.areaSwatchEl.style.background = rgb ? `rgb(${rgb})` : 'transparent';
+      this.areaSwatchEl.hidden = !rgb;
+    }
+    if (this.areaMoreEl) this.areaMoreEl.disabled = !rows.length;
+    if (this.areaBarEl) this.areaBarEl.hidden = !rows.length && !aid;
   }
 
   _groupHeader(kind, text, items, closed, hue, tree, key, meta) {
@@ -1137,6 +1249,24 @@ export class ItemsPanel extends EventTarget {
     const nameSpan = document.createElement('span');
     nameSpan.textContent = displayName(m);
     nm.appendChild(nameSpan);
+    // An item of a work area, listed in the whole takeoff (it is in its
+    // totals) but drawn only inside its area: a square in the area's colour
+    // says so, and a double-tap on the row goes in (desktop _item_row's
+    // chip, 6.5). A tap on it says it -- an iPad shows no tooltip.
+    const wa = workAreaOf(m);
+    const inf = wa && !this._workAreaScope() ? this._waInfo.get(wa) : null;
+    if (inf) {
+      const chip = document.createElement('span');
+      chip.className = 'wa-chip';
+      const [cr, cg, cb] = areaChipRgb(inf[4]);
+      chip.style.background = `rgb(${cr},${cg},${cb})`;
+      chip.title = areaChipTip(inf[1], inf[2]);
+      chip.addEventListener('click', ev => {
+        ev.stopPropagation();
+        this.host.say?.(chip.title.replace('\n', ' '));
+      });
+      nm.appendChild(chip);
+    }
     if (why) {
       // Colour is never the only signal: the words say it.
       const tag = document.createElement('span');
@@ -1259,7 +1389,13 @@ export class ItemsPanel extends EventTarget {
     el.addEventListener('click', ev => {
       this.host.selectItem?.(m, pageIdx, ev);
     });
-    el.addEventListener('dblclick', () => this.host.openProperties?.(m));
+    // A double-tap: Properties -- and, for an item of a work area he is not
+    // in, into that area first, so the item is on screen and tappable
+    // (desktop _enter_area_of, 6.5).
+    el.addEventListener('dblclick', async () => {
+      try { await this.host.enterAreaOf?.(m); } catch { /* Properties all the same */ }
+      this.host.openProperties?.(m);
+    });
     // The item menu: a finger held on the row, or the right button. Neither
     // touches the selection -- the desktop's right-click on a row does not
     // either (_ClickableRow: the press is the menu's, the row is not
@@ -1296,12 +1432,25 @@ export class ItemsPanel extends EventTarget {
   _footPlanNow() {
     const p = this.project;
     const md = this._model || {};
-    const key = [p, p.changeCount, p.measurements, p.metadata, p.pageCount, md.meas, md.md, md.n];
+    // ...and the work area he is in: inside one, the plan is the area's
+    // report's (its nails pooled over its own lines, desktop _open_report)
+    const aid = this._workAreaScope();
+    const key = [p, p.changeCount, p.measurements, p.metadata, p.pageCount, md.meas, md.md, md.n, aid];
     const had = this._footPlan;
     if (had && had.key.length === key.length && had.key.every((k, i) => k === key[i])) return had.plan;
-    const plan = poolPlanOf(p, this._model);
+    const plan = poolPlanOf(this._footProject(), this._model);
     this._footPlan = { key, plan };
     return plan;
+  }
+
+  /** What the footer's money is the Estimate of: the project, or inside a
+   *  work area that area's report (reports.js workAreaReport) -- the report
+   *  the toolbar's Report opens there, so the two agree to the cent. */
+  _footProject() {
+    const aid = this._workAreaScope();
+    if (!aid) return this.project;
+    const row = this._waInfo.get(aid);
+    return workAreaReport(this.project, aid, row ? row[1] : '');
   }
 
   _updateFoot(pairs, wholeJob = false) {
@@ -1387,7 +1536,7 @@ export class ItemsPanel extends EventTarget {
     // With a floor or group filter (and ALL) it is the Estimate filtered to
     // that floor and trade, to the cent: the listed items' money and the
     // lines filed there under items not listed (footMoney's filters).
-    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),
+    const cost = footMoney(this._footProject(), items, { model: this._model, plan: this._footPlanNow(),
       filters: { costFilter: this.costFilter, floorFilter: this.floorFilter, groupFilter: this.groupFilter } });
     // (nothing listed, and no line filed there either: nothing to say)
     if (!pairs.length && !moneyShows(cost)) { clear(); return; }

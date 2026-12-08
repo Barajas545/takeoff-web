@@ -446,6 +446,108 @@ const tapWords = t => t.replace(/Double-click/g, 'Double-tap').replace(/double-c
   }
 }
 
+// 7b. (R6b) the Items list's AREA row, its chip colours, a filter that falls
+// back, and the bar's colour: the desktop's own members on the same jobs,
+// the web's through the REAL ItemsPanel on a stand-in select
+const { ItemsPanel } = await import('../js/ui/items-panel.js');
+/** A stand-in <select>: options, a value that must be one of them. */
+function fakeSelect() {
+  const s = { options: [], dataset: {}, style: {}, disabled: false, title: '', _v: '' };
+  Object.defineProperty(s, 'textContent', { set() { s.options = []; s._v = ''; }, get() { return ''; } });
+  s.appendChild = o => { s.options.push(o); if (s.options.length === 1) s._v = o.value; return o; };
+  Object.defineProperty(s, 'value', { get() { return s._v; },
+    set(v) { s._v = s.options.some(o => o.value === v) ? v : (s.options[0] ? s.options[0].value : ''); } });
+  Object.defineProperty(s, 'selectedOptions', { get() { return s.options.filter(o => o.value === s._v).slice(0, 1); } });
+  return s;
+}
+const hadDocument = 'document' in globalThis;
+const oldDocument = globalThis.document;
+globalThis.document = { createElement: () => ({ dataset: {}, style: {}, value: '', textContent: '', title: '' }) };
+/** The web's AREA chooser after one sync, in the desktop combo's terms. */
+function webAreaRow(rows, active) {
+  const sel = fakeSelect();
+  const more = { disabled: false };
+  const panel = Object.assign(Object.create(ItemsPanel.prototype), {
+    host: { workAreaRows: () => rows, workArea: () => active },
+    areaPickEl: sel, areaMoreEl: more, areaSwatchEl: { style: {}, hidden: false }, areaBarEl: { hidden: true },
+    _waInfo: new Map(), _waRepop: false,
+  });
+  panel._syncWorkAreaRow();
+  const at = sel.options.findIndex(o => o.value === sel.value);
+  return {
+    rows: sel.options.map((o, i) => [i ? o.dataset.rgb.split(',').map(Number) : null, o.textContent, o.value]),
+    tips: Object.fromEntries(sel.options.slice(1).map((o, i) => [String(i + 1), o.title])),
+    at, enabled: !sel.disabled, more: !more.disabled, info: [...panel._waInfo.keys()].sort(),
+    bar: !panel.areaBarEl.hidden,
+  };
+}
+const LABELS = ['Stairs', 'stairs', 'Deck', 'deck', 'Éclair', 'Zinc', 'ärea', 'Garage roof', ' Kitchen ', '', 'A'.repeat(70)];
+let nRows = 0;
+for (let n = 0; n < 40; n++) {
+  const pages = rint(1, 4);
+  const labels = ['A1', 'A2', '', 'X3.0'].slice(0, pages);
+  const records = Array.from({ length: rint(0, 6) }, (_, i) => ({
+    area_id: pick([`wa-${i}`, `wa-${i}`, ` wa-${i} `]), label: pick(LABELS),
+    color: pick([[r(), r(), r()], [1, 0.5, 0.25], [0.9, 0.5, 0.1], null, [2, 0, 0], [0.5, 0.5]]),
+    list_id: r() < 0.25 ? 'tl-d' : '', page: rint(0, pages - 1), points: sq(rint(0, 99), rint(0, 99), rint(5, 300)) }));
+  const ms = {};
+  for (let pg = 0; pg < pages; pg++) {
+    ms[pg] = Array.from({ length: rint(0, 5) }, () => {
+      const m = { type: pick(['area', 'count', 'distance', 'textnote', 'standalone']), name: 'x', points: [] };
+      const tag = pick([undefined, 'wa-0', 'wa-1', ' wa-2', 'wa-9']);
+      if (tag) m.work_area = tag;
+      if (r() < 0.15) m.group_child = true;
+      return m;
+    });
+  }
+  const list = pick(['', '', 'tl-d']);
+  const md = { work_areas: structuredClone(records), takeoff_lists: [{ list_id: 'tl-d', label: 'Deck' }] };
+  const recs = WA.webAreaRecords(md, pages);
+  const words = p => labels[p] || 'this sheet';
+  const rows = WA.workAreaPanelRows(recs, list, ms, words);
+  say(`panel rows ${n}`, 'panel_rows', { records, pages, labels, measurements: ms, list }, rows);
+  const active = pick(['', ...rows.map(x => x[0]), 'wa-9']);
+  const got = webAreaRow(rows, active);
+  eq(`area row ${n}: on screen only when the takeoff has an area or he is in one`, got.bar, rows.length > 0 || !!active);
+  delete got.bar;
+  say(`area row ${n}`, 'area_row', { records, pages, labels, measurements: ms, list, active }, got);
+  nRows += rows.length;
+}
+ok('the AREA row cases have areas to list', nRows > 40, nRows);
+// a floor or group filter through one rebuild: what falls back, and its words
+for (let n = 0; n < 60; n++) {
+  const vals = ['', 'Level 1', 'Level 2', 'L1 ', 'Framing', 'Décor'];
+  const floors = vals.filter(() => r() < 0.5);
+  const cats = vals.filter(() => r() < 0.5);
+  const floor = pick([null, null, ...vals]);
+  const group = pick([null, null, ...vals]);
+  const earlier = r() < 0.2 ? [['group', 'Old']] : [];
+  const who = pick(['Work area Stairs', 'Work area A&B']);
+  const fl = fakeSelect(), gr = fakeSelect();
+  const panel = Object.assign(Object.create(ItemsPanel.prototype), {
+    floorFilterEl: fl, groupFilterEl: gr, floorFilter: floor, groupFilter: group, _repop: false,
+    _filtersFell: structuredClone(earlier) });
+  // the web's fill() reads the select's value back through '\x00ALL'
+  panel._repopulateFilters(floors, cats);
+  const fell = panel.takeFilterFallbacks();
+  const again = panel.takeFilterFallbacks();
+  say(`fallback ${n}`, 'fallback', { floors, cats, floor, group, earlier, who, pages: 1 },
+    { floor: panel.floorFilter, group: panel.groupFilter, fell, again, words: WA.filterFallbackWords(fell, who),
+      floors: fl.options.map(o => o.textContent), groups: gr.options.map(o => o.textContent) });
+}
+// the bar's name and colour (desktop _WorkAreaBanner.set_area) -- the
+// colour of the list's chip too (the same int(round(v * 255)))
+for (const rgb of [[0.9, 0.5, 0.1], [0.002, 0.5, 0.998], [1, 1, 1], [0, 0, 0], [0.1, 0.3, 0.7]]) {
+  for (const label of ['Stairs', 'A very long work area name that runs past thirty two']) {
+    const [cr, cg, cb] = WA.areaChipRgb(rgb);
+    const chars = Array.from(label);
+    const shown = chars.length <= 32 ? label : `${chars.slice(0, 31).join('').trimEnd()}…`;
+    say(`banner ${label.length} ${rgb}`, 'banner', { label, rgb },
+      { text: `■ WORK AREA: ${shown}`, tip: label, style: `color: rgb(${cr},${cg},${cb}); font-weight: bold;` });
+  }
+}
+if (hadDocument) globalThis.document = oldDocument; else delete globalThis.document;
+
 // ═══════════════════════════════════════════════════════════════════════════
 let diff = 'skipped: no PTT_DESKTOP_SRC';
 if (await haveDesktopSource()) {
@@ -766,7 +868,7 @@ if (await haveDesktopSource()) {
     return at === undefined ? '' : MAIN.slice(at + 1, MAIN.indexOf('\n}\n', at) + 2);
   };
   const FNS = ['enterWorkArea', 'enterWorkAreaAsked', 'leaveWorkArea', 'workAreaSheetCheck', 'followUndoArea',
-    'deleteCurrentPage', 'addBlankSheet'];
+    'deleteCurrentPage', 'addBlankSheet', 'pickWorkArea', 'enterAreaOf'];
   ok('the main.js functions are found to lift', FNS.every(n => lift(n)), FNS.filter(n => !lift(n)).join(', '));
   const SIZE = [2592, 1728];
   function rigMain({ page = 0, records, measurements = {}, lists = null, labels = ['A1', 'A2', 'A3'] } = {}) {
@@ -806,6 +908,10 @@ if (await haveDesktopSource()) {
       countingModel: () => ({ countedQuantities: () => ({}) }),
       calloutPreview: { clearCache() {} }, thumbs: { refresh() {} }, pageImage: null,
       refreshWorkAreaViews() {}, frameWorkArea() {}, syncWorkAreaBar() {},
+      // (R6b) the list's filters that fell back in the refresh going in made
+      itemsPanel: { fell: [], refreshes: 0, takeFilterFallbacks() { const o = this.fell; this.fell = []; return o; },
+        refresh() { this.refreshes += 1; } },
+      waEnterFell: '',
       workAreaPaperOk: () => env.paperOk,
       // the turn, as main.js's goToPage does it: the sheet changes, then the
       // area check (the version shown is the turn's own business)
@@ -916,6 +1022,48 @@ if (await haveDesktopSource()) {
       r.said.filter(x => x[0] === 'toast').map(x => x[1]),
       ['Added a blank ARCH D sheet. You are on sheet SK now, so you left work area Kitchen — double-tap inside it on A2 to go back.']);
   }
+  // (R6b) a floor or group filter the area has nothing under falls back to
+  // All in the refresh going in: said after the desktop's sentence, in its
+  // words; what an earlier rebuild dropped is not said; the undo follow
+  // adds it to its own sentence (desktop enter_work_area /
+  // _undo_followed_area: _wa_enter_fell_words)
+  {
+    const r = rigMain({ page: 0, records: [rec('wa-k', 'Kitchen', 0)], measurements: { 0: [floor('Floor', 'wa-k')] } });
+    r.env.itemsPanel.fell = [['group', 'Stale']];
+    r.env.refreshWorkAreaViews = () => { r.env.itemsPanel.fell.push(['floor', 'Level 2'], ['group', '']); };
+    await r.fns.enterWorkArea('wa-k');
+    eq('going in with filters the area has nothing under: both said, in the desktop\'s words, after its sentence',
+      r.said.at(-1)[1], 'Working in work area Kitchen (A1) — 1 item. The rest of the sheet is greyed and other work is '
+      + 'hidden. Work area Kitchen has nothing on the floor “Level 2”, so the list shows All Floors; Work area Kitchen '
+      + 'has nothing in the group “Uncategorized”, so the list shows All Groups.');
+    r.fns.leaveWorkArea();
+    r.env.refreshWorkAreaViews = () => { r.env.itemsPanel.fell.push(['floor', 'L3']); };
+    r.statusEl.textContent = 'Undone.';
+    await r.fns.followUndoArea({ direction: 'undo', touched: new Set(['wa-k']), madeIn: 'wa-k' });
+    eq('...and an undo that takes him in adds it to its own sentence', r.said.at(-1)[1],
+      'Undone in work area Kitchen. You are in it now. Work area Kitchen has nothing on the floor “L3”, so the list '
+      + 'shows All Floors.');
+  }
+  // (R6b) the AREA row's pick: in, out, and the row put back when refused;
+  // a double-tap on an area's row goes in first (desktop _enter_area_of)
+  {
+    const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 0), rec('wa-d', 'Deck', 2, { list_id: 'tl-d' })],
+      lists: [{ list_id: 'tl-d', label: 'Deck' }], measurements: { 0: [floor('Floor', 'wa-k')] } });
+    await r.fns.pickWorkArea('wa-k');
+    eq('the AREA row picks Kitchen: in it, on its sheet, the row not rebuilt by the pick',
+      [r.controller.activeWorkArea, r.app.currentPage, r.env.itemsPanel.refreshes], ['wa-k', 0, 0]);
+    await r.fns.pickWorkArea('');
+    eq('...Whole takeoff: out, in the words of his own Leave', [r.controller.activeWorkArea, r.said.at(-1)[1]],
+      ['', 'Left work area Kitchen — its 1 item shows only inside it. Double-tap inside it to go back.']);
+    await r.fns.pickWorkArea('wa-d');
+    eq('...an area of a takeoff the iPad does not show: refused, the row put back to the truth',
+      [r.controller.activeWorkArea, r.env.itemsPanel.refreshes], ['', 1]);
+    eq('a double-tap on an item of Kitchen from outside goes in', [await r.fns.enterAreaOf(floor('F', 'wa-k')),
+      r.controller.activeWorkArea], [true, 'wa-k']);
+    eq('...in Kitchen already, or an item in no area, or of an area the job does not have: stays',
+      [await r.fns.enterAreaOf(floor('F', 'wa-k')), await r.fns.enterAreaOf(floor('F')),
+        await r.fns.enterAreaOf(floor('F', 'wa-zz')), r.controller.activeWorkArea], [false, false, false, 'wa-k']);
+  }
   // a page turn by his choice: 'sheet' words, at once
   {
     const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)] });
@@ -945,6 +1093,15 @@ if (await haveDesktopSource()) {
   ok('...and so does a flip of drawing (syncVersionUi)', /workAreaSheetCheck\(\);/.test(body('syncVersionUi')));
   ok('an undo or redo follows its step (Project \'undo-area\')', /addEventListener\('undo-area'/.test(src));
   ok('another job takes the bar down', /addEventListener\('reset', \(\) => \{ waView = null; waDropped = null; syncWorkAreaBar\(\); \}\)/.test(src));
+  ok('(R6b) the bar\'s Report is a NEW runAction case: the area\'s own report',
+    /case 'work-area-report': await openWorkAreaReport\(controller\.activeWorkArea\); break;/.test(src)
+    && /openReportCenter\(app\.project, pageFinalLabel, \{ area: rec \}\)/.test(body('openWorkAreaReport')));
+  ok('(R6b) the toolbar\'s Report, in an area, is the area\'s (setReportScope: the area he is in, the job\'s names)',
+    /setReportScope\(\(\) => \(\{\s*active: controller\.activeWorkAreaRecord\(\),\s*names: workAreaNames\(\),/.test(src));
+  ok('(R6b) the Items list gets the AREA row\'s rows, its pick, its menu and the double-tap\'s going in',
+    /workAreaRows: \(\) => workAreaPanelRows\(controller\.workAreaRecords\(\), controller\.activeTakeoffList,/.test(src)
+    && /pickWorkArea: aid =>/.test(src) && /workAreaMenu: \(aid, ev\) => showWorkAreaMenu\(aid, ev\)/.test(src)
+    && /enterAreaOf: m => enterAreaOf\(m\)/.test(src));
   ok('the bar\'s Leave and Faded are NEW runAction cases', /case 'work-area-leave': leaveWorkArea\(\); break;/.test(src)
     && /case 'work-area-faded': setWorkAreaRest\(!app\.settings\.get\('work_area_show_rest'\)\); break;/.test(src));
   const ent = body('enterWorkArea');

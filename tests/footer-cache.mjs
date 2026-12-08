@@ -76,12 +76,18 @@ const updateFoot = new Function('reportQty', 'unitTotals', 'footMoney', 'pyFixed
   reportQty, unitTotals, R.footMoney, pyFixed, moneyShows);
 // eslint-disable-next-line no-new-func
 const footPlanNow = new Function('poolPlanOf', `return function ${span('  _footPlanNow() {')};`)(countedPlanOf);
+// (v37 R6b) _footProject, lifted the same way: outside a work area, the
+// project itself -- the panels here are in none
+const FOOT_AREA = { _workAreaScope: () => '', _waInfo: new Map(),
+  // eslint-disable-next-line no-new-func
+  _footProject: new Function('workAreaReport', `return function ${ITEMS.slice(ITEMS.indexOf('  _footProject() {') + 2,
+    ITEMS.indexOf('\n  }\n', ITEMS.indexOf('  _footProject() {')) + 4)};`)(R.workAreaReport) };
 const exLine = ITEMS.split('\n').find(l => l.startsWith('const EXCLUDED = new Set(['));
 // eslint-disable-next-line no-new-func
 const EXCLUDED = new Function(`return ${exLine.slice(exLine.indexOf('new Set'), exLine.lastIndexOf(';'))};`)();
 ok('the footer hands footMoney the plan it keeps (items-panel.js)',
-  ITEMS.includes('    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),\n')
-  && ITEMS.includes("import { footMoney, poolPlanOf, filterPasses } from './reports.js';\n"));
+  ITEMS.includes('    const cost = footMoney(this._footProject(), items, { model: this._model, plan: this._footPlanNow(),\n')
+  && ITEMS.includes("import { footMoney, poolPlanOf, filterPasses, workAreaReport } from './reports.js';\n"));
 
 /** A panel as the Items panel is, over `project`: refresh() makes the
  *  rebuild's model and totals what it lists (every item; no filter takes
@@ -92,6 +98,7 @@ function panel(project, cached = true) {
     project, footEl: { textContent: '', title: '' }, _tl: null, costFilter: 'all', floorFilter: null,
     groupFilter: null, _counts: new Map(), _counted: (pg, m) => m, _filtering() { return this.costFilter !== 'all'; },
     _footPlanNow: cached ? footPlanNow : () => undefined,
+    ...FOOT_AREA,
     refresh() {
       const p = this.project;
       this._model = new CountingModel({ metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount });

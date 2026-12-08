@@ -326,8 +326,8 @@
         <span class="wa-what">— only this area's work is shown</span>
         <button class="tb-btn wa-faded" data-act="work-area-faded" id="waFaded" aria-pressed="false"
                 title="Show the rest of this sheet's takeoff in grey (this device only)">Faded</button>
-        <button class="tb-btn" data-act="work-area-report" id="waReport" hidden
-                title="The report of what the Items list shows">Report</button>
+        <button class="tb-btn" data-act="work-area-report" id="waReport"
+                title="The report of this area's items alone">Report</button>
         <button class="tb-btn" data-act="work-area-leave" id="waLeave"
                 title="Back to the whole sheet (the view you had)">Leave</button>
       </div>
@@ -434,6 +434,17 @@
         </div>
         <button class="icon-btn" data-act="add-standalone"
                 title="Add an item that isn't drawn on a sheet — nails, glue, hardware, a labor line…">＋</button>
+      </div>
+      <!-- The AREA row (desktop 3.11's, over the filters): Whole takeoff or
+           the work area he is in, the takeoff's areas to go into, and ⋯ the
+           area's menu. On screen only when the takeoff has a work area
+           (areas are drawn on the desktop). Filled by ItemsPanel. -->
+      <div class="area-bar" id="areaBar" hidden>
+        <span class="area-lbl">AREA</span>
+        <span class="area-swatch" id="areaSwatch" hidden></span>
+        <select id="areaPick" class="tb-select sm"
+                title="The work area you are in: one part of a sheet taken off on its own. Pick one to go in (the rest of the sheet is greyed and other work hidden); pick Whole takeoff to come back out."></select>
+        <button class="area-more" id="areaMore" type="button" title="Work area options">⋯</button>
       </div>
       <div class="filter-bar">
         <select id="floorFilter" class="tb-select sm"><option value="">All Floors</option></select>
