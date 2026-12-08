@@ -516,7 +516,12 @@ export class ItemsPanel extends EventTarget {
     this._sheetShapes = new Map();
     if (!all.length) {
       this.listEl.appendChild(this._emptyState());
-      this._updateFoot([]);
+      // Nothing listed can still have money under a floor or group filter
+      // (lines filed there under items not listed: "0 items · $7"). With
+      // the SHEET chip on that money is the whole job's, as on every other
+      // chip-on footer, and the line says so ('Whole job, filtered:'), or
+      // it reads as this sheet's.
+      this._updateFoot([], !!view);
       return;
     }
 
