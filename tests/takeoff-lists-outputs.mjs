@@ -352,15 +352,19 @@ const deckItems = p => [...p.allItems()].filter(([, m]) => isDeck(m) && !NON_TAK
   const p = await fresh();
   const nDeck = deckItems(p);
   const est = M.buildReportHtml(p, labelOf(p), 'estimate', FILTERS[0], OPTIONS);
-  ok('the header: "Takeoff: House" leads the meta line', /<p class="meta">Takeoff: House {3}· {3}Printed /.test(est),
-    (/<p class="meta">[^<]*<\/p>/.exec(est) || [])[0]);
-  ok('...and the versions band still hangs after it', /<p class="meta">[^<]*<\/p><p style="font-size:11px;color:#8a5a12/.test(est));
+  // (v37: the desktop's letterhead -- the takeoff leads its filter line,
+  // "Takeoff: House   ·   All floors · all trades", desktop _doc_header)
+  const fline = html => (/margin-top:2px;">([^<]*)<\/p>/.exec(html) || [])[1];
+  eq('the header: "Takeoff: House" leads the filter line', fline(est), 'Takeoff: House   ·   All floors · all trades');
+  ok('...and the versions band still hangs after it, before the rule',
+    /margin-top:2px;">[^<]*<\/p><p style="font-size:11px;color:#8a5a12[^>]*>[^<]*<\/p><hr>/.test(est));
   for (const key of KEYS7.filter(k => k !== 'matlist')) {
-    ok(`${key}: its header names House`, M.buildReportHtml(p, labelOf(p), key, FILTERS[0], OPTIONS)
-      .includes('<p class="meta">Takeoff: House'));
+    ok(`${key}: its header names House`, /^Takeoff: House {3}· {3}/.test(fline(M.buildReportHtml(p, labelOf(p), key, FILTERS[0], OPTIONS))));
   }
   const ml = M.buildReportHtml(p, labelOf(p), 'matlist', FILTERS[0], OPTIONS);
-  ok('the Material List\'s title: "<project> - House"', ml.includes('<h1>Two Takeoffs - House</h1>'), (/<h1>[^<]*<\/h1>/.exec(ml) || [])[0]);
+  // (v37: the desktop's "Takeoff Name:" band, "<project> - House")
+  const band = html => (/Takeoff Name:<\/p><table[^>]*><tr><td bgcolor="#000000"[^>]*><span[^>]*>([^<]*)<\/span>/.exec(html) || [])[1];
+  eq('the Material List\'s takeoff band: "<project> - House"', band(ml), 'Two Takeoffs - House');
   const csv = await exported(M, p, 'csv');
   const wb = await exported(M, p, 'xlsx');
   eq('the file names: "<job> - House"', [csv.name, wb.name], ['Two Takeoffs - House.csv', 'Two Takeoffs - House.xlsx']);
@@ -382,7 +386,7 @@ const deckItems = p => [...p.allItems()].filter(([, m]) => isDeck(m) && !NON_TAK
   // Excel reads '&' as a header code, made safe in a file name.
   const pA = await fresh({ edit: o => { o.metadata.takeoff_main_label = 'R&D <1>'; } });
   const estA = M.buildReportHtml(pA, labelOf(pA), 'estimate', FILTERS[0], OPTIONS);
-  ok('"R&D <1>": the header escapes it', estA.includes('<p class="meta">Takeoff: R&amp;D &lt;1&gt;'));
+  ok('"R&D <1>": the header escapes it', estA.includes('margin-top:2px;">Takeoff: R&amp;D &lt;1&gt;   ·   '));
   const wbA = await exported(M, pA, 'xlsx');
   const partsA = unzip(wbA.bytes);
   eq('...the workbook: its name, its title, a sheet\'s header (& doubled for Excel, then escaped)',
@@ -401,9 +405,12 @@ const deckItems = p => [...p.allItems()].filter(([, m]) => isDeck(m) && !NON_TAK
     await alertSaid(() => M.exportCsv(pE, labelOf(pE), { includeDims: false })), { said: words, handed: 0 });
   eq('...the workbook too', await alertSaid(() => M.exportWorkbook(pE, labelOf(pE), { includeDims: false })),
     { said: words, handed: 0 });
-  ok('...an empty report says it of House', M.buildReportHtml(pE, labelOf(pE), 'estimate', FILTERS[0], OPTIONS)
-    .includes('<i>Nothing in House matches the current filters.</i>')
-    && M.buildReportHtml(pE, labelOf(pE), 'matlist', FILTERS[0], OPTIONS).includes('<i>No matching items in House.</i>'));
+  // (v37: the desktop's words, under a letterhead that names House)
+  const eE = M.buildReportHtml(pE, labelOf(pE), 'estimate', FILTERS[0], OPTIONS);
+  const mE = M.buildReportHtml(pE, labelOf(pE), 'matlist', FILTERS[0], OPTIONS);
+  ok('...an empty report says it under a letterhead of House', eE.includes('<i>No matching items.</i>')
+    && fline(eE) === 'Takeoff: House   ·   All floors · all trades'
+    && mE.includes('>No material items in this selection.</p>') && band(mE) === 'Two Takeoffs - House');
   // Deck as many takeoffs: "they are in none".
   const pP = await fresh({ edit: o => { o.metadata.takeoff_lists.push({ list_id: 'tl-patio001', label: 'Patio' }); } });
   eq('two other takeoffs: "they are in none"', (await reportCenter(M, pP)).note,

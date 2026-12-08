@@ -191,18 +191,16 @@ const strip = s => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&a
 const PARENTS = new Set(['Floor 1', 'Floor 2', 'Old floor']);
 function deskRollup(html) {
   const out = [];
-  for (const m of html.matchAll(/<tr(?: bgcolor="[^"]*")?><td>(.*?)<\/td><td align="right">(.*?)<\/td><td>(.*?)<\/td>(?:<td align="right"><b>(.*?)<\/b><\/td>)?<td align="right">(\d+)<\/td><\/tr>/g)) {
+  // a cell never runs into the next one: the web's page is one line, and a
+  // lazy (.*?) let the header table's first <td> reach a summary row
+  for (const m of html.matchAll(/<tr(?: bgcolor="[^"]*")?><td>((?:(?!<\/?t[dr][ >]).)*?)<\/td><td align="right">((?:(?!<\/?t[dr][ >]).)*?)<\/td><td>((?:(?!<\/?t[dr][ >]).)*?)<\/td>(?:<td align="right"><b>((?:(?!<\/?t[dr][ >]).)*?)<\/b><\/td>)?<td align="right">(\d+)<\/td><\/tr>/g)) {
     out.push([strip(m[1]), m[2], strip(m[3]), m[4] === undefined ? null : strip(m[4]), Number(m[5])]);
   }
   return out.filter(r => !PARENTS.has(r[0])).sort((a, b) => (a[0] + a[2] < b[0] + b[2] ? -1 : 1));
 }
-function webRollup(html) {
-  const out = [];
-  for (const m of html.matchAll(/<tr><td>(.*?)<\/td><td class="n">(.*?)<\/td><td>(.*?)<\/td><td class="n">(\d+)<\/td>(?:<td class="n">(.*?)<\/td>)?<\/tr>/g)) {
-    out.push([strip(m[1]), m[2], strip(m[3]), m[5] === undefined ? null : strip(m[5]), Number(m[4])]);
-  }
-  return out.filter(r => !PARENTS.has(r[0])).sort((a, b) => (a[0] + a[2] < b[0] + b[2] ? -1 : 1));
-}
+// v37: the web prints the desktop's own markup (report-html.js), so the
+// desktop's reader reads the web's page too.
+const webRollup = html => deskRollup(html);
 function deskBand(html) {
   const at = html.indexOf('Nails and screws - whole job');
   if (at < 0) return { band: null, rows: (html.match(/font-size:11pt;color:[^;]*;font-weight:bold;">/g) || []).length };
@@ -212,15 +210,9 @@ function deskBand(html) {
   const rows = (html.slice(0, at).match(/font-size:11pt;color:[^;]*;font-weight:bold;">/g) || []).length;
   return { band, rows };
 }
-function webBand(html) {
-  const at = html.indexOf('Nails and screws - whole job');
-  const head = at < 0 ? html : html.slice(0, at);
-  const rows = (head.match(/<tr><td>/g) || []).length;
-  if (at < 0) return { band: null, rows };
-  const band = [...html.slice(at).matchAll(/<tr><td>(.*?)<\/td><td>(.*?)<\/td><td class="n">(.*?)<\/td><td>(.*?)<\/td>/g)]
-    .map(m => [strip(m[3]), strip(m[4]), strip(m[1]), strip(m[2])]);
-  return { band, rows };
-}
+// v37: the web prints the desktop's own markup (report-html.js), so the
+// desktop's reader reads the web's page too.
+const webBand = html => deskBand(html);
 const R = await import('../js/ui/reports.js');
 const { Project } = await import('../js/core/project.js');
 T.jobs.forEach((job, i) => {
@@ -258,27 +250,33 @@ T.jobs.forEach((job, i) => {
       const dt = [...d.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => [m[1], strip(m[2])]);
       ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: each section's TOTAL == the desktop's _grouped_html`
         + ' (whole boxes at the box price)', canon(wt) === canon(dt), `${canon(wt)}\n         vs ${canon(dt)}`);
-      const ws = [...w.matchAll(/<tr class="boxsaid"><td colspan="\d+"[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
-      const ds = [...d.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)].map(m => strip(m[1]));
+      const said = html => [...html.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)].map(m => strip(m[1]));
+      const ws = said(w);
+      const ds = said(d);
       ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: the sentence under each total == the desktop's`,
         canon(ws) === canon(ds), `${canon(ws)}\n         vs ${canon(ds)}`);
       const sub = (html, re) => [...html.matchAll(re)].map(m => strip(m[1])).sort();
       const wsub = sub(w, /<i>Subtotal [^<]*?: &nbsp;(.*?)<\/i>/g)
-        .concat(sub(w, /<tr class="sub1"><td colspan="\d+">Total [^<]*?: &nbsp;(.*?)<\/td>/g)).sort();
+        .concat(sub(w, /<b><font color="[^"]*">Total [^<]*?: &nbsp;(.*?)<\/font>/g)).sort();
       const dsub = sub(d, /<i>Subtotal [^<]*?: &nbsp;(.*?)<\/i>/g)
         .concat(sub(d, /<b><font color="[^"]*">Total [^<]*?: &nbsp;(.*?)<\/font>/g)).sort();
       // (not the Labor Estimate: its labor lines keep one trade on every
       // floor, and the desktop's trade subtotal then runs on across floors)
       if (key !== 'labor') ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: the subtotals == the desktop's (the items' shares, the count said)`,
         canon(wsub) === canon(dsub), `${canon(wsub)}\n         vs ${canon(dsub)}`);
-      // the web's own GRAND TOTAL (the desktop prints none): the sections'
-      // boxes and money added up, each box charged once
-      const gt = strip((w.match(/GRAND TOTAL: &nbsp;(.*?)<\/td>/) || ['', ''])[1]);
-      const part = (txt, re) => { const m = txt.match(re); return m ? Number(m[1].replace(/,/g, '')) : 0; };
-      const sumOf = re => wt.reduce((n, x) => n + part(x[1], re), 0);
-      ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: the GRAND TOTAL's boxes and money == its sections' added up`,
-        Math.abs(part(gt, /([\d,]+) BOX/) - sumOf(/([\d,]+) BOX/)) < 1e-9
-        && Math.abs(part(gt, /\$([\d,.]+)/) - sumOf(/\$([\d,.]+)/)) < 0.0051, `${gt} vs ${canon(wt)}`);
+      // the web's own GRAND TOTAL, on the Estimate Summary alone (the
+      // estimator's decision of 2026-12-07; the desktop prints none): the
+      // sections' boxes and money added up, each box charged once
+      if (key === 'estimate') {
+        const gt = strip((w.match(/GRAND TOTAL: &nbsp;(.*?)<\/font>/) || ['', ''])[1]);
+        const part = (txt, re) => { const m = txt.match(re); return m ? Number(m[1].replace(/,/g, '')) : 0; };
+        const sumOf = re => wt.reduce((n, x) => n + part(x[1], re), 0);
+        ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: the GRAND TOTAL's boxes and money == its sections' added up`,
+          !!gt && Math.abs(part(gt, /([\d,]+) BOX/) - sumOf(/([\d,]+) BOX/)) < 1e-9
+          && Math.abs(part(gt, /\$([\d,.]+)/) - sumOf(/\$([\d,.]+)/)) < 0.0051, `${gt} vs ${canon(wt)}`);
+      } else {
+        ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: no GRAND TOTAL (the Estimate Summary's alone)`, !/GRAND TOTAL/.test(w));
+      }
       const rates = html => (html.match(/\$[\d,.]+ per box of [\d,.]+/g) || []).sort();
       ok(`job ${i}${costs ? ' (costs)' : ''} ${key}: a counted line's Rate cell is the price of one box, as the desktop's`,
         canon(rates(w)) === canon(rates(d)), `${canon(rates(w))}\n         vs ${canon(rates(d))}`);
@@ -439,7 +437,7 @@ ok('the desktop boxes the report section total, and only it', /tot_str\(sect, bo
   && (desk.match(/tot_str\([^)]*boxed=True/g) || []).length === 1);
 ok('the web boxes MATERIAL TOTAL and GRAND TOTAL, never a subtotal',
   (rep.match(/totalString\([^)]*, true[,)]/g) || []).length === 2
-  && /totalString\(sectAcc, opts, true, boxOf\(ctv\)\)/.test(rep)
+  && /totalString\(sect, opts, true, boxOf\(ctv\)\)/.test(rep)
   // (the GRAND TOTAL's money: its sections as printed, added up -- 3.11 review)
   && /totalString\(sorted, opts, true, grandBox, sectionsAddedUp\(sectMoney\)\)/.test(rep)
   && /totalString\(acc2, opts\)/.test(rep) && /totalString\(acc1, opts\)/.test(rep));

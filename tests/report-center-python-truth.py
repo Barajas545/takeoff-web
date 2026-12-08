@@ -3,13 +3,20 @@
     python report-center-python-truth.py <pdf_fast_viewer.py>   (job + cases on stdin)
 
 stdin is JSON {"job": {page: [items]}, "cases": [{id, key, floor, trade,
-materials, groupBy, costs, subtotals, notes (optional, off)}], "rows":
-optional true}. Prints JSON
+materials, groupBy, costs, subtotals, notes, sheets, totals (the last
+three optional, off)}], "rows": optional true, "metadata": optional (the
+job's; {"project_name": "Job"} without), "settings": optional (the
+letterhead's company_* keys), "takeoff_name": optional}. No logo is
+printed (the web has none): the module's logo paths point at nothing.
+Prints JSON
 {"floors": [...], "trades": [...], "html": {id: the report's HTML, or null
 when the combo has no such choice}, "rule": whether the source reads cost
 types by the one rule, "credits": whether it shows a credit in a total,
 "cells": whether a money cell that rounds to nothing reads "$0.00",
-"rows": with "rows" asked, the CSV's rows} -- what
+"rows": with "rows" asked, the CSV's rows, "options": the dialog's ticks
+in the order it lays them out, [their words, ticked], as it opens,
+"dims_tip": the dimensions tick's hover words, "reports": its REPORTS
+(key, name, hover), "groupby": the Group box's choices} -- what
 ReportCenterDialog._build_html makes with its own combos and ticks set, and
 what TakeoffReportDialog._collect_items gives the CSV, nothing lifted or
 copied.
@@ -38,7 +45,21 @@ def main():
     # had (the answer goes back as ASCII: json.dumps escapes the rest)
     req = json.load(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"))
     meas = {int(k): v for k, v in req["job"].items()}
-    d = V.ReportCenterDialog(meas, lambda pg: "X1.0", {"project_name": "Job"})
+    # no logo on any letterhead: the web prints none, and a page compared
+    # word for word must not carry this machine's picture
+    from pathlib import Path
+    V.REPORT_LOGO_PATH = V.LOGO_PATH = Path(os.devnull) / "no-logo.png"
+    V.report_logo_path = lambda settings=None: None
+
+    class _Settings(dict):
+        """What the dialog asks of Settings: get, and a set it may call."""
+        def set(self, k, v):
+            self[k] = v
+    md = req["metadata"] if req.get("metadata") is not None else {"project_name": "Job"}
+    st = req.get("settings")
+    d = V.ReportCenterDialog(meas, lambda pg: "X1.0", md,
+                             settings=_Settings(st) if st is not None else None,
+                             takeoff_name=req.get("takeoff_name"))
     keys = [k for k, _l, _t in d.REPORTS]
     combo = lambda c: [c.itemData(i) for i in range(1, c.count())]
     out = {"floors": combo(d._floor_combo), "trades": combo(d._trade_combo), "html": {},
@@ -53,6 +74,21 @@ def main():
            # does a money cell that rounds to nothing read "$0.00", never
            # "$-0.00" (the 3.11 review: _money_cell)?
            "cells": callable(getattr(V, "_money_cell", None))}
+    # the dialog's ticks as it opens, in the order its layout holds them
+    from PyQt5.QtWidgets import QCheckBox
+
+    def _walk(lay):
+        for i in range(lay.count()):
+            it = lay.itemAt(i)
+            if it.widget() is not None:
+                yield it.widget()
+            elif it.layout() is not None:
+                yield from _walk(it.layout())
+    out["options"] = [[w.text(), w.isChecked()] for w in _walk(d.layout())
+                      if isinstance(w, QCheckBox)]
+    out["dims_tip"] = d._cb_dims.toolTip()
+    out["reports"] = [list(r) for r in d.REPORTS]
+    out["groupby"] = [d._groupby_combo.itemText(i) for i in range(d._groupby_combo.count())]
     if req.get("rows"):
         # the CSV's rows (and the workbook's All Items): the desktop's own
         # TakeoffReportDialog._collect_items and _iter_measurements, on a
@@ -95,8 +131,8 @@ def main():
         d._cb_costs.setChecked(case["costs"])
         d._cb_subs.setChecked(case["subtotals"])
         d._cb_notes.setChecked(bool(case.get("notes")))
-        d._cb_sheets.setChecked(False)
-        d._cb_totals.setChecked(False)
+        d._cb_sheets.setChecked(bool(case.get("sheets")))
+        d._cb_totals.setChecked(bool(case.get("totals")))
         d._list.setCurrentRow(keys.index(case["key"]))
         d._applying = False
         out["html"][case["id"]] = d._build_html()

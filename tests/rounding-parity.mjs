@@ -143,8 +143,13 @@ function lift(text, names, scope = {}) {
   // eslint-disable-next-line no-new-func
   return new Function(...Object.keys(all), `${body}\nreturn { ${names.join(', ')} };`)(...Object.values(all));
 }
-const R = lift(REPORTS, ['g', 'commas', 'tileBlurb', 'openingDims', 'typePrefix', 'round4'],
+const R = lift(REPORTS, ['g', 'commas', 'tileBlurb', 'openingDims', 'round4'],
   { tilePatternLabel: M.tilePatternLabel });
+// the CSV's and the workbook's spacing words, off the export row's own line
+// (v37: the printed reports say the desktop Report Center's straight
+// quote, report-center.mjs's to check; the exports keep the desktop
+// export's ″)
+const EXPORT_SPACING = templateOf(lineWith(REPORTS, '″ spacing`'), ['m'], { g: R.g });
 const COST = (() => {
   const line = lineWith(REPORTS, 'r.ItemTotalCost = ');
   const expr = line.slice(line.indexOf('=') + 1).trim().replace(/;$/, '');
@@ -664,7 +669,7 @@ async function checkCases(truth, label) {
       case 'export_round4': one(tag, P.pyStrFloat(R.round4(a[0])), w); break;
       case 'export_cost': one(tag, P.pyStrFloat(COST(a[0], a[1])), w); break;
       case 'export_tile': one(tag, R.tileBlurb(k.a[0]), w); break;
-      case 'export_spacing': one(tag, R.typePrefix({ type: 'linear_count', spacing_in: a[0] }), w); break;
+      case 'export_spacing': one(tag, EXPORT_SPACING({ type: 'linear_count', spacing_in: a[0] }), w); break;
       case 'mat_total': one(tag, `${ASM.num(a[0])} EA (total)`, w); break;
       case 'mat_parent': {
         const got = ASM_HEAD({ name: 'Wall' }, a[0], 'LF');

@@ -278,14 +278,14 @@ const SPLIT_JOB = { 0: [
   item('Crew', 'Level 1', 'Framing', [], 'labor', 1.0),
 ] };
 
-async function deskRun(job, cases, { rows = false } = {}) {
+async function deskRun(job, cases, { rows = false, metadata, settings, takeoffName } = {}) {
   const out = await new Promise((resolve, reject) => {
     const p = execFile('python', ['-B', path.join(here, 'report-center-python-truth.py'), DESKTOP_SRC],
       { maxBuffer: 1 << 28, windowsHide: true }, (err, o, errText) => {
         if (!String(o || '').trim()) { reject(new Error(errText || (err && err.message) || 'no output')); return; }
         resolve(JSON.parse(o));
       });
-    p.stdin.end(JSON.stringify({ job, cases, rows }));
+    p.stdin.end(JSON.stringify({ job, cases, rows, metadata, settings, takeoff_name: takeoffName }));
   });
   if (out.error) {
     console.log(`    FAIL the desktop's Report Center could not be run:\n    ${out.error}`);
@@ -332,7 +332,7 @@ function webFor(c, materials, pj, d, tag) {
   if (CREDITS || c.key === 'matlist' || !d) return w;
   let k;
   const roll = c.key === 'rollup';
-  const deskCols = roll ? rollupTotals(d, true).length > 0 : deskCells(d).some(r => r.length > 4);
+  const deskCols = roll ? rollupTotals(d).length > 0 : deskCells(d).some(r => r.length > 4);
   const webCols = roll ? rollupTotals(w).length > 0 : webCells(w).some(r => r.length > 4);
   if (webCols && !deskCols && !amounts(deskBody(d)).length
       && amounts(w).every(a => a.startsWith('$-') || a === '$0.00')) {
@@ -341,9 +341,9 @@ function webFor(c, materials, pj, d, tag) {
     k = w.replace(/(: &nbsp;[^<]*?)(?: {3}· {3})?\$-[\d,]+\.\d\d(?=<\/)/g, '$1');
     if (c.key === 'rollup') {
       // each section's total row against the desktop's, in order
-      const dTot = rollupTotals(d, true);
+      const dTot = rollupTotals(d);
       let i = 0;
-      k = k.replace(/(<tr class="sect (?:labor|material)"><td[^>]*>)([^<]*)(<\/td>)/g, (all, a, t, z) => {
+      k = k.replace(/(<font color="white">)((?:LABOR|MATERIAL) TOTAL:[^<]*)(<\/font>)/g, (all, a, t, z) => {
         const dt = dTot[i++];
         return dt !== undefined && /\$-0\.00$/.test(dt) && t.replace(/\$0\.00$/, '$-0.00') === dt ? a + dt + z : all;
       });
@@ -353,8 +353,8 @@ function webFor(c, materials, pj, d, tag) {
   // zero (the 3.11 review's two sentences): taken off, an emptied row too
   k = k.replace(/ ?Nails and screws: the counted nails and screws on this report are priced below zero, \$-[\d,]+\.\d\d on their own lines\. A box of nails or screws has no price below zero, so this total buys their boxes at no price and leaves that \$-[\d,]+\.\d\d out\./g, '')
     .replace(/ ?The \$-[\d,]+\.\d\d that the counted nails and screws of these items carry goes to the (?:LABOR|MATERIAL) total, with the boxes, so this total is \$[\d,]+\.\d\d more than its items add up to\./g, '')
-    .replace(/(<tr class="boxsaid"><td[^>]*>) /g, '$1')
-    .replace(/<tr class="boxsaid"><td[^>]*><\/td><\/tr>/g, '');
+    .replace(/(style="font-size:8pt;"><i><font color="[^"]*">) /g, '$1')
+    .replace(/<tr><td colspan="\d+" align="right" style="font-size:8pt;"><i><font color="[^"]*"><\/font><\/i><\/td><\/tr>/g, '');
   if (k !== w) knownCredit.add(tag);
   return k;
 }
@@ -386,42 +386,35 @@ function deskBand(html) {
   return [...html.slice(at).matchAll(/font-weight:bold;">([^<]*)<\/span><\/td><td[^>]*><span[^>]*>&nbsp;([^<]*)<\/span><\/td><td[^>]*><span style="font-size:10pt;font-weight:bold;">([^<]*)<\/span><\/td><td[^>]*><span[^>]*>&nbsp;([^<]*)<\/span>/g)]
     .map(m => [strip(m[1]), strip(m[2]), strip(m[3]), strip(m[4])]);
 }
-function webBand(html) {
-  const at = html.search(/Nails and screws - /);
-  if (at < 0) return null;
-  return [...html.slice(at).matchAll(/<tr><td>(.*?)<\/td><td>(.*?)<\/td><td class="n">(.*?)<\/td><td>(.*?)<\/td>/g)]
-    .map(m => [strip(m[3]), strip(m[4]), strip(m[1]), strip(m[2])]);
-}
+// v37: the web prints the desktop's own markup (report-html.js, the
+// estimator's decisions of 2026-12-05 and 2026-12-07), so the
+// desktop's reader reads the web's page too: no reader of the web's own
+// markup is left to agree with itself.
+const webBand = html => deskBand(html);
 const head = html => ((html.match(/Nails and screws - [^<]*/) || [''])[0]).trim();
+// the sentence under each section's TOTAL, as printed (either program's)
+const saidRows = html => [...html.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)].map(m => strip(m[1]));
 
-// The Quantity Summary's section total rows, as printed: the desktop's
-// (`desk`) or the web's.
-function rollupTotals(html, desk = false) {
-  return desk
-    ? [...html.matchAll(/<font color="white">((?:LABOR|MATERIAL) TOTAL:[^<]*)<\/font>/g)].map(m => strip(m[1]))
-    : [...html.matchAll(/<tr class="sect (?:labor|material)"><td[^>]*>([^<]*)<\/td>/g)].map(m => strip(m[1]));
+// The Quantity Summary's section total rows, as printed (either program's:
+// one markup since v37).
+function rollupTotals(html) {
+  return [...html.matchAll(/<font color="white">((?:LABOR|MATERIAL) TOTAL:[^<]*)<\/font>/g)].map(m => strip(m[1]));
 }
 
 // The Quantity Summary's rows' names, in print order (the desktop sorts
 // them by name.lower() as Python does: '#8 screw', 'Zinc strap', 'écrou').
-function rollupNames(html, desk = false) {
-  return desk
-    ? [...html.matchAll(/<tr(?: bgcolor="[^"]*")?><td>([^<]*)(?:<font[^>]*>[^<]*<\/font>)?<\/td><td align="right">/g)].map(m => strip(m[1]))
-    : [...html.matchAll(/<tr><td>([^<]*)(?:<span class="dim">[^<]*<\/span>)?<\/td><td class="n">/g)].map(m => strip(m[1]));
+function rollupNames(html) {
+  return [...html.matchAll(/<tr(?: bgcolor="[^"]*")?><td>([^<]*)(?:<font[^>]*>[^<]*<\/font>)?<\/td><td align="right">/g)].map(m => strip(m[1]));
 }
 
 // The Quantity Summary's rows, in print order, each as [name, its words, qty,
 // unit, money, lines], with each section's total row where it is printed:
 // a row that moved from one section to the other, or a row whose quantity,
-// money or count of lines differs, is seen (the desktop prints the money
-// before the count of lines, the web after it).
-function rollupRows(html, desk = false) {
-  const re = desk
-    ? /<tr(?: bgcolor="[^"]*")?><td>([^<]*?)(?: <font[^>]*>(.*?)<\/font>)?<\/td><td align="right">([^<]*)<\/td><td>([^<]*)<\/td>(?:<td align="right"><b>([^<]*)<\/b><\/td>)?<td align="right">([^<]*)<\/td><\/tr>|<font color="white">((?:LABOR|MATERIAL) TOTAL:[^<]*)<\/font>/g
-    : /<tr><td>([^<]*?)(?:<span class="dim">(.*?)<\/span>)?<\/td><td class="n">([^<]*)<\/td><td>([^<]*)<\/td><td class="n">([^<]*)<\/td>(?:<td class="n">([^<]*)<\/td>)?<\/tr>|<tr class="sect (?:labor|material)"><td[^>]*>([^<]*)<\/td>/g;
+// money or count of lines differs, is seen.
+function rollupRows(html) {
+  const re = /<tr(?: bgcolor="[^"]*")?><td>([^<]*?)(?: <font[^>]*>(.*?)<\/font>)?<\/td><td align="right">([^<]*)<\/td><td>([^<]*)<\/td>(?:<td align="right"><b>([^<]*)<\/b><\/td>)?<td align="right">([^<]*)<\/td><\/tr>|<font color="white">((?:LABOR|MATERIAL) TOTAL:[^<]*)<\/font>/g;
   return [...html.matchAll(re)].map(m => (m[7] !== undefined ? ['total', strip(m[7])]
-    : desk ? [strip(m[1]), strip(m[2] || ''), strip(m[3]), strip(m[4]), strip(m[5] || ''), strip(m[6])]
-      : [strip(m[1]), strip(m[2] || ''), strip(m[3]), strip(m[4]), strip(m[6] || ''), strip(m[5])]));
+    : [strip(m[1]), strip(m[2] || ''), strip(m[3]), strip(m[4]), strip(m[5] || ''), strip(m[6])]));
 }
 
 // The Estimate / Material Takeoff / Labor Estimate's groups, in print order:
@@ -449,11 +442,11 @@ const groupRow = (g, named) => (g[0] !== undefined ? ['sub', strip(g[0])]
         : g[4] !== undefined ? ['subtotal', strip(g[4]), strip(g[5])]
           : g[6] !== undefined ? ['total', named(strip(g[6])), strip(g[7])]
             : ['section', g[8], strip(g[9])]);
-function webGroups(html) {
-  const re = /<tr class="band sub"><td[^>]*>(?:&nbsp;){6}([^<]*)<\/td><\/tr>|<tr class=""><td>([^<]*)|<tr class="band floor"><td[^>]*>&nbsp;&nbsp;([^<]*)<\/td><\/tr>|<tr class="band cat"><td[^>]*>&nbsp;&nbsp;&nbsp;&nbsp;([^<]*)<\/td><\/tr>|<tr class="sub2"><td[^>]*><i>Subtotal ([^<]*?): &nbsp;([^<]*)<\/i><\/td><\/tr>|<tr class="sub1"><td[^>]*>Total ([^<]*?): &nbsp;([^<]*)<\/td><\/tr>|<tr class="sect (?:labor|material)"><td[^>]*>(LABOR|MATERIAL) TOTAL: &nbsp;([^<]*)<\/td><\/tr>/g;
-  const named = s => s.replace(/^(?:Floor|Trade):? /, '');
-  return [...html.matchAll(re)].map(m => groupRow(m.slice(1), named));
-}
+// v37: the web prints the desktop's own markup (report-html.js, the
+// estimator's decisions of 2026-12-05 and 2026-12-07), so the
+// desktop's reader reads the web's page too: no reader of the web's own
+// markup is left to agree with itself.
+const webGroups = html => deskGroups(html);
 
 // The Material List's lines (not the nail band), each with the floor band
 // and the room band it is printed under: [floor, room, qty, unit, name], in
@@ -473,21 +466,11 @@ function deskListLines(html) {
   }
   return out;
 }
-function webListLines(html) {
-  const out = [];
-  let heading = null;
-  const re = /<tr><th colspan="5" style="background:#005580">([^<]*)<\/th><\/tr>|<tr><td>(.*?)<\/td><td>.*?<\/td><td class="n">(.*?)<\/td><td>(.*?)<\/td><td class="note">/g;
-  for (const m of html.matchAll(re)) {
-    if (m[1] !== undefined) {
-      heading = strip(m[1]);
-      if (/^Nails and screws - /.test(heading)) break;
-    } else {
-      const [fl, rm] = heading.split(' — ');
-      out.push([fl, rm === undefined ? null : rm, strip(m[3]), strip(m[4]), strip(m[2])]);
-    }
-  }
-  return out;
-}
+// v37: the web prints the desktop's own markup (report-html.js, the
+// estimator's decisions of 2026-12-05 and 2026-12-07), so the
+// desktop's reader reads the web's page too: no reader of the web's own
+// markup is left to agree with itself.
+const webListLines = html => deskListLines(html);
 // ...and its bands, in print order: [floor, room] for each room band (the
 // desktop's floor band printed once over its rooms; the web's one heading
 // per floor-and-room, never a floor-and-room twice)
@@ -501,15 +484,11 @@ function deskListHeads(html) {
   }
   return out;
 }
-function webListHeads(html) {
-  const out = [];
-  for (const m of html.matchAll(/<tr><th colspan="5" style="background:#005580">([^<]*)<\/th><\/tr>/g)) {
-    const t = strip(m[1]);
-    if (/^Nails and screws - /.test(t)) break;
-    out.push(t.split(' — '));
-  }
-  return out;
-}
+// v37: the web prints the desktop's own markup (report-html.js, the
+// estimator's decisions of 2026-12-05 and 2026-12-07), so the
+// desktop's reader reads the web's page too: no reader of the web's own
+// markup is left to agree with itself.
+const webListHeads = html => deskListHeads(html);
 
 // Each row of a grouped report and each line printed under it, in print
 // order: ['row' or 'line', name, qty, unit, Rate, Total] -- Rate and Total
@@ -523,18 +502,22 @@ function deskCells(html) {
     ? ['row', strip(m[1]), strip(m[2]), strip(m[3]), ...(m[4] !== undefined ? [strip(m[4]), strip(m[5])] : [])]
     : ['line', strip(m[6]), strip(m[7]), strip(m[8]), ...(m[9] !== undefined ? [strip(m[9]), strip(m[10])] : [])]));
 }
-function webCells(html) {
-  const re = /<tr class="(mat)?"><td>([^<]*)(?: <span class="dim">[^<]*<\/span>)?(?: <span class="warn">[^<]*<\/span>)?<\/td><td class="n">([^<]*)<\/td><td>([^<]*)<\/td>(?:<td class="n">([^<]*)<\/td><td class="n">([^<]*)<\/td>)?<\/tr>/g;
-  return [...html.matchAll(re)].map(m => [m[1] ? 'line' : 'row', strip(m[2]), strip(m[3]), strip(m[4]),
-    ...(m[5] !== undefined ? [strip(m[5]), strip(m[6])] : [])]);
-}
+// v37: the web prints the desktop's own markup (report-html.js, the
+// estimator's decisions of 2026-12-05 and 2026-12-07), so the
+// desktop's reader reads the web's page too: no reader of the web's own
+// markup is left to agree with itself.
+const webCells = html => deskCells(html);
 // The Material List's rows that are neither a band, the column heads nor a
 // line (a Subtotal row was one)
+// The Material List's rows that are neither a band, the column heads nor a
+// line (a Subtotal row was one): every <tr> of the page that is none of
+// the desktop's
 function webListOddRows(html) {
   return [...html.matchAll(/<tr[^>]*>(?:(?!<\/tr>).)*<\/tr>/gs)].map(m => m[0])
-    .filter(t => !/^<tr><th colspan="5" style="background:#005580">[^<]*<\/th><\/tr>$/.test(t)
-      && !/^<tr><th>Item<\/th><th>Purpose<\/th><th class="n">Qty<\/th><th>Unit<\/th><th>Notes<\/th><\/tr>$/.test(t)
-      && !/^<tr><td>[^<]*<\/td><td>[^<]*<\/td><td class="n">[^<]*<\/td><td>[^<]*<\/td><td class="note">[^<]*<\/td><\/tr>$/.test(t))
+    .filter(t => !/^<tr><td bgcolor="#(?:000000|595959|d9d9d9)" align="center"><span[^>]*>[^<]*<\/span><\/td><\/tr>$/.test(t)
+      && !/^<tr><td width="6%"><span[^>]*>L#:<\/span><\/td>/.test(t)
+      && !/^<tr><td width="6%" style="[^"]*"><span[^>]*>\d+<\/span><\/td>/.test(t)
+      && !/^<tr><td style="vertical-align:top;">/.test(t))
     .map(strip);
 }
 
@@ -585,27 +568,27 @@ for (const c of cases) {
     // each section's total row, word for word: its money alone ("MATERIAL
     // TOTAL: $1,234.50"), only with the costs shown, $0.00 where the
     // desktop prints it (the decision of 2026-12-05)
-    ok(`${tag}: each section's total row, word for word`, J(rollupTotals(w)) === J(rollupTotals(d, true)),
-      `${J(rollupTotals(w))}\n         vs ${J(rollupTotals(d, true))}`);
-    ok(`${tag}: every row's name, in the desktop's order`, J(rollupNames(w)) === J(rollupNames(d, true)),
-      `${J(rollupNames(w))}\n         vs ${J(rollupNames(d, true))}`);
+    ok(`${tag}: each section's total row, word for word`, J(rollupTotals(w)) === J(rollupTotals(d)),
+      `${J(rollupTotals(w))}\n         vs ${J(rollupTotals(d))}`);
+    ok(`${tag}: every row's name, in the desktop's order`, J(rollupNames(w)) === J(rollupNames(d)),
+      `${J(rollupNames(w))}\n         vs ${J(rollupNames(d))}`);
     const wr = rollupRows(w);
-    const dr = rollupRows(d, true);
+    const dr = rollupRows(d);
     ok(`${tag}: every row in its section -- its quantity, unit, money, count of lines and words`,
-      J(wr) === J(dr) && dr.filter(r => r[0] !== 'total').length === rollupNames(d, true).length,
+      J(wr) === J(dr) && dr.filter(r => r[0] !== 'total').length === rollupNames(d).length,
       `${J(wr)}\n         vs ${J(dr)}`);
-    const ws = [...w.matchAll(/<tr><td>([^<]*)<span class="dim">\((.*?)\)<\/span><\/td><td class="n">(.*?)<\/td><td>BOX<\/td><td class="n">\d+<\/td>(?:<td class="n">(.*?)<\/td>)?/g)]
+    const boxRowsOf = html => [...html.matchAll(/<td>([^<]*) <font[^>]*>\((.*?)\)<\/font><\/td><td align="right">(.*?)<\/td><td>BOX<\/td>(?:<td align="right"><b>(.*?)<\/b><\/td>)?/g)]
       .map(m => [strip(m[1]), strip(m[2]), m[3], m[4] || '']);
-    const ds = [...d.matchAll(/<td>([^<]*) <font[^>]*>\((.*?)\)<\/font><\/td><td align="right">(.*?)<\/td><td>BOX<\/td>(?:<td align="right"><b>(.*?)<\/b><\/td>)?/g)]
-      .map(m => [strip(m[1]), strip(m[2]), m[3], m[4] || '']);
+    const ws = boxRowsOf(w);
+    const ds = boxRowsOf(d);
     ok(`${tag}: each box row (boxes, money, the words)`, J(ws) === J(ds), `${J(ws)}\n         vs ${J(ds)}`);
     if (boxRows) ok(`${tag}: ...a job with counted nails has box rows here`, c.trade === 'Decking' || ws.length > 0, J(ws));
   } else {
     const wt = [...w.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/td>/g)].map(m => [m[1], strip(m[2])]);
     const dt = [...d.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => [m[1], strip(m[2])]);
     ok(`${tag}: each section's TOTAL`, J(wt) === J(dt), `${J(wt)}\n         vs ${J(dt)}`);
-    const ws = [...w.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
-    const ds = [...d.matchAll(/style="font-size:8pt;"><i><font color="[^"]*">(.*?)<\/font><\/i>/g)].map(m => strip(m[1]));
+    const ws = saidRows(w);
+    const ds = saidRows(d);
     if (!CREDITS && J(ws) !== J(ds)
         && /priced below zero carry|carry goes to the (?:LABOR|MATERIAL) total/.test(strip(webHtml(c, c.materials, pj)))) {
       // KNOWN (3.10): a counted line priced below zero beside counted lines
@@ -772,7 +755,7 @@ async function grandChecks(job, deskEstimateHtml, tag, { boxes = true } = {}) {
   ok(`${tag}Estimate: nothing said under the GRAND TOTAL (the page adds up as printed)`,
     !/class="grandsaid"/.test(est) && !/, a credit\b/.test(strip(est)), strip(est).slice(-400));
   ok(`${tag}Estimate: no total prints "$-0.00", and no grouped total "$0.00"`,
-    !/\$-0\.00/.test(strip(est)) && ![...est.matchAll(/: &nbsp;([^<]*)<\/(?:td|i)>/g)].some(m => /\$0\.00/.test(m[1])), strip(est));
+    !/\$-0\.00/.test(strip(est)) && ![...est.matchAll(/: &nbsp;([^<]*)<\/(?:td|i|font)>/g)].some(m => /\$0\.00/.test(m[1])), strip(est));
   const webSum = webSects.reduce((n, [, v]) => n + (v || 0), 0);
   ok(`${tag}Estimate: GRAND TOTAL == its section totals as printed, added up, a credit too (none at exactly zero)`,
     estGrand === (shows(webSum) ? money(webSum) : undefined), `${estGrand} vs ${J(webSects)}`);
@@ -871,7 +854,7 @@ const { tkBody, msBody, restRow, est } = await grandChecks(JOB, desk.html.c0, ''
 // The row's Notes are the Estimate's own sentence, word for word -- apart from
 // the clause on money under LABOR items, which only the Estimate (where the
 // LABOR total is beside it) says.
-const estSaid = [...est.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]))
+const estSaid = saidRows(est)
   .find(s => /^Nails and screws: /.test(s)) || '';
 const estSaidNoLabor = estSaid.replace(/ \([^()]*under LABOR items[^()]*\)/, '');
 ok('...the row\'s Notes are the Estimate\'s sentence word for word (older items\' own box lines among it)',
@@ -916,7 +899,7 @@ const deskRestWords = (html, cell = null) => {
   }
   return out.join(' ');
 };
-const webSaidOf = html => [...html.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
+const webSaidOf = html => saidRows(html);
 ok('...and so are the desktop Estimate\'s own sentences, as the workbook takes them',
   !!restRow && strip((restRow[9] || {}).v || '') === deskRestWords(desk.html.c0, num(restRow[8])),
   `${J(restRow && restRow[9])}\n         vs ${J(deskRestWords(desk.html.c0, num(restRow && restRow[8])))}`);
@@ -1058,16 +1041,16 @@ const deskRollNone = await deskRun(UNPRICED_JOB, ROLLUP_CASES);
   // the cases are the cases: the desktop prints a total only with the costs
   // shown, money alone, $0.00 for the unpriced LABOR, nothing when priced
   // nowhere -- and the web's rows had units in them before
-  const dAll = rollupTotals(deskRollJob.html.r0, true);
+  const dAll = rollupTotals(deskRollJob.html.r0);
   ok('...the desktop\'s totals on the job are money alone', dAll.length === 2
     && dAll.every(s => /^(LABOR|MATERIAL) TOTAL: \$[\d,]+\.\d\d$/.test(s)), J(dAll));
-  ok('...none with the costs off', rollupTotals(deskRollJob.html.r1, true).length === 0
+  ok('...none with the costs off', rollupTotals(deskRollJob.html.r1).length === 0
     && rollupTotals(webHtml(ROLLUP_CASES[1], true, P)).length === 0);
   ok('...LABOR TOTAL: $0.00 where LABOR is not priced',
-    J(rollupTotals(deskRollZero.html.r0, true)) === J(['LABOR TOTAL: $0.00', 'MATERIAL TOTAL: $103.00']),
-    J(rollupTotals(deskRollZero.html.r0, true)));
+    J(rollupTotals(deskRollZero.html.r0)) === J(['LABOR TOTAL: $0.00', 'MATERIAL TOTAL: $103.00']),
+    J(rollupTotals(deskRollZero.html.r0)));
   ok('...no total row on a job priced nowhere, costs on',
-    rollupTotals(deskRollNone.html.r0, true).length === 0 && /Framing labor/.test(deskRollNone.html.r0));
+    rollupTotals(deskRollNone.html.r0).length === 0 && /Framing labor/.test(deskRollNone.html.r0));
 }
 
 console.log('-- 10. a blank floor and a blank trade: "(No Floor Level)" and "(Uncategorized)", as the desktop prints them --');
@@ -1208,10 +1191,10 @@ const deskOddAsIs = await deskRun(ODD_JOB, CASES);
   // the job is the case: the rule puts 'Labor' in LABOR, where a plain
   // === 'labor' put it in MATERIAL
   const est = webHtml(CASES[0], true, PO);
-  const laborSect = est.slice(est.indexOf('<tr class="band labor">'), est.indexOf('<tr class="band material">'));
+  const laborSect = est.slice(est.indexOf('&nbsp;&nbsp;LABOR&nbsp;&nbsp;'), est.indexOf('&nbsp;&nbsp;MATERIAL&nbsp;&nbsp;'));
   const laborEst = strip(webHtml({ ...CASES[0], key: 'labor' }, true, PO));
   ok('odd cost types: the Estimate\'s LABOR section holds the \' LABOR \' item; the Labor Estimate its \'Labor\' lines',
-    /Deck labor/.test(laborSect) && /Framing labor for Floor A768sq ft/.test(laborEst) && /16d Common nails for Deck labor400EA/.test(laborEst),
+    /Deck labor/.test(laborSect) && /Framing labor \(material of Floor A\)768sq ft/.test(laborEst) && /16d Common nails \(material of Deck labor\)400EA/.test(laborEst),
     `${strip(laborSect)}\n         ${laborEst}`);
   const secTotals = html => [...html.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => `${m[1]} ${strip(m[2])}`);
   if (deskOddAsIs.rule) {
@@ -1294,7 +1277,7 @@ const ruledAll = job => {
   // the job is the case: the desktop's Quantity Summary on it, section by
   // section, is what the rule says (and the web's == it, above)
   const rc = CASES.find(c => c.key === 'rollup' && c.floor === null && c.trade === null);
-  const rows = rollupRows(deskCt.html[rc.id], true);
+  const rows = rollupRows(deskCt.html[rc.id]);
   const at = rows.findIndex(r => r[0] === 'total');
   const lab = rows.slice(0, at).map(r => r[0]);
   const mat = rows.slice(at + 1).filter(r => r[0] !== 'total').map(r => r[0]);
@@ -1361,7 +1344,7 @@ const deskOrder = await deskRun(ORDER_JOB, ORDER_CASES);
   const est = deskGroups(deskOrder.html.o0).filter(r => r[0] === 'row').map(r => r[1]);
   ok('names: the desktop\'s Estimate prints them in Python\'s order',
     J(est) === J(['#8 screw', '2×4 plate — 16″', 'a-b', 'ab', 'Floor', 'Zinc strap', 'écrou', 'ｚ tie', '𝔸 bolt']), J(est));
-  const roll = rollupNames(deskOrder.html.o4, true);
+  const roll = rollupNames(deskOrder.html.o4);
   ok('names: and so does its Quantity Summary (the lines\' names among them)',
     J(roll) === J(['#8 screw', '2×4 plate — 16″', 'a-b', 'ab', 'Floor', 'under line', 'Zinc strap', 'écrou', 'Ünder line', 'ｚ tie', '𝔸 bolt']), J(roll));
 }
@@ -1395,10 +1378,10 @@ for (const key of ['estimate', 'mto', 'labor', 'rollup', 'matlist']) {
     }
   }
 }
-// each item's lines listed under it (Materials on), as printed: the desktop's
-// "↳ name" rows, the web's class="mat" rows
+// each item's lines listed under it (Materials on), as printed: "↳ name"
+// rows (either program's: one markup since v37)
 const deskMatRows = html => [...html.matchAll(/&nbsp;&nbsp;&nbsp;↳ <font color="[^"]*">([^<]*)<\/font>/g)].map(m => strip(m[1]));
-const webMatRows = html => [...html.matchAll(/<tr class="mat"><td>([^<]*)/g)].map(m => strip(m[1]));
+const webMatRows = html => deskMatRows(html);
 const deskNameless = await deskRun(NAMELESS_JOB, NAMELESS_CASES);
 {
   const PU = project(NAMELESS_JOB);
@@ -1421,7 +1404,7 @@ const deskNameless = await deskRun(NAMELESS_JOB, NAMELESS_CASES);
   const all = Object.values(deskNameless.html).filter(Boolean).map(strip).join(' ');
   ok('no names: the desktop prints a nameless item "(unnamed)" and a nameless line "(material)"',
     /\(unnamed\)/.test(all) && /\(material\)/.test(all));
-  const roll = rollupNames(deskNameless.html[NAMELESS_CASES.find(c => c.key === 'rollup' && c.trade === null).id], true);
+  const roll = rollupNames(deskNameless.html[NAMELESS_CASES.find(c => c.key === 'rollup' && c.trade === null).id]);
   ok('no names: the desktop\'s Quantity Summary sorts them by those names, \' stud \' added to \'Stud\'',
     J(roll) === J(['(material)', '(unnamed)', '!bang', '#8 screw', '(material)', '(unnamed)', 'apex', 'Stud']), J(roll));
   const est = deskGroups(deskNameless.html[NAMELESS_CASES.find(c => c.key === 'mto' && c.trade === 'Hardware').id])
@@ -1577,7 +1560,7 @@ const CANCEL_JOB = { 0: [
   const r1 = await grandChecks(LAB_NEG_JOB, dLab.html.c0, 'a LABOR credit: ', { boxes: false });
   ok('a LABOR credit: the web prints LABOR $-250.00 and MATERIAL $500.00, GRAND TOTAL $250.00 -- the page adds up',
     J(r1.webSects) === J([['LABOR', -250], ['MATERIAL', 500]]) && r1.estGrand === '$250.00'
-    && /LABOR TOTAL: &nbsp;768 sq ft {3}· {3}\$-250\.00<\/td>/.test(r1.est), J(r1.webSects));
+    && /LABOR TOTAL: &nbsp;768 sq ft {3}· {3}\$-250\.00<\/font>/.test(r1.est), J(r1.webSects));
   ok(`a LABOR credit: the desktop prints ${CREDITS ? 'the same, "$-250.00"' : 'LABOR with no money (3.10, KNOWN)'} and MATERIAL $500.00`,
     J(r1.deskSects) === J(CREDITS ? [['LABOR', -250], ['MATERIAL', 500]] : [['LABOR', null], ['MATERIAL', 500]]),
     J(r1.deskSects));
@@ -1734,7 +1717,7 @@ const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 
         && J(r.webSects) === J([['MATERIAL', job === NAIL_CREDIT_ONLY_JOB ? null : 768]])
         && strip(r.est).includes(sentence('$-2.40')), `${strip(sub)} ${J(r.webSects)}`);
       const rest = r.tkBody.find(x => x[0] && /rest of the whole boxes/.test(x[0].v));
-      const said = (r.est.match(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/) || ['', ''])[1];
+      const said = saidRows(r.est)[0] || '';
       ok(`${t}the workbook's rest of the whole boxes takes the $-2.40 back out (+2.40), its Notes the Estimate's sentence`,
         !!rest && Math.abs(num(rest[8]) - 2.4) < 1e-9 && strip((rest[9] || {}).v || '') === strip(said)
         && r.ms.some(x => x && x[1] && /rest of the whole boxes/.test(x[1].v)), J(rest));
@@ -1756,7 +1739,7 @@ const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 
         const h = R.buildReportHtml(pj, label, key, {}, { groupBy: 'ft', notes: false, sheets: false,
           materials: true, subtotals: true, costs: true, totalsOnly: false });
         ok(`${t}${key}: a credit that rounds to nothing brings no money columns and no money`,
-          !/<th class="n">Total<\/th>/.test(h) && !/\$-?0\.00/.test(strip(h)), strip(h).slice(0, 300));
+          !/<font color="white">(?:Rate|Total \$)<\/font>/.test(h) && !/\$-?0\.00/.test(strip(h)), strip(h).slice(0, 300));
       }
     }
     if (job === ADJ_JOB) {
@@ -1835,7 +1818,7 @@ const HAIR_JOB = { 0: [item('Wall', 'Level 1', 'Framing', [line('Rounding adj', 
     ok(`${t}every case its floors and trades allow was compared`, n > 20, `${n}`);
     const est = R.buildReportHtml(pj, label, 'estimate', {}, { groupBy: 'ft', notes: false, sheets: false,
       materials: true, subtotals: true, costs: true, totalsOnly: false });
-    const said = [...est.matchAll(/<tr class="boxsaid"><td[^>]*>(.*?)<\/td>/g)].map(m => strip(m[1]));
+    const said = saidRows(est);
     const both = t.includes('one above');
     ok(`${t}the lines carry ${both ? '' : '$9.00 of the $45.00 box, its rest $36.00, and '}the $-9.00 is said to be left out`,
       said.some(x => x.includes(LEFT9) && (both || x.includes(CARRY9)))

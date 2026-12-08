@@ -21,6 +21,7 @@
 // names and writes exactly as before: no word, no name part, no byte.
 
 import * as D from './dialogs.js';
+import { savedCompany } from './settings.js';
 import {
   notesWithPurpose, expandAssembly, assemblyTotal, reportQty, tilePatternLabel,
 } from '../core/measure.js';
@@ -45,7 +46,7 @@ export const REPORTS = [
   ['mto', 'Material Takeoff',
     'Material items and associated materials only — the purchasing list'],
   ['matlist', 'Material List',
-    'The printed list for the yard — banded by floor and room, with a Purpose column'],
+    'The printed list for the yard — banded by floor and room, with a Purpose column and your letterhead'],
   ['labor', 'Labor Estimate',
     'Labor items only — the scope you price labor from'],
   ['rollup', 'Quantity Summary',
@@ -216,17 +217,66 @@ function joinDesc(...parts) {
   return parts.filter(Boolean).join('  ');
 }
 
-/** The description prefix a type carries into every report and export. */
-function typePrefix(m) {
+/** Python's str.strip(" ×"): spaces and multiplication signs off both ends. */
+function stripSpaceTimes(s) {
+  let a = 0;
+  let b = s.length;
+  while (a < b && (s[a] === ' ' || s[a] === '×')) a += 1;
+  while (b > a && (s[b - 1] === ' ' || s[b - 1] === '×')) b -= 1;
+  return s.slice(a, b);
+}
+
+/** A pin's field as Python's f-string writes it ('' when it is not there). */
+function pinField(m, key) {
+  const v = m[key];
+  return v === undefined ? '' : v === null ? 'None' : String(v);
+}
+
+/**
+ * An item's Notes cell on the printed reports (desktop ReportCenterDialog.
+ * _collect), each piece in front of the last: its scale, "total of 3
+ * shapes", what its type says -- the tile blurb, "pitch 6:12", '@ 16"
+ * spacing' (a straight quote, as the Report Center prints it; the CSV
+ * keeps its ″), a pin's "3-0 × 4-0" -- then its own notes (purpose first),
+ * and after them "; " and why it is not priced. A grid says nothing of its
+ * cells (the desktop does not).
+ */
+function reportNotesOf(m, whyNot) {
+  let notes = notesWithPurpose(m);
+  const lead = w => { notes = w + (notes ? ` · ${notes}` : ''); };
   switch (m.type) {
-    case 'tile': return tileBlurb(m);
-    case 'slope_area': return `pitch ${g(m.pitch ?? 4)}:12`;
-    case 'linear_count': return `@ ${g(m.spacing_in ?? 12)}″ spacing`;
-    // every pin's width × height (desktop _collect: the same words for all four)
-    case 'window': case 'door': case 'partition': case 'header': return openingDims(m, m.type);
-    case 'grid': return `${Number(m.cols) || 1}×${Number(m.rows) || 1} cells`;
-    default: return '';
+    case 'tile': lead(tileBlurb(m)); break;
+    case 'slope_area': lead(`pitch ${g(m.pitch ?? 0)}:12`); break;
+    case 'linear_count': lead(`@ ${g(m.spacing_in ?? 12)}" spacing`); break;
+    case 'window': case 'door': case 'partition': case 'header': {
+      const p = PIN_PREFIX[m.type];
+      const dims = stripSpaceTimes(`${pinField(m, `${p}width`)} × ${pinField(m, `${p}height`)}`);
+      if (dims) lead(dims);
+      break;
+    }
+    default: break;
   }
+  const nShapes = m.group_count ?? 1;
+  if (nShapes > 1) lead(`total of ${nShapes} shapes`);
+  const sc = classStrip(m.scale || '');
+  if (sc) lead(`${sc} scale`);
+  if (whyNot) notes = notes ? `${notes}; ${whyNot}` : whyNot;
+  return notes;
+}
+
+/**
+ * The window or door schedule's rows (desktop _collect's srow): every pin
+ * of that kind on the report's floor and trade -- its Pin #, mark, width,
+ * height, sheet, floor and its own notes (purpose first; nothing of its
+ * size or its price). `entries`: collectItems' rows.
+ */
+function scheduleRows(entries, kind) {
+  const p = PIN_PREFIX[kind];
+  return entries.filter(e => e.kind === 'item' && !e.standaloneMat && e.type === kind).map(e => {
+    const m = e.src || {};
+    return { seq: m[`${p}seq`] ?? 0, mark: pinField(m, `${p}number`), w: pinField(m, `${p}width`),
+      h: pinField(m, `${p}height`), sheet: e.sheet, floor: e.floor, notes: e.ownNotes };
+  });
 }
 
 /**
@@ -474,7 +524,7 @@ function linesFiledHere(entry, filters) {
     // no window on the schedule), said as its item's material
     out.push({
       ...mat, type: 'material', typeLabel: 'Material',
-      detail: `for ${H.rowName(entry)}`, standaloneMat: true, materials: [],
+      ofName: H.rowName(entry), standaloneMat: true, materials: [],
     });
   }
   return out;
@@ -520,17 +570,6 @@ export function collectItems(project, pageLabel, filters = {}) {
       const q = reportQty(m);
       if (!q) continue;
 
-      const parts = [];
-      // The per-type prefix the CSV and the workbook already carry: the tile
-      // blurb, the array spacing, the opening's dimensions, the roof pitch.
-      // Without it the printed reports held less than the exports did.
-      const prefix = typePrefix(m);
-      if (prefix) parts.push(prefix);
-      const nShapes = Number(m.group_count) || 1;
-      if (nShapes > 1) parts.push(`${nShapes} shapes`);
-      const sc = String(m.scale || '').trim();
-      if (sc) parts.push(`${sc} scale`);
-
       // desktop _collect asks rate_for_report where the rate turns into
       // money, and puts its why-not in the row's notes: a price per sheet on
       // an area is no money, and the row says so ('not priced: $30.00 is per
@@ -541,6 +580,11 @@ export function collectItems(project, pageLabel, filters = {}) {
         kind: 'item',
         name: m.name || m.label || '',
         notes: whyNot ? (ownNotes ? `${ownNotes}; ${whyNot}` : whyNot) : ownNotes,
+        // ...and the printed reports' Notes cell, the desktop's words: what
+        // the type says ('@ 16" spacing', 'pitch 6:12', the tile blurb, a
+        // pin's size), the shapes, the scale, then its own notes and why it
+        // is not priced (desktop _collect)
+        reportNotes: reportNotesOf(m, whyNot),
         // ...its own notes alone, for the Material List (the desktop's has no
         // Notes and no money; a yard sheet is not told what is not priced)
         ownNotes,
@@ -566,7 +610,6 @@ export function collectItems(project, pageLabel, filters = {}) {
         // the Items list's footer adds too
         cost: itemCost(m),
         sheet,
-        detail: parts.join('  ·  '),
         // A crossed outline is flagged in the report rather than silently
         // totalled — the shoelace formula reads a bow-tie as near zero.
         selfIntersects: !!m.self_intersects,
@@ -962,10 +1005,49 @@ export async function exportWorkbook(project, pageLabel, filters = {}) {
 
 // ── the Report Center ─────────────────────────────────────────────────────
 
+/**
+ * The Report Center's ticks, in the desktop's order, with its words and
+ * its defaults (ReportCenterDialog: notes, sheet references, associated
+ * materials, dimensions -- off: a Measure reading is a ruler, not takeoff
+ * -- group subtotals, unit costs, totals only). [key, label, ticked].
+ */
+export const REPORT_OPTIONS = [
+  ['notes', 'Include notes', true],
+  ['sheets', 'Include sheet references', true],
+  ['mats', 'Include associated materials', true],
+  ['dims', 'Include dimensions', false],
+  ['subs', 'Show group subtotals', true],
+  ['costs', 'Include unit costs ($)', true],
+  ['totalsOnly', 'Totals only (no item rows)', false],
+];
+
+/** A tick's label as the dialog shows it: the dimensions one with how many
+ *  rulers the job has, "Include dimensions  (3)" (desktop, two spaces). */
+export function optionLabel(key, label, nDims = 0) {
+  return key === 'dims' && nDims ? `${label}  (${nDims})` : label;
+}
+
+/** The Include dimensions box's hover words (desktop ReportCenterDialog's
+ *  _tip), and what it says when a ruler carries a rate. */
+export function dimsTip(nPriced) {
+  let tip = 'Readings from the Measure tool — 1\'-6", 12\'-10" and the like.\n'
+    + 'They are rulers, not takeoff items: no name, no trade, no price,\n'
+    + 'and the Items panel has never listed one. Reports and exports\n'
+    + 'leave them out. Tick this to list them anyway.';
+  if (nPriced) {
+    tip += `\n\n${nPriced === 1 ? 'One of them carries' : `${nPriced} of them carry`}`
+      + ' a rate per foot, so that cost is left out too.';
+  }
+  return tip;
+}
+
 export async function openReportCenter(project, pageLabel) {
   const floors = distinct(project, 'floor_level');
   const cats = distinct(project, 'category');
   const tl = reportTakeoff(project);
+  // the letterhead's company, from this device's Settings (the desktop's
+  // Material List reads its own)
+  const company = savedCompany();
 
   await D.showDialog(close => {
     const body = D.el('div');
@@ -1015,21 +1097,21 @@ export async function openReportCenter(project, pageLabel) {
       opts.appendChild(l);
     };
     opts.append(floorSel, tradeSel, groupSel);
-    addCheck('notes', 'Notes', true);
-    addCheck('sheets', 'Sheet refs', true);
-    addCheck('mats', 'Materials', true);
-    addCheck('subs', 'Subtotals', true);
-    addCheck('costs', 'Costs ($)', true);
-    addCheck('totalsOnly', 'Totals only', false);
-    // Off, as on the desktop: a Measure reading is a ruler, not takeoff.
-    // The count is on the label — the one place that says how much is left
-    // out.
+    // The Measure rulers: the count is on the label — the one place that
+    // says how much is left out — and the hover says what a priced one
+    // leaves out
     let nDims = 0;
-    for (const [, m] of project.allItems()) if (m.type === DIMENSION_TYPE) nDims += 1;
-    addCheck('dims', `Include dimensions${nDims ? ` (${nDims})` : ''}`, false);
-    checks.dims.parentElement.title = 'Readings from the Measure tool. They are rulers, not '
-      + 'takeoff items: no name, no trade, no price. Reports and exports leave them out; '
-      + 'tick this to list them anyway.';
+    let nPriced = 0;
+    for (const [, m] of project.allItems()) {
+      if (m.type !== DIMENSION_TYPE) continue;
+      nDims += 1;
+      if ((Number(m.unit_cost) || 0) > 0) nPriced += 1;
+    }
+    // The desktop's words, in its order and ticked as it ticks them
+    // (REPORT_OPTIONS: the estimator's decision of 2026-12-05 that the
+    // words match)
+    for (const [key, label, on] of REPORT_OPTIONS) addCheck(key, optionLabel(key, label, nDims), on);
+    checks.dims.parentElement.title = dimsTip(nPriced);
     for (const s of [floorSel, tradeSel, groupSel]) s.addEventListener('change', preview);
     right.appendChild(opts);
 
@@ -1064,7 +1146,7 @@ export async function openReportCenter(project, pageLabel) {
         costs: checks.costs.checked,
         totalsOnly: checks.totalsOnly.checked,
       };
-      lastHtml = buildReportHtml(project, pageLabel, selected, filters, options);
+      lastHtml = buildReportHtml(project, pageLabel, selected, filters, options, company);
       frame.innerHTML = lastHtml;
     }
 
@@ -1145,7 +1227,9 @@ function flattenFor(items, wantType) {
         ...mat,
         type: it.type,
         typeLabel: 'Material',
-        detail: `for ${H.rowName(it)}`,
+        // its item, named on its row: "(material of Floor A)" (desktop
+        // _grouped_html)
+        ofName: H.rowName(it),
         standaloneMat: true,
         materials: [],
       });
@@ -1154,21 +1238,24 @@ function flattenFor(items, wantType) {
   return out;
 }
 
-export function buildReportHtml(project, pageLabel, key, filters, options) {
-  const html = buildReportBody(project, pageLabel, key, filters, options);
+/**
+ * A printed report, whole (desktop ReportCenterDialog._build_html).
+ * `company`: the letterhead's company fields (this device's Settings:
+ * company_name, company_address, company_phone, company_email,
+ * company_license), for the Material List; none, no company lines.
+ */
+export function buildReportHtml(project, pageLabel, key, filters, options, company = null) {
   const model = countingOf(project);
   // The takeoff the reports are of, in the closing band and tables too:
   // another takeoff's work on another version is not this report's to list.
   const listsRow = m => inTakeoffList(m, REPORT_TAKEOFF)
     && (m.type !== DIMENSION_TYPE || listsDims(filters || {}));
+  // the versions line under the filter line, the work not counted after
+  // the body (the desktop's places for them)
   const band = versionsLine(model, pageLabel, listsRow);
   const tail = notCountedHtml(model, pageLabel, listsRow);
-  let out = html;
-  // Function replacers: a sheet number holding '$&' must not be read as a
-  // replacement pattern.
-  if (band) out = out.replace(/(<p class="meta">[\s\S]*?<\/p>)/, hit => hit + band);
-  if (tail) out = out.replace(/<\/div>\s*$/, () => `${tail}</div>`);
-  return out;
+  return buildReportBody(project, pageLabel, key, filters || {}, options || {},
+    { band, tail: tail ? `${H.PRINT_CSS}<div class="rpt">${tail}</div>` : '', company });
 }
 
 /**
@@ -1246,7 +1333,7 @@ export function notCountedHtml(model, pageLabel, listsRow = () => true) {
   return out;
 }
 
-function buildReportBody(project, pageLabel, key, filters, options) {
+function buildReportBody(project, pageLabel, key, filters, options, { band = '', tail = '', company = null } = {}) {
   const md = project.metadata;
   const title = (REPORTS.find(r => r[0] === key) || [])[1] || 'Report';
   const tl = reportTakeoff(project);
@@ -1270,27 +1357,33 @@ function buildReportBody(project, pageLabel, key, filters, options) {
     const rows = options && options.materials === false
       ? all.filter(e => e.costType === 'material').map(e => ({ ...e, materials: [] }))
       : flattenFor(all, 'material');
-    return H.matListHtml(md, rows, options, takeoffName, filtered, plan);
+    // A self-contained sheet: its own letterhead and no "Generated by" --
+    // it goes to the lumber yard; the versions line and the work not
+    // counted after it (desktop _build_html)
+    return H.reportPage('', H.matListHtml(md, rows, takeoffName, filtered, plan, company) + band, tail, false);
   }
 
-  const head = H.docHeader(md, title, SUBTITLES[key], takeoffName);
+  const head = H.docHeader(md, title, SUBTITLES[key],
+    { takeoffName, floor: filters.floor, trade: filters.category, band });
   const items = key === 'mto' ? flattenFor(all, 'material')
     : key === 'labor' ? flattenFor(all, 'labor')
     : all;
 
-  if (!items.length) {
-    return `${head}<p style="color:#6a7480"><i>${takeoffName
-      ? `Nothing in ${H.esc(takeoffName)} matches the current filters.`
-      : 'Nothing matches the current filters.'}</i></p></div>`;
+  let body;
+  if (key === 'windows' || key === 'doors') {
+    const kind = key === 'windows' ? 'window' : 'door';
+    body = H.scheduleHtml(scheduleRows(all, kind), kind, options);
+  } else if (key === 'rollup') {
+    body = H.rollupHtml(items, options, plan);
+  } else {
+    // The promoted lists already hold their materials as rows, so the
+    // nesting pass must not run again over them. The GRAND TOTAL on the
+    // Estimate Summary alone (the estimator's decision of 2026-12-07).
+    const opts = (key === 'mto' || key === 'labor')
+      ? { ...options, materials: false, plan } : { ...options, plan, grand: key === 'estimate' };
+    body = H.groupedHtml(items, opts);
   }
-  if (key === 'windows') return head + H.scheduleHtml(items, 'window');
-  if (key === 'doors') return head + H.scheduleHtml(items, 'door');
-  if (key === 'rollup') return head + H.rollupHtml(items, options, plan);
-  // The promoted lists already hold their materials as rows, so the nesting
-  // pass must not run again over them.
-  const opts = (key === 'mto' || key === 'labor')
-    ? { ...options, materials: false, plan } : { ...options, plan };
-  return head + H.groupedHtml(items, opts);
+  return H.reportPage(head, body, tail);
 }
 
 function printHtml(html, title = 'Takeoff Report') {

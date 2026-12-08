@@ -1336,15 +1336,33 @@ console.log('\n-- a file\'s words in the reports --');
     collectItems(p, lbl, { costType: 'labor' }).map(e => e.name),
   ], [['Wall "A"'], ['Labor wall']]);
   const opts = { groupBy: 'ft', costs: true, notes: true, sheets: true, materials: true, subtotals: true };
+  // ...the same job with plain words where the file's are hostile (the same
+  // floor, trade and cost types, as the reports read them): since v37 the
+  // reports are the desktop's own markup, <b>, <i> and <font> its own, so
+  // "nothing of the file became markup" is: the two reports' tags are the
+  // same tags, one for one
+  const twin = new Project();
+  twin.loadFrom({
+    metadata: { page_labels: ['S1'] }, annotations: {}, pageCount: 1,
+    measurements: { 0: [
+      area('Wall "A"', 100, { cost_type: 'material', unit_cost: 2, floor_level: 'L1 plain', category: 'Trade plain',
+        associated_items: [{ name: 'Studs', cost_type: 'material', qty_per: 1, unit: 'each', unit_cost: 1 }] }),
+      area('Labor wall', 50, { cost_type: 'labor', unit_cost: 3 }),
+    ] },
+  });
+  const tagsOf = html => html.match(/<[^>]*>/g) || [];
   for (const key of ['estimate', 'mto', 'labor', 'rollup', 'matlist']) {
     const html = buildReportHtml(p, lbl, key, {}, opts);
     const classes = [...html.matchAll(/\sclass="([^"]*)"/g)].map(m => m[1]);
-    const odd = classes.filter(c => !/^(?:rpt|sub|meta|n|band|sect|labor|material|floor|cat|sub1|sub2|grand|mat|note|dim|warn|\s)*$/.test(c));
+    const odd = classes.filter(c => !/^(?:ptt-report|rpt|sub|meta|n|band|sect|labor|material|floor|cat|sub1|sub2|grand|mat|note|dim|warn|\s)*$/.test(c));
     eq(`${key}: every class is one of the report's own words`, odd, []);
-    ok(`${key}: nothing of the file became markup (no form, input, img, b or i of its own)`,
-      !/<(?:form|input|img|b|i)\b/i.test(html.replace(/<i>(?:Subtotal|No matching)[^<]*/g, '')),
-      html.slice(0, 600));
-    ok(`${key}: no attribute is closed by the file's words`, !/"><(?:form|img|b)/.test(html) && !/'><img/.test(html));
+    ok(`${key}: no form, input or img anywhere`, !/<(?:form|input|img)\b/i.test(html), html.slice(0, 600));
+    eq(`${key}: nothing of the file became markup (its tags are those of the same job in plain words, one for one)`,
+      tagsOf(html), tagsOf(buildReportHtml(twin, lbl, key, {}, opts)));
+    // (v37: `"><b>` is the desktop's own markup now -- a band's <td ...><b>
+    // -- so the floor's words are looked for as the file wrote them)
+    ok(`${key}: no attribute is closed by the file's words`, !/"><(?:form|img)/.test(html) && !/'><img/.test(html)
+      && !html.includes('L1"><b>') && !html.includes("Trade'<i>"));
   }
   const est = buildReportHtml(p, lbl, 'estimate', {}, opts);
   ok('the words are still there, as words', est.includes('Wall &quot;A&quot;') && est.includes('L1&quot;&gt;&lt;b&gt;'));
@@ -1354,9 +1372,10 @@ console.log('\n-- a file\'s words in the reports --');
   // (an item on no floor and no trade has its "(No Floor Level)" and
   // "(Uncategorized)" bands, as the desktop prints them: the decision of
   // 2026-12-05)
-  eq('groupedHtml draws an odd cost type as material, never as its own text',
-    [...raw.matchAll(/<tr class="([^"]*)"/g)].map(m => m[1]),
-    ['band material', 'band floor', 'band cat', '', 'sect material', 'grand']);
+  ok('groupedHtml draws an odd cost type as material, never as its own text',
+    (raw.match(/&nbsp;&nbsp;(?:LABOR|MATERIAL)&nbsp;&nbsp;/g) || []).join() === '&nbsp;&nbsp;MATERIAL&nbsp;&nbsp;'
+    && /MATERIAL TOTAL: /.test(raw) && !/img|onerror/i.test(raw) && !/\sclass="/.test(raw)
+    && /\(No Floor Level\)/.test(raw) && /\(Uncategorized\)/.test(raw), raw);
   eq('… and costClass / costTypeOf are the two words', [H.costClass('labor'), H.costClass(FORM), Reports.costTypeOf('labor'),
     Reports.costTypeOf(undefined), Reports.costTypeOf(IMG)], ['labor', 'material', 'labor', 'material', 'material']);
 }

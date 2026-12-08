@@ -449,9 +449,11 @@ async function layout(L) {
     const d = document.createElement('div'); d.innerHTML = html;
     const tr = [...d.querySelectorAll('tr')].find(t => /^16d gun nail/.test(t.children[0] && t.children[0].textContent));
     return tr ? [...tr.children].map(c => c.textContent) : null; })()`);
+  // (its cells as the desktop prints them since v37: Item, Total Qty,
+  // Unit, Total $, Line Items)
   ok(`${L.name}: the Quantity Summary charges the job's whole 16d boxes at $50.00 a box, and says the items' share`,
     qs && /at \$50\.00 a box; the items' own lines carry \$[\d,.]+ of it/.test(qs[0]) && qs[2] === 'BOX'
-      && qs[4] === money(Number(qs[1]) * 50), qs);
+      && qs[3] === money(Number(qs[1]) * 50), qs);
   await shot('typed');
 
   // ── 4. real Undos: the job as it was opened ──
