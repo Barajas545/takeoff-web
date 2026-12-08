@@ -9,8 +9,8 @@
 // names ("<job> - House.csv"), the workbook's own title and every sheet's
 // printed header. The counting model stays the whole job's (which drawing a
 // sheet counts from is every takeoff's), and a job with only Main reports,
-// names and writes exactly as v31 did: the same seven reports, the same CSV
-// text, the same workbook BYTES.
+// names and writes exactly as v31 did: the same CSV text, the same workbook
+// BYTES -- and prints the same seven reports as round R5a did (T12c).
 //
 // Every check goes through the real producers: the desktop-made
 // tests/data/two-takeoffs.takeoff (Main renamed House, Deck) opened with
@@ -31,15 +31,15 @@
 //        Center's title and note, the print window's title; a name with '&'
 //        and '<' in it, escaped where it is markup and doubled where Excel
 //        reads '&' as a code; an empty Main said as Main's.
-//   T12c a job with only Main is v31's: all 7 reports (apart from what the
-//        estimator's decision of 2026-12-05 changed: a blank floor's and a
-//        blank trade's bands and totals, the Material List's blank
-//        headings, the Quantity Summary's section totals; the Material
-//        List's Subtotal rows, and the money columns of a report with
-//        nothing priced above nothing), the CSV text, the
-//        workbook bytes (no docProps part), the file names, the Report
-//        Center's title and the print title (v31's own modules, read out of
-//        this repository's history).
+//   T12c a job with only Main is v31's: the CSV text, the workbook bytes
+//        (no docProps part), the file names, the Report Center's title and
+//        the print title (v31's own modules, read out of this repository's
+//        history). Its 7 printed reports were v31's too (apart from the
+//        decision of 2026-12-05 and the two v36 rounds) until round R5a
+//        printed them in the desktop 3.11's own words and markup; REBASED
+//        ONCE there, deliberately: they are now R5a's (R5A, read out of
+//        history the same way), character for character with nothing
+//        taken out or put in order.
 //   T12d the job-wide canary: after a Count this version on a sheet holding
 //        a Deck run, a Delete sheet holding a Deck master (its run promoted),
 //        a canvas delete of a Main run and the Undo of a booking, the desktop
@@ -56,6 +56,8 @@ import { DESKTOP_SRC, haveDesktopSource } from './config.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
 const V31 = 'df6739d';
+// T12c's printed reports, rebased once in round R5a (the desktop 3.11's words)
+const R5A = 'cdd47a21bc4b022eeda6ff0dc6b8727cfbb744f3';
 
 let checks = 0;
 let fails = 0;
@@ -436,6 +438,22 @@ try {
   ok(`v31's modules read out of this repository's history (${V31}) -- this check compares a Main-only job's `
     + 'reports and files with v31\'s; it needs the commit (git fetch --unshallow)', false, String(err.message || err).split('\n')[0]);
 }
+let r5a = null;
+let r5aDir = null;
+try {
+  r5aDir = await mkdtemp(path.join(os.tmpdir(), 'ptt-r5a-outputs-'));
+  const files = execFileSync('git', ['-C', ROOT, 'ls-tree', '-r', '--name-only', R5A, '--', 'js'],
+    { encoding: 'utf-8', windowsHide: true }).split('\n').filter(Boolean);
+  for (const f of files) {
+    const buf = execFileSync('git', ['-C', ROOT, 'show', `${R5A}:${f}`], { windowsHide: true, maxBuffer: 1 << 28 });
+    await mkdir(path.dirname(path.join(r5aDir, f)), { recursive: true });
+    await writeFile(path.join(r5aDir, f), buf);
+  }
+  r5a = await modules(r5aDir);
+} catch (err) {
+  ok(`R5a's modules read out of this repository's history (${R5A}) -- this check compares a Main-only job's `
+    + 'printed reports with R5a\'s; it needs the commit', false, String(err.message || err).split('\n')[0]);
+}
 if (v31) {
   // ...with one MATERIAL item and one of its lines priced (the fixture is
   // priced nowhere): without them no grouped report had a money column, and
@@ -452,106 +470,42 @@ if (v31) {
   };
   const p = await fresh({ edit: pricedMain });
   const pOld = await fresh({ mods: v31, edit: pricedMain });
-  // The estimator's decision of 2026-12-05 (match the desktop) changed three
-  // things v31 printed, and nothing else: a blank floor or trade now has
-  // its band, its Subtotal and its Total ("(No Floor Level)",
-  // "(Uncategorized)") in the grouped reports; the Material List heads a
-  // blank floor or room so ('General' was both blank); and the Quantity
-  // Summary's section totals are its money alone, with the costs shown
-  // (tests/report-center.mjs compares all three with the desktop's own).
-  // Taken out of today's report -- and the section totals out of both --
-  // what is left is v31's, character for character.
-  const BLANK = '\\((?:No Floor Level|Uncategorized)\\)';
-  const decided = { bands: 0, rows: 0, headings: 0 };
-  const undecide = html => html
-    .replace(new RegExp(`<tr class="band (?:floor|cat)"><td colspan="\\d+">(?:&nbsp;)+${BLANK}</td></tr>`, 'g'),
-      () => { decided.bands += 1; return ''; })
-    .replace(new RegExp(`<tr class="sub2"><td colspan="\\d+"><i>Subtotal ${BLANK}: &nbsp;[^<]*</i></td></tr>`
-      + `|<tr class="sub1"><td colspan="\\d+">Total ${BLANK}: &nbsp;[^<]*</td></tr>`, 'g'),
-    () => { decided.rows += 1; return ''; })
-    .replace(/(<th colspan="5" style="background:#005580">)([^<]*)(<\/th>)/g, (m, a, h, b) => {
-      const v31Words = h === '(No Floor Level)  —  (Uncategorized)' ? 'General'
-        : h.replace(/^\(No Floor Level\) {2}— {2}/, '').replace(/ {2}— {2}\(Uncategorized\)$/, '');
-      if (v31Words !== h) decided.headings += 1;
-      return a + v31Words + b;
-    });
-  const noRollupTotals = html => html
-    .replace(/<tr class="sect (?:labor|material)"><td colspan="4">(?:LABOR|MATERIAL) TOTAL: [^<]*<\/td><\/tr>/g, '')
-    .replace(/<tr class="sect (?:labor|material)"><td colspan="5">(?:LABOR|MATERIAL) TOTAL: [^<]*<\/td><\/tr>/g, '');
-  // ...and its first fix round (v36, also matching the desktop): the grouped
-  // reports print a Sub-group band and list each group's rows by name (as
-  // the desktop sorts them), and the Material List prints a floor's rooms
-  // together, under it, its room the trade alone. The order is
-  // tests/report-center.mjs's to check against the desktop's; here the
-  // Sub-group bands come out of today's report and both reports' rows (each
-  // with its lines under it) and the Material List's tables are compared
-  // in one fixed order -- what they say, word for word, is still v31's.
-  const ROWS = /<tr class="">[\s\S]*?<\/tr>(?:<tr class="mat">[\s\S]*?<\/tr>)*/g;
-  const fixed = (key, html) => {
-    if (key === 'matlist') {
-      const at = html.indexOf('<table');
-      const end = html.lastIndexOf('</table>') + '</table>'.length;
-      if (at < 0) return html;
-      const tables = html.slice(at, end).match(/<table[\s\S]*?<\/table>/g);
-      const nails = tables.filter(t => /Nails and screws - /.test(t));
-      const rooms = tables.filter(t => !/Nails and screws - /.test(t)).sort();
-      if (rooms.join('') !== tables.filter(t => !/Nails and screws - /.test(t)).join('')) decided.reordered += 1;
-      return html.slice(0, at) + rooms.concat(nails).join('') + html.slice(end);
-    }
-    if (!['estimate', 'mto', 'labor'].includes(key)) return html;
-    // a run of item rows between two bands or totals, in one fixed order
-    return html.replace(/(?:<tr class="">[\s\S]*?<\/tr>(?:<tr class="mat">[\s\S]*?<\/tr>)*)+/g, run => {
-      const rows = run.match(ROWS);
-      const sorted = rows.slice().sort();
-      if (sorted.join('') !== rows.join('')) decided.reordered += 1;
-      return sorted.join('');
-    });
-  };
-  const noSubBands = html => html.replace(/<tr class="band sub"><td colspan="\d+">(?:&nbsp;)+[^<]*<\/td><\/tr>/g,
-    () => { decided.subBands += 1; return ''; });
-  // ...and its second round (v36, matching the desktop again): the Material
-  // List prints no Subtotal row under a room (taken out of v31's), and a
-  // grouped report with nothing priced above nothing prints no Unit Cost and
-  // Total columns (desktop inc_costs) -- v31's with the costs unticked,
-  // which on such a job is v31's report without those two columns
-  const noListSubtotals = html => html.replace(/<tr class="sub2"><td colspan="5"><i>Subtotal: &nbsp;[^<]*<\/i><\/td><\/tr>/g,
-    () => { decided.listSubtotals += 1; return ''; });
-  decided.reordered = 0;
-  decided.subBands = 0;
-  decided.listSubtotals = 0;
-  decided.noCostColumns = 0;
-  decided.priced = 0;
+  // The seven printed reports. Until round R5a they were v31's here,
+  // character for character, apart from what the estimator's decision of
+  // 2026-12-05 and the two v36 rounds changed (blank bands and totals, the
+  // Material List's headings and Subtotal rows, Sub-group bands, row order,
+  // money columns of a report with nothing priced) -- each taken out of the
+  // two reports before they were compared. R5a (PLAN.md R5, the user's
+  // decisions of 2026-12-07) prints every report in the desktop 3.11's own
+  // words and markup, which tests/report-center.mjs holds to
+  // ReportCenterDialog._build_html's byte for byte; no report is v31's any
+  // more. REBASED ONCE, there, deliberately: a Main-only job now prints
+  // R5a's reports (its own modules, read out of this repository's history),
+  // character for character, with NOTHING taken out or put in order -- no
+  // band, row, heading, column or table -- which holds more than the check
+  // it replaces.
+  const pR5 = r5a ? await fresh({ mods: r5a, edit: pricedMain }) : null;
   let same = 0;
-  for (const filters of FILTERS) {
+  let blank = 0;
+  let priced = 0;
+  for (const filters of r5a ? FILTERS : []) {
     for (const key of KEYS7) {
-      let now = fixed(key, noSubBands(undecide(M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS))));
-      const grouped = ['estimate', 'mto', 'labor'].includes(key);
-      // 'nothing priced above nothing' decided by v31's own report of the
-      // job (no money above $0.00 in it), never by this version's output:
-      // read off the output, a report that dropped its money columns
-      // would have decided its own comparison
-      const v31Costs = v31.buildReportHtml(pOld, labelOf(pOld), key, filters, OPTIONS);
-      const noCosts = grouped && !/\$(?!0\.00(?!\d))[\d,]+\.\d\d/.test(v31Costs.replace(/<[^>]*>/g, ' '));
-      if (noCosts) decided.noCostColumns += 1;
-      else if (grouped) decided.priced += 1;
-      let then = fixed(key, noCosts ? v31.buildReportHtml(pOld, labelOf(pOld), key, filters, { ...OPTIONS, costs: false })
-        : v31Costs);
-      if (key === 'matlist') then = noListSubtotals(then);
-      if (key === 'rollup') { now = noRollupTotals(now); then = noRollupTotals(then); }
-      if (eq(`Main-only ${key}${filters.includeDims ? ', dimensions included' : ''}: v31's report, character for character `
-        + '(apart from the decision of 2026-12-05)', now, then)) same += 1;
+      const now = M.buildReportHtml(p, labelOf(p), key, filters, OPTIONS);
+      const then = r5a.buildReportHtml(pR5, labelOf(pR5), key, filters, OPTIONS);
+      // what the job is a case of, read off R5a's report, never this one's
+      if (/\((?:No Floor Level|Uncategorized)\)/.test(then)) blank += 1;
+      if (['estimate', 'mto', 'labor'].includes(key)
+        && /\$(?!0\.00(?!\d))[\d,]+\.\d\d/.test(then.replace(/<[^>]*>/g, ' '))) priced += 1;
+      if (eq(`Main-only ${key}${filters.includeDims ? ', dimensions included' : ''}: R5a's report, character `
+        + 'for character (rebased once from v31\'s in round R5a)', now, then)) same += 1;
     }
   }
-  log(`   (${same} of ${KEYS7.length * FILTERS.length} reports equal v31's, apart from the decision of 2026-12-05;`
-    + ` ${decided.reordered} runs of rows or tables put in one order, ${decided.subBands} Sub-group bands taken out,`
-    + ` ${decided.listSubtotals} Material List Subtotal rows taken out of v31's, ${decided.noCostColumns} reports`
-    + ' with nothing priced compared with v31\'s without the money columns)');
-  // the job is the case: it has items on no floor and no trade, so the
-  // decision's bands, rows and headings were there to take out
-  ok('...this job prints the decision\'s blank bands, Subtotal and Total rows and Material List headings',
-    decided.bands > 0 && decided.rows > 0 && decided.headings > 0, JSON.stringify(decided));
-  ok('...and grouped reports with money in them, compared with v31\'s money columns and cells',
-    decided.priced > 0, JSON.stringify(decided));
+  log(`   (${same} of ${KEYS7.length * FILTERS.length} reports equal R5a's, nothing taken out; ${blank} of them`
+    + ` with a blank floor's or trade's band, ${priced} grouped reports with money in them)`);
+  // the job is the case: it has items on no floor and no trade, and money
+  ok('...this job prints the blank floor\'s and trade\'s bands', blank > 0, String(blank));
+  ok('...and grouped reports with money in them, compared with R5a\'s money columns and cells', priced > 0,
+    String(priced));
   const csv = await exported(M, p, 'csv');
   const csvOld = await exported(v31, pOld, 'csv');
   eq('Main-only: the CSV\'s name and text are v31\'s', [csv.name, text(csv.bytes)], [csvOld.name, text(csvOld.bytes)]);
@@ -576,6 +530,7 @@ if (v31) {
       await alertSaid(() => v31.exportWorkbook(pEOld, labelOf(pEOld), {}))]);
 }
 if (v31Dir) await rm(v31Dir, { recursive: true, force: true });
+if (r5aDir) await rm(r5aDir, { recursive: true, force: true });
 
 // ═══ T12d: the job-wide canary ═══════════════════════════════════════════
 //
@@ -698,5 +653,5 @@ if (!(await haveDesktopSource())) {
 
 log(fails ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- every report, table and export is Main's and says so, and a job with only `
-    + 'Main reports and writes as v31');
+    + 'Main writes as v31 and prints as R5a');
 process.exit(fails ? 1 : 0);
