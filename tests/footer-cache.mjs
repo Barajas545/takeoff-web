@@ -31,6 +31,11 @@
 //      the lines filed there under items it does not list, boxed by the
 //      job's plan -- asked no more for a filter, the footer the one a panel
 //      asking every time shows, and the money the filtered Estimate's.
+//   7. (section 6, v37 R6b review) inside a work area: going in with no
+//      edit between, and a panel opened inside, the footer is the area's
+//      Estimate GRAND TOTAL to the cent (its nails pooled over the area),
+//      also under a floor filter; its line and hover name the area, never
+//      "Whole job" or the takeoff.
 //
 // The nail lines carry a catalog code (GN16D), so two names of the nail at
 // one box price are one nail and pool, as the job's comments below say.
@@ -348,6 +353,174 @@ ok('...whole job $90 (3,000 nails, two boxes); under Level 2: Wall Y and the 2,0
   + 'two boxes -- $90, not Wall Y\'s one box ($45); under Level 1: Wall X and all it carries -- $45',
 f0.endsWith('$90') && f2.startsWith('1 items') && f2.endsWith('$90') && f1.startsWith('1 items') && f1.endsWith('$45'),
 JSON.stringify([f0, f2, f1]));
+
+// ── 6. inside a work area (v37 R6b review): the area's money, named so ───
+// Inside a work area the footer is the area's own report (desktop
+// _open_report(area_id): its store, its counted test, its nails boxed over
+// its own lines). The job is the case: Kitchen's two names of one 16d nail
+// at one box price pool into ONE box over Kitchen alone, while over the
+// whole takeoff the name "16d gun nail" has two prices (Stairs pays $60),
+// so the whole takeoff's plan boxes them apart. A footer that keeps the
+// whole takeoff's plan on the way in (no edit between: the plan's key must
+// hold the area), or that totals the area's items with the whole
+// takeoff's plan, says other money than the area's Estimate. Under a floor
+// filter the footer adds the lines filed on that floor under the AREA's
+// unlisted items (Kitchen wall files a line on Level 1), never those of
+// work outside it (Deck's), exactly as the area's Estimate filtered to
+// Level 1 does (the estimator's decision of 2026-12-07, Q4). Every figure
+// is compared to the cent: the money handed to the footer and the GRAND
+// TOTAL printed. And the words: "Work area Kitchen", never "Whole job" or
+// the takeoff's name over the area's money.
+log('\n-- 6. inside a work area: the area\'s report\'s GRAND TOTAL to the cent, and its name --');
+{
+  const { areaReportName } = await import('../js/core/work-areas.js');
+  let lastCost = null;
+  const recFootMoney = (...a) => { lastCost = R.footMoney(...a); return lastCost; };
+  // eslint-disable-next-line no-new-func
+  const updateFootA = new Function('reportQty', 'unitTotals', 'footMoney', 'pyFixed', 'moneyShows',
+    `${ITEMS.slice(m0 + 1, m1 + 2)}\nreturn function ${span('  _updateFoot(pairs, wholeJob = false) {')};`)(
+    reportQty, unitTotals, recFootMoney, pyFixed, moneyShows);
+  // eslint-disable-next-line no-new-func
+  const footPlanNowA = new Function('poolPlanOf', `return function ${span('  _footPlanNow() {')};`)(R.poolPlanOf);
+  // eslint-disable-next-line no-new-func
+  const footProjectA = new Function('workAreaReport', `return function ${span('  _footProject() {')};`)(R.workAreaReport);
+  const hasName = ITEMS.includes('  _footAreaName(aid) {');
+  ok('the footer names the area it totals (items-panel.js _footAreaName)', hasName);
+  // eslint-disable-next-line no-new-func
+  const footAreaNameA = hasName ? new Function('areaReportName', `return function ${span('  _footAreaName(aid) {')};`)(areaReportName)
+    : undefined;
+  const JOINT = { name: 'Joist', qty: 10, qty_mode: 'total', unit: 'LF', unit_cost: 2, cost_type: 'material' };
+  const areaItem = (name, floor, mats, wa, more = {}) => item(name, mats,
+    { floor_level: floor, ...(wa ? { work_area: wa } : {}), ...more });
+  const AREAS = [
+    { area_id: 'wa-k', label: 'Kitchen', page: 0, list_id: '', color: [0.2, 0.6, 0.9], points: [[0, 0], [500, 0], [500, 500], [0, 500]] },
+    { area_id: 'wa-s', label: 'Stairs', page: 0, list_id: '', color: [0.9, 0.3, 0.1], points: [[0, 0], [400, 0], [400, 400], [0, 400]] }];
+  const AJOB = { 0: [
+    areaItem('Kitchen floor', 'Level 1', [nails('16d gun nail', 1000, 45), { ...JOINT }], 'wa-k'),
+    // Kitchen wall, on Level 2, files its blocking on Level 1
+    areaItem('Kitchen wall', 'Level 2', [nails('Yard 16d', 1000, 45),
+      { name: 'Blocking', qty: 7, qty_mode: 'total', unit: 'EA', unit_cost: 3.15, cost_type: 'material', floor_level: 'Level 1' }], 'wa-k'),
+    areaItem('Stairs', 'Level 1', [nails('16d gun nail', 400, 60)], 'wa-s'),
+    // outside every area: Deck on Level 2 files a post on Level 1
+    areaItem('Deck', 'Level 2', [nails('16d gun nail', 2400, 45),
+      { name: 'Post', qty: 2, qty_mode: 'total', unit: 'EA', unit_cost: 31.4, cost_type: 'material', floor_level: 'Level 1' }], null),
+  ] };
+  const openA = (md = {}) => {
+    const p = new Project();
+    p.loadFrom({ metadata: { project_name: 'Area job', page_labels: ['S1'], dpi: 150, work_areas: structuredClone(AREAS), ...md },
+      measurements: structuredClone(AJOB), annotations: {}, pageCount: 1 });
+    return p;
+  };
+  const areaPanel = (P, tl = null) => ({
+    project: P, footEl: { textContent: '', title: '' }, _tl: tl, costFilter: 'all', floorFilter: null, groupFilter: null,
+    _counts: new Map(), _counted: (pg, m) => m,
+    _filtering() { return this.costFilter !== 'all' || this.floorFilter !== null || this.groupFilter !== null; },
+    _footPlanNow: footPlanNowA, _footProject: footProjectA, _footAreaName: footAreaNameA,
+    aid: '', _workAreaScope() { return this.aid; },
+    _waInfo: new Map(AREAS.map(a => [a.area_id, [a.area_id, a.label, 'S1', 0, a.color]])),
+    refresh() {
+      const p = this.project;
+      this._model = new CountingModel({ metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount });
+      // what the list lists: inside an area its items alone (in_listing),
+      // and under a floor filter that floor's
+      const pairs = [];
+      for (const k of Object.keys(p.measurements)) {
+        for (const m of p.measurements[k]) {
+          if (EXCLUDED.has(m.type) || m.group_child) continue;
+          if (m.takeoff_list) continue;
+          if (this.aid && m.work_area !== this.aid) continue;
+          if (this.floorFilter !== null && (m.floor_level || '') !== this.floorFilter) continue;
+          pairs.push([Number(k), m]);
+        }
+      }
+      this._counts = new Map(pairs.map(([pg, m]) => [m, this._model.itemCountsTowards(pg, m)]));
+      lastCost = null;
+      updateFootA.call(this, pairs, false);
+      this.cost = lastCost;
+      this.pairs = pairs;
+    },
+  });
+  // the GRAND TOTAL an Estimate prints, to the cent
+  const grandOf = html => {
+    const g = html.slice(html.lastIndexOf('GRAND TOTAL'));
+    const d = (g.match(/\$-?[\d,]+\.\d\d/) || [])[0];
+    return d ? Number(d.replace(/[$,]/g, '')) : null;
+  };
+  const OPTS = { groupBy: 'ft', notes: false, sheets: false, materials: true, subtotals: true, costs: true, totalsOnly: false };
+  const est = (p, floor = null) => grandOf(R.buildReportHtml(p, () => 'S1', 'estimate',
+    { floor, category: null, includeDims: false }, OPTS));
+  const cents = v => Math.round(v * 100);
+  const P = openA();
+  const kRep = R.workAreaReport(P, 'wa-k', 'Kitchen');
+  const kGrand = est(kRep);
+  const kL1 = est(kRep, 'Level 1');
+  const wholeGrand = est(P);
+  // the job is the case
+  const kItems = P.measurements[0].filter(m => m.work_area === 'wa-k');
+  const withWholePlan = R.footMoney(P, kItems, { plan: R.poolPlanOf(P) });
+  ok('the job is the case: Kitchen\'s items boxed by the whole takeoff\'s plan cost other money than Kitchen\'s Estimate',
+    kGrand !== null && cents(withWholePlan) !== cents(kGrand), `${withWholePlan} vs ${kGrand}`);
+  ok('...and under Level 1, Kitchen\'s Estimate counts Kitchen wall\'s blocking filed there and not Deck\'s post',
+    kL1 !== null && cents(est(P, 'Level 1')) !== cents(kL1)
+    && R.buildReportHtml(kRep, () => 'S1', 'estimate', { floor: 'Level 1', category: null }, OPTS).includes('Blocking')
+    && !R.buildReportHtml(kRep, () => 'S1', 'estimate', { floor: 'Level 1', category: null }, OPTS).includes('Post'),
+    `${kL1} / ${est(P, 'Level 1')}`);
+  const A = areaPanel(P);
+  A.refresh();
+  ok('outside: the whole takeoff\'s Estimate GRAND TOTAL, to the cent, with no area named',
+    A.cost !== null && cents(A.cost) === cents(wholeGrand) && !/Work area/.test(A.footEl.textContent + A.footEl.title),
+    `${A.cost} vs ${wholeGrand}: "${A.footEl.textContent}" / "${A.footEl.title}"`);
+  A.aid = 'wa-k';
+  A.refresh();                                                   // in, with no edit between
+  ok('into Kitchen with no edit between: the footer is Kitchen\'s Estimate GRAND TOTAL to the cent',
+    A.cost !== null && cents(A.cost) === cents(kGrand), `${A.cost} vs ${kGrand}: "${A.footEl.textContent}"`);
+  ok('...and its line names Kitchen ("Work area Kitchen: …"), never "Whole job"',
+    A.footEl.textContent.startsWith('Work area Kitchen: 2 items') && !/Whole job/.test(A.footEl.textContent),
+    A.footEl.textContent);
+  ok('...its hover says these are Kitchen\'s totals alone, its own report\'s GRAND TOTAL, the rest of the job not in them',
+    A.footEl.title === 'Totals of Work area Kitchen alone — the GRAND TOTAL of its own report (Report on the area bar). '
+      + 'The rest of the job is not in them.', A.footEl.title);
+  const B = areaPanel(P);
+  B.aid = 'wa-k';
+  B.refresh();
+  ok('a fresh panel opened inside Kitchen: the same money, to the cent',
+    B.cost !== null && cents(B.cost) === cents(kGrand) && B.footEl.textContent === A.footEl.textContent,
+    `${B.cost} vs ${kGrand}`);
+  A.floorFilter = 'Level 1';
+  A.refresh();
+  ok('Kitchen under Level 1: the footer is Kitchen\'s Estimate on Level 1 GRAND TOTAL to the cent (Kitchen wall\'s '
+    + 'blocking in, Deck\'s post out)', A.cost !== null && cents(A.cost) === cents(kL1),
+  `${A.cost} vs ${kL1}: "${A.footEl.textContent}"`);
+  ok('...said as filtered, and still Kitchen\'s', A.footEl.textContent.startsWith('Work area Kitchen, filtered: 1 items'),
+    A.footEl.textContent);
+  ok('...its hover: Kitchen\'s totals, then the floor filter\'s words',
+    A.footEl.title.startsWith('Totals of Work area Kitchen alone') && A.footEl.title.includes('\nWith a floor or group filter on'),
+    A.footEl.title);
+  A.floorFilter = null;
+  A.aid = '';
+  A.refresh();
+  ok('leaving: the whole takeoff\'s money again, and no word of the area left in the line or its hover',
+    cents(A.cost) === cents(wholeGrand) && !/Work area|Kitchen/.test(A.footEl.textContent + A.footEl.title),
+    `${A.cost}: "${A.footEl.textContent}" / "${A.footEl.title}"`);
+  // a job of several takeoffs: the area's report is "House · Work area
+  // Kitchen", and the footer neither calls it "House only" nor says the
+  // money is the takeoff's
+  {
+    const T = openA({ takeoff_main_label: 'House', takeoff_lists: [{ list_id: 'tl-deck0001', label: 'Deck' }] });
+    T.measurements[0].push(item('Deck boards', [], { takeoff_list: 'tl-deck0001' }));
+    const C = areaPanel(T, { label: 'House', others: [['tl-deck0001', 'Deck', 1]], words: 'Deck (1 item)' });
+    C.aid = 'wa-k';
+    C.refresh();
+    const tGrand = est(R.workAreaReport(T, 'wa-k', 'Kitchen'));
+    ok('several takeoffs, in Kitchen: the line is "House · Work area Kitchen: …", the money its report\'s to the cent',
+      C.footEl.textContent.startsWith('House · Work area Kitchen: 2 items') && cents(C.cost) === cents(tGrand)
+      && !/House only/.test(C.footEl.textContent), `${C.footEl.textContent} / ${tGrand}`);
+    ok('...and its hover never calls the area\'s money the takeoff\'s',
+      C.footEl.title === 'Totals of House · Work area Kitchen alone — the GRAND TOTAL of its own report (Report on the area '
+        + 'bar). The rest of House and Deck (1 item) are not in them.' && !/Totals of the takeoff/.test(C.footEl.title),
+      C.footEl.title);
+  }
+}
 
 if (fails) {
   console.log(`\n${fails} of ${checks} checks FAILED`);

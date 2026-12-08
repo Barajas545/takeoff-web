@@ -35,7 +35,7 @@ import { pyFixed } from '../core/pyformat.js';
 import { isApplied, isLaborCost } from '../core/framing-lines.js';
 import { footMoney, poolPlanOf, filterPasses, workAreaReport } from './reports.js';
 import {
-  areaRowText, areaComboRgb, areaChipRgb, areaChipTip, emptyAreaWords, workAreaOf,
+  areaRowText, areaComboRgb, areaChipRgb, areaChipTip, emptyAreaWords, workAreaOf, areaReportName,
 } from '../core/work-areas.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
@@ -1453,6 +1453,14 @@ export class ItemsPanel extends EventTarget {
     return workAreaReport(this.project, aid, row ? row[1] : '');
   }
 
+  /** The name of the work area he is in, as its own report is titled
+   *  ("Work area Kitchen"; "House · Work area Kitchen" in a job of several
+   *  takeoffs): what the footer's money is of, inside it. */
+  _footAreaName(aid) {
+    const row = this._waInfo.get(aid);
+    return areaReportName(row ? row[1] : aid, this._tl ? this._tl.label : null);
+  }
+
   _updateFoot(pairs, wholeJob = false) {
     if (!this.footEl) return;
     // What the filters make of the money, in his words, for the hover text
@@ -1507,9 +1515,17 @@ export class ItemsPanel extends EventTarget {
     // always, and the line says which (this._tl, the rebuild's; none with
     // Main alone, where the words are as they were).
     const tl = this._tl || null;
-    const lead = tl
-      ? `${tl.label} only${!wholeJob ? '' : this._filtering() ? ', all sheets, filtered' : ', all sheets'}: `
-      : !wholeJob ? '' : this._filtering() ? 'Whole job, filtered: ' : 'Whole job: ';
+    // Inside a work area the money is the AREA's alone (_footProject: its
+    // own report's GRAND TOTAL), and the line names the area, whatever the
+    // SHEET chip: neither "Whole job" nor the takeoff's name may stand over
+    // it. (The desktop has no money footer: these words are the iPad's.)
+    const aid = this._workAreaScope();
+    const areaName = aid ? this._footAreaName(aid) : '';
+    const lead = areaName
+      ? `${areaName}${this._filtering() ? ', filtered' : ''}: `
+      : tl
+        ? `${tl.label} only${!wholeJob ? '' : this._filtering() ? ', all sheets, filtered' : ', all sheets'}: `
+        : !wholeJob ? '' : this._filtering() ? 'Whole job, filtered: ' : 'Whole job: ';
     // Only what COUNTS is totalled: an item on a drawing its sheet is not
     // counted from is in no total, here or in any report. How many were left
     // out is said beside the total, so the two can be checked.
@@ -1552,11 +1568,16 @@ export class ItemsPanel extends EventTarget {
       ? `${left} item${left === 1 ? ' is' : 's are'} taken off on a drawing ${left === 1 ? 'its sheet does' : 'their sheets do'} not count from — marked NOT COUNTED above, and in no total.`
       : '', filterNote].filter(Boolean).join('\n');
     const one = !!tl && tl.others.length === 1;
-    this.footEl.title = tl
-      ? `Totals of the takeoff ${tl.label} only — ${tl.words} ${one ? 'is' : 'are'} not in them; `
-        + `the desktop app works on ${one ? 'it' : 'them'}.${why ? `\n${why}` : ''}`
-      : why;
-    this._footSaidTakeoffs = !!tl;
+    this.footEl.title = areaName
+      ? `Totals of ${areaName} alone — the GRAND TOTAL of its own report (Report on the area bar). `
+        + `${tl ? `The rest of ${tl.label} and ${tl.words} are` : 'The rest of the job is'} not in them.`
+        + `${why ? `\n${why}` : ''}`
+      : tl
+        ? `Totals of the takeoff ${tl.label} only — ${tl.words} ${one ? 'is' : 'are'} not in them; `
+          + `the desktop app works on ${one ? 'it' : 'them'}.${why ? `\n${why}` : ''}`
+        : why;
+    // (a title wholly the footer's own, taken down whole when it empties)
+    this._footSaidTakeoffs = !!tl || !!areaName;
     this._footSaidNote = filterNote;
   }
 }
