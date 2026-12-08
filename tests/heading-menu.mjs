@@ -2126,6 +2126,75 @@ function snapshotHolds(truth, snap) {
   return { ok: noLift(truth) === noLift(snap) && same, extra };
 }
 
+// ═══ 8b. the footer under the list's filters, through the panel ══════════
+// v37 round R4 (the estimator's decision of 2026-12-07): with a floor or
+// group filter on, the money under the list is the Estimate filtered to
+// that floor and trade -- the lines filed there under items not listed
+// count too. Driven here by the Floor and Group boxes themselves (a real
+// ItemsPanel on stand-in elements, its own refresh and filters): the
+// scout's job says $187 under L1, where the one item listed is $135 of its
+// own (report-center checks $187.00 against the desktop's own Report
+// Center); a floor and group no item is on, with lines filed there, says
+// "0 items" and their money; LAB keeps the listed items' money, and the
+// hover text says what each is.
+log('\n-- 8b. the footer under the Floor and Group boxes --');
+{
+  const area = (name, floor, cat, uc, mats, ct = 'material') => ({ type: 'area', name, label: name, floor_level: floor,
+    category: cat, cost_type: ct, value: 100, ppf: 10, visible: true, unit_cost: uc,
+    points: [[0, 0], [100, 0], [100, 100], [0, 100]], associated_items: mats });
+  const ln = (name, qty, unit, uc, more = {}) => ({ name, qty, qty_mode: 'total', unit, unit_cost: uc, cost_type: 'material', ...more });
+  const nl = more => ({ name: '16d', qty: 1000, qty_mode: 'total', unit: 'EA', box_of: 2500, unit_cost: 0.018,
+    cost_type: 'material', framing_gen: true, ...more });
+  const FJOB = { 0: [
+    area('A on L1', 'L1', 'Framing', 1.0, [ln('joist A', 10, 'LF', 2.0), ln('A line on L2', 5, 'LF', 3.0, { floor_level: 'L2' })]),
+    area('B on L2', 'L2', 'Framing', 1.0, [ln('B line on L1', 7, 'LF', 1.0, { floor_level: 'L1' }), nl({ floor_level: 'L1' })]),
+    area('C on L2', 'L2', 'Hardware', 0.5, []),
+    area('D crew', 'L1', 'Framing', 2.0, [ln('Crew line', 1, 'EA', 10.0, { cost_type: 'labor' })], 'labor'),
+  ] };
+  const p = new Project();
+  p.loadFrom({ metadata: { project_name: 'Footer filters', page_labels: ['X1.0'], dpi: 150 },
+    measurements: structuredClone(FJOB), annotations: {}, pageCount: 1 });
+  const r = panelRig({ project: p });
+  const choose = (el, v) => { el.value = v === null ? '\x00ALL' : v; r.doc.dispatch(el, 'change'); };
+  const foot = () => [r.panel.footEl.textContent, r.panel.footEl.title];
+  const NOTE = 'With a floor or group filter on, this is the money of the Estimate Summary filtered '
+    + 'to the same floor and trade: it also counts the lines filed on this floor or group under items that are not listed.';
+  try {
+    r.panel.refresh();
+    eq('nothing filtered: the whole list\'s money, no note', foot(), ['4 items   ·   400 sq ft   ·   $547', '']);
+    choose(r.panel.floorFilterEl, 'L1');
+    eq('the Floor box on L1: A and D listed, B\'s line and nails filed on L1 counted too -- the Estimate under L1',
+      [r.rows().length, ...foot()], [2, '2 items   ·   200 sq ft   ·   $397', NOTE]);
+    choose(r.panel.groupFilterEl, 'Hardware');
+    eq('...and the Group box on Hardware: nothing listed, nothing filed there -- the footer says nothing', foot(), ['', '']);
+    choose(r.panel.floorFilterEl, null);
+    eq('the Group box alone on Hardware: C listed, its own money', foot(), ['1 items   ·   100 sq ft   ·   $50', NOTE]);
+    choose(r.panel.groupFilterEl, null);
+    eq('both boxes back on All: the whole list, the note gone', foot(), ['4 items   ·   400 sq ft   ·   $547', '']);
+    r.panel.costFilter = 'labor';
+    choose(r.panel.floorFilterEl, 'L1');
+    ok('LAB with L1: D alone and what it carries -- no line of another item added, and the LAB note',
+      foot()[0] === '1 items   ·   100 sq ft   ·   $210' && foot()[1].startsWith('With LAB on, this is the money of the labor items listed'),
+      JSON.stringify(foot()));
+  } finally {
+    r.restore();
+  }
+  // the scout's own job, alone: $187 under L1 where the listed item is $135
+  const q = new Project();
+  q.loadFrom({ metadata: { project_name: 'Scout job', page_labels: ['X1.0'], dpi: 150 },
+    measurements: { 0: structuredClone(FJOB[0].slice(0, 2)) }, annotations: {}, pageCount: 1 });
+  const s = panelRig({ project: q });
+  try {
+    s.panel.refresh();
+    s.panel.floorFilterEl.value = 'L1';
+    s.doc.dispatch(s.panel.floorFilterEl, 'change');
+    eq('the scout\'s job under L1: $187 (the Estimate\'s, both programs), not A\'s own $135',
+      [s.rows().length, s.panel.footEl.textContent], [1, '1 items   ·   100 sq ft   ·   $187']);
+  } finally {
+    s.restore();
+  }
+}
+
 // ═══ 9. live ═════════════════════════════════════════════════════════════
 let live = 'skipped: no PTT_DESKTOP_SRC';
 if (!(await haveDesktopSource())) {

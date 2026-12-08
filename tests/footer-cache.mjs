@@ -27,6 +27,10 @@
 //      so does a panel keeping one -- the checks above hand it the plan the
 //      job would give anyway, which a footMoney ignoring the plan (asking
 //      the whole job again on every refresh) would pass.
+//   6. (section 5, v37 round R4) a floor or group filter: the footer adds
+//      the lines filed there under items it does not list, boxed by the
+//      job's plan -- asked no more for a filter, the footer the one a panel
+//      asking every time shows, and the money the filtered Estimate's.
 //
 // The nail lines carry a catalog code (GN16D), so two names of the nail at
 // one box price are one nail and pool, as the job's comments below say.
@@ -77,7 +81,7 @@ const exLine = ITEMS.split('\n').find(l => l.startsWith('const EXCLUDED = new Se
 const EXCLUDED = new Function(`return ${exLine.slice(exLine.indexOf('new Set'), exLine.lastIndexOf(';'))};`)();
 ok('the footer hands footMoney the plan it keeps (items-panel.js)',
   ITEMS.includes('    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),\n')
-  && ITEMS.includes("import { footMoney, poolPlanOf } from './reports.js';\n"));
+  && ITEMS.includes("import { footMoney, poolPlanOf, filterPasses } from './reports.js';\n"));
 
 /** A panel as the Items panel is, over `project`: refresh() makes the
  *  rebuild's model and totals what it lists (every item; no filter takes
@@ -286,6 +290,57 @@ G.refresh();
 ok('a panel keeping another plan: its footer says that plan\'s money ($90), not the job\'s ($45)',
   F.footEl.textContent.includes('$90') && G.footEl.textContent.includes('$45'),
   `"${F.footEl.textContent}" vs "${G.footEl.textContent}"`);
+
+// ── 5. the list's filters are not part of the plan (v37, round R4) ──────
+// Under a floor or group filter the footer adds the lines filed there under
+// items it does not list (the Estimate filtered the same way, the
+// estimator's decision of 2026-12-07) -- boxed by the JOB's plan, as every
+// report boxes them, whatever the list shows. So a filter on or off asks
+// the plan no more than an idle refresh does, and the footer under it is
+// the one a panel asking every time shows. The job: Wall X on Level 1 files
+// its nails on Level 2, where Wall Y is -- one nail at one price, pooled by
+// the job's plan: 2,000 + 1,000 nails, two boxes ($90) under Level 2, where
+// the listed Wall Y alone would buy one ($45).
+log('\n-- 5. a floor or group filter: the plan is still the job\'s, asked once --');
+const FL = new Project();
+FL.loadFrom({ metadata: { project_name: 'Two floors', page_labels: ['S1'], dpi: 150 },
+  measurements: { 0: [item('Wall X', [nails('16d gun nail', 2000, 45, { floor_level: 'Level 2' })]),
+    item('Wall Y', [nails('Yard 16d', 1000, 45)], { floor_level: 'Level 2' })] }, annotations: {}, pageCount: 1 });
+const FA = panel(FL);
+const FB = panel(FL, false);
+asked = 0;
+const filtered = (fl, gr) => {
+  for (const x of [FA, FB]) { x.floorFilter = fl; x.groupFilter = gr; }
+  // (the stand-in panel lists what the filters let through, by the
+  // harness's own rule: this job's floors and groups are plain words)
+  for (const x of [FA, FB]) {
+    x.refresh = function refresh() {
+      const p = this.project;
+      this._model = new CountingModel({ metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount });
+      const pairs = p.measurements[0].map(m => [0, m])
+        .filter(([, m]) => (this.floorFilter === null || m.floor_level === this.floorFilter)
+          && (this.groupFilter === null || m.category === this.groupFilter));
+      this._counts = new Map(pairs.map(([pg, m]) => [m, this._model.itemCountsTowards(pg, m)]));
+      updateFoot.call(this, pairs, false);
+    };
+    x.refresh();
+  }
+  ok(`floor ${JSON.stringify(fl)} group ${JSON.stringify(gr)}: the footer reads as a panel that asks every time`,
+    FA.footEl.textContent === FB.footEl.textContent && FA.footEl.title === FB.footEl.title,
+    `"${FA.footEl.textContent}" vs "${FB.footEl.textContent}"`);
+  return FA.footEl.textContent;
+};
+const f0 = filtered(null, null);
+const f2 = filtered('Level 2', null);
+const f1 = filtered('Level 1', null);
+filtered('Level 2', 'Framing');
+filtered(null, 'Framing');
+filtered(null, null);
+ok('six refreshes through floor and group filters: the plan asked once', asked === 1, `${asked} times`);
+ok('...whole job $90 (3,000 nails, two boxes); under Level 2: Wall Y and the 2,000 nails Wall X files there, '
+  + 'two boxes -- $90, not Wall Y\'s one box ($45); under Level 1: Wall X and all it carries -- $45',
+f0.endsWith('$90') && f2.startsWith('1 items') && f2.endsWith('$90') && f1.startsWith('1 items') && f1.endsWith('$45'),
+JSON.stringify([f0, f2, f1]));
 
 if (fails) {
   console.log(`\n${fails} of ${checks} checks FAILED`);

@@ -113,6 +113,15 @@
 //      never "$-0"); a money cell never "$-0.00", and a report whose only
 //      money rounds to nothing with no money columns -- every report, floor,
 //      trade and tick against the desktop's;
+//  18. (v37, the estimator's decision of 2026-12-07) the Items list's
+//      footer under its floor and group filters == the Estimate filtered
+//      to the same floor and trade, to the cent, == the desktop's: the
+//      scout's job ($187.00, where the listed item alone is $135.00), a
+//      floor and group that list nothing while lines are filed there
+//      ("0 items · $..."), one where nothing is at all, floors whose end
+//      characters only Python's strip() or only JS's trim() takes, and the
+//      first two jobs; the footer's words and hover text; LAB stays the
+//      listed items' money, said so;
 //  on every job, every grouped report's rows and the lines under them --
 //  name, quantity, unit, Rate and Total cells as printed -- and the
 //  Material List: no Subtotal row under a room (the desktop has none),
@@ -692,7 +701,7 @@ const PANEL_EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 're
   const ITEMS_SRC = (await readFile(path.join(here, '..', 'js/ui/items-panel.js'), 'utf-8')).replace(/\r\n/g, '\n');
   ok('the Items footer\'s money is reports.js footMoney over its job',
     ITEMS_SRC.includes('    const cost = footMoney(this.project, items, { model: this._model, plan: this._footPlanNow(),\n')
-    && ITEMS_SRC.includes("import { footMoney, poolPlanOf } from './reports.js';\n")
+    && ITEMS_SRC.includes("import { footMoney, poolPlanOf, filterPasses } from './reports.js';\n")
     && ITEMS_SRC.includes(`const EXCLUDED = new Set([${[...PANEL_EXCLUDED].map(t => `'${t}'`).join(', ')}]);`));
   // The model the footer is handed is never stale: a model reads the store
   // and metadata it was made with, so one made before undo / open replaced
@@ -1619,7 +1628,9 @@ const CANCEL_JOB = { 0: [
   const footPlanNow = new Function('poolPlanOf', `return function ${ITEMS_SRC.slice(fp0 + 2, fp1 + 4)};`)(R.poolPlanOf);
   ok('the Items footer prints its money by moneyShows, the GRAND TOTAL\'s rule',
     ITEMS_SRC.includes("import { unitTotals, moneyShows } from './report-html.js';\n")
-    && /this\.footEl\.textContent = lead \+ \(moneyShows\(cost\)\n/.test(ITEMS_SRC));
+    && /this\.footEl\.textContent = lead \+ \(!pairs\.length \? `0 items {3}· {3}\$\{money\(cost\)\}`\n {6}: moneyShows\(cost\)\n/.test(ITEMS_SRC)
+    // (nothing listed reaches its "0 items" words only with money to say)
+    && ITEMS_SRC.includes('    if (!pairs.length && !moneyShows(cost)) { clear(); return; }\n'));
   for (const [job, want] of [[LAB_NEG_JOB, '$250'], [LAB_NEG_BELOW_JOB, '$-100'], [NEG_ONLY_JOB, '$-290'],
     [CANCEL_JOB, null], [MAT_NEG_JOB, '$288']]) {
     const pj = project(job);
@@ -1931,6 +1942,195 @@ const deskUnit = await deskRun(UNIT_JOB, [...CASES, ...NOTE_CASES], { rows: true
       const m = Object.values(UNIT_JOB).flat().find(x => x.name === nm);
       return itemRate(m) === 0 && itemCost(m) === 0;
     }));
+}
+
+console.log('-- 18. the Items footer under the list\'s floor and group filters == the Estimate filtered the same way --');
+// The estimator's decision of 2026-12-07 (v37, round R4): with a floor or
+// group filter on (and ALL), the money under the Items list is the Estimate
+// Summary's filtered to that floor and trade, to the cent -- it also counts
+// the lines filed there under items the list does not show (desktop
+// _collect's standalone_mat rows). The scout's job (FJOB): the list under
+// L1 shows "A on L1" alone ($135.00 of its own), while the Estimate under L1
+// is $187.00 in both programs -- "B on L2" files a line and its counted
+// nails on L1. Over every floor and group the Items list offers, and both
+// together, on FJOB, on a job whose floor and group can list nothing while
+// lines are filed there (and one where nothing is at all), on a job whose
+// floors carry characters only Python's strip() takes (or only JS's trim()
+// does), and on the first two jobs:
+//   footMoney(listed, filters) == the web Estimate's GRAND TOTAL == the
+//   desktop Estimate's LABOR and MATERIAL TOTALs added up (the REAL
+//   ReportCenterDialog, its Floor and Trade combos set);
+// what the list shows is worked out HERE, by the harness's own Python strip
+// (not the web's filterPasses), as the Items list lists it; the footer's
+// own _updateFoot (lifted from items-panel.js by text) says that money, the
+// empty case too ("0 items · $..."), and its hover text says what it is.
+// Under LAB or MAT no report is filtered that way: the money stays the
+// listed items' (and their note says so).
+{
+  const PY_WS = '\\t\\n\\x0b\\x0c\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+  const pyStripT = v => String(v || '').replace(new RegExp(`^[${PY_WS}]+|[${PY_WS}]+$`, 'g'), '');
+  const a17 = (name, floor, cat, uc, mats, ct = 'material') => ({ type: 'area', name, label: name, floor_level: floor,
+    category: cat, cost_type: ct, value: 100, ppf: 10, visible: true, unit_cost: uc,
+    points: [[0, 0], [100, 0], [100, 100], [0, 100]], associated_items: mats });
+  // the scout's job (scout/lows-m1/probe2.mjs section 3), word for word
+  const FJOB = { 0: [
+    a17('A on L1', 'L1', 'Framing', 1.0, [line('joist A', 10, 'LF', 2.0), line('A line on L2', 5, 'LF', 3.0, 'material', { floor_level: 'L2' })]),
+    a17('B on L2', 'L2', 'Framing', 1.0, [line('B line on L1', 7, 'LF', 1.0, 'material', { floor_level: 'L1' }),
+      nails('16d', 1000, 2500, 45.0, 'material', { floor_level: 'L1' })]),
+  ] };
+  // L1 + Hardware lists nothing (no item is both) and has lines filed
+  // there: a hanger of A's, a counted nail line of B's (its boxes pooled with
+  // C's), a LABOR line of D's. '﻿L1' + Hardware has nothing at all.
+  const FJOB2 = { 0: [
+    a17('A on L1', 'L1', 'Framing', 1.0, [line('joist A', 10, 'LF', 2.0), line('Hanger', 4, 'EA', 5.0, 'material', { category: 'Hardware' })]),
+    a17('B on L2', 'L2', 'Framing', 1.0, [line('B line on L1', 7, 'LF', 1.0, 'material', { floor_level: 'L1' }),
+      nails('16d', 1000, 2500, 45.0, 'material', { floor_level: 'L1', category: 'Hardware' }),
+      line('Straps', 3, 'EA', 4.0, 'material', { category: 'Hardware' })]),
+    a17('C on L2', 'L2', 'Hardware', 0.5, [nails('16d', 1700, 2500, 45.0)]),
+    a17('D crew', 'L1', 'Framing', 2.0, [line('Crew hardware', 1, 'EA', 10.0, 'labor', { category: 'Hardware' })], 'labor'),
+    a17('F bom', '﻿L1', 'Framing', 3.0, []),
+  ] };
+  // a floor with an end character only Python strips (U+001C) is L1 in both
+  // programs' lists and reports; one only JS's trim() takes (U+FEFF) is a
+  // floor of its own; a trade of spaces is the blank trade
+  const ODD_JOB = { 0: [
+    a17('Plain', 'L1', 'Framing', 1.0, [line('Joist', 10, 'LF', 2.0)]),
+    a17('Sep', 'L1\x1c', 'Framing\x85', 1.5, [line('Sep line', 2, 'EA', 7.0, 'material', { floor_level: 'L2\x1c' })]),
+    a17('Bom', '﻿L1', 'Framing', 2.5, [line('Bom line', 3, 'EA', 1.0, 'material', { floor_level: 'L1' })]),
+    a17('Blank', 'L2', '   ', 1.25, [line('Blank line', 4, 'EA', 3.0, 'material', { floor_level: ' L1 ', category: 'Framing' })]),
+  ] };
+
+  // the Items list's own footer, lifted from items-panel.js by text
+  const ITEMS_SRC = (await readFile(path.join(here, '..', 'js/ui/items-panel.js'), 'utf-8')).replace(/\r\n/g, '\n');
+  const span17 = head => {
+    const a = ITEMS_SRC.indexOf(head);
+    const b = ITEMS_SRC.indexOf('\n  }\n', a);
+    if (a < 0 || b < 0) throw new Error(`items-panel.js: ${head.trim()} moved`);
+    return ITEMS_SRC.slice(a + 2, b + 4);
+  };
+  const mm0 = ITEMS_SRC.indexOf('\nfunction money(v) {');
+  const mm1 = ITEMS_SRC.indexOf('\n}\n', mm0);
+  const rq17 = await import('../js/ui/report-html.js');
+  const { reportQty } = await import('../js/core/measure.js');
+  const { pyFixed } = await import('../js/core/pyformat.js');
+  // eslint-disable-next-line no-new-func
+  const updateFoot = new Function('reportQty', 'unitTotals', 'footMoney', 'pyFixed', 'moneyShows',
+    `${ITEMS_SRC.slice(mm0 + 1, mm1 + 2)}\nreturn [function ${span17('  _updateFoot(pairs, wholeJob = false) {')}, money];`)(
+    reportQty, rq17.unitTotals, R.footMoney, pyFixed, rq17.moneyShows);
+  const [footFn, panelMoney] = updateFoot;
+  // eslint-disable-next-line no-new-func
+  const footPlanNow = new Function('poolPlanOf', `return function ${span17('  _footPlanNow() {')};`)(R.poolPlanOf);
+  ok('the Items list filters by the reports\' own test (filterPasses), its rows and its Group boxes',
+    ITEMS_SRC.includes("import { footMoney, poolPlanOf, filterPasses } from './reports.js';\n")
+    && (ITEMS_SRC.match(/if \(!filterPasses\(m, filtersNow\)\) continue;/g) || []).length === 2
+    && ITEMS_SRC.includes('const filtersNow = { floor: this.floorFilter, category: this.groupFilter, costType: this.costFilter };')
+    && !/this\.(floor|group|cost)Filter !== (null|'all') &&/.test(ITEMS_SRC));
+  const NOTE_PLACE = 'With a floor or group filter on, this is the money of the Estimate Summary filtered '
+    + 'to the same floor and trade: it also counts the lines filed on this floor or group under items that are not listed.';
+  const NOTE_LAB = 'With LAB on, this is the money of the labor items listed and everything they carry, '
+    + 'their material lines too. No report is filtered this way: the Labor Estimate counts every labor line, '
+    + 'whatever item it is under, and no material lines.';
+
+  /** What the Items list shows under the filters (the harness's own rule:
+   *  the kinds it lists, stripped as Python strips): [page, item] pairs. */
+  const listedBy = (pj, floor, group, cost = 'all') => Object.entries(pj.measurements)
+    .flatMap(([k, l]) => l.filter(m => !PANEL_EXCLUDED.has(m.type) && !m.group_child
+      && (floor === null || pyStripT(m.floor_level) === floor) && (group === null || pyStripT(m.category) === group)
+      && (cost === 'all' || (/^labor$/i.test(pyStripT(m.cost_type)) ? 'labor' : 'material') === cost))
+      .map(m => [Number(k), m]));
+  /** The panel's Floor and Group choices: every listed kind's own, stripped. */
+  const choices = (pj, field) => [...new Set(Object.values(pj.measurements).flat()
+    .filter(m => !PANEL_EXCLUDED.has(m.type) && !m.group_child).map(m => pyStripT(m[field])))];
+  const estOpts = { groupBy: 'ft', notes: false, sheets: false, materials: true, subtotals: true, costs: true, totalsOnly: false };
+  const grandOf = html => (strip((html.match(/GRAND TOTAL: &nbsp;(.*?)<\/td>/) || ['', ''])[1])
+    .match(/\$-?[\d,]+\.\d\d(?!\d)/g) || [])[0];
+  const deskMoneyOf = html => {
+    const sects = [...html.matchAll(/(LABOR|MATERIAL) TOTAL: &nbsp;(.*?)<\/font>/g)].map(m => moneyOf(strip(m[2])) || 0);
+    if (!sects.length) return undefined;
+    const sum = sects.reduce((n, v) => n + v, 0);
+    return shows(sum) ? money(sum) : undefined;
+  };
+  const said = {};
+  for (const [tag, job] of [['FJOB', FJOB], ['FJOB2', FJOB2], ['odd floors', ODD_JOB], ['JOB', JOB], ['NAIL_310_JOB', NAIL_310_JOB]]) {
+    const pj = project(job);
+    const floors = [null, ...choices(pj, 'floor_level')];
+    const groups = [null, ...choices(pj, 'category')];
+    const combos = floors.flatMap(f => groups.map(g => [f, g]));
+    const cases = combos.map(([f, g], i) => ({ id: `f${i}`, key: 'estimate', floor: f, trade: g, materials: true,
+      groupBy: 0, costs: true, subtotals: true }));
+    const dk = await deskRun(job, cases);
+    combos.forEach(([f, g], i) => {
+      const what = `${tag}, floor ${J(f)} group ${J(g)}`;
+      const pairs = listedBy(pj, f, g);
+      const listed = pairs.map(([, m]) => m);
+      const filters = { costFilter: 'all', floorFilter: f, groupFilter: g };
+      const foot = R.footMoney(pj, listed, { filters });
+      const model = R.countingOf(pj);
+      const footHanded = R.footMoney(pj, listed, { model, plan: R.poolPlanOf(pj, model), filters });
+      const est = R.buildReportHtml(pj, label, 'estimate', { floor: f, category: g }, estOpts);
+      const estGrand = grandOf(est);
+      const d = dk.html[cases[i].id];
+      ok(`${what}: the desktop's Report Center offers it`, typeof d === 'string', d);
+      const deskSays = typeof d === 'string' ? deskMoneyOf(d) : null;
+      const footSays = shows(foot) ? money(foot) : undefined;
+      ok(`${what}: the Items footer's money == the web Estimate's GRAND TOTAL (filtered the same way)`,
+        footSays === estGrand, `${foot} vs ${estGrand}`);
+      ok(`${what}: ...== the desktop Estimate's LABOR and MATERIAL TOTALs added up`,
+        footSays === deskSays, `${footSays} vs ${deskSays}`);
+      ok(`${what}: ...the same with the panel's model and kept plan handed in`, footHanded === foot, `${footHanded} vs ${foot}`);
+      // the footer itself, as the panel says it
+      const panel = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
+        _filtering() { return this.costFilter !== 'all' || this.floorFilter !== null || this.groupFilter !== null; },
+        project: pj, _model: model, _footPlanNow: footPlanNow, costFilter: 'all', floorFilter: f, groupFilter: g };
+      footFn.call(panel, pairs, false);
+      const text = panel.footEl.textContent;
+      const placed = f !== null || g !== null;
+      if (!pairs.length && footSays === undefined) {
+        ok(`${what}: nothing listed and nothing filed there: the footer says nothing`, text === '', text);
+      } else {
+        ok(`${what}: the footer says ${footSays === undefined ? 'no money' : panelMoney(foot)} for ${pairs.length} items`,
+          text.startsWith(`${pairs.length} items   ·   `)
+          && (footSays === undefined ? !text.includes('$') : text.includes(`   ·   ${panelMoney(foot)}`)), text);
+        ok(`${what}: its hover text ${placed ? 'says the money is the filtered Estimate\'s' : 'has no filter note'}`,
+          placed ? panel.footEl.title === NOTE_PLACE : !panel.footEl.title.includes('With '), panel.footEl.title);
+      }
+      said[`${tag}|${f}|${g}`] = [foot, pairs.length, text, deskSays];
+    });
+  }
+  // the cases are the case
+  const fj = said['FJOB|L1|null'];
+  const pf = project(FJOB);
+  const ownOnly = R.footMoney(pf, listedBy(pf, 'L1', null).map(([, m]) => m));
+  ok('FJOB under L1: $187.00 in both programs, where the listed item alone is $135.00 (the scout\'s numbers)',
+    fj[0] === 187 && fj[3] === '$187.00' && ownOnly === 135 && fj[2] === '1 items   ·   100 sq ft   ·   $187', J([fj, ownOnly]));
+  const fe = said['FJOB2|L1|Hardware'];
+  ok('FJOB2 under L1 + Hardware: nothing listed, lines filed there -- "0 items   ·   $..." with the desktop\'s money',
+    fe[1] === 0 && fe[0] > 0 && fe[2] === `0 items   ·   ${panelMoney(fe[0])}` && fe[3] === money(fe[0]), J(fe));
+  const fz = said['FJOB2|﻿L1|Hardware'];
+  ok('FJOB2 under \\ufeffL1 + Hardware: nothing anywhere -- no money, no footer, the desktop prints no total',
+    fz[0] === 0 && fz[1] === 0 && fz[2] === '' && fz[3] === undefined, J(fz));
+  const odd = said['odd floors|L1|null'];
+  ok('odd floors under L1: the floor with U+001C is L1 (both programs), the U+FEFF one is not',
+    odd[1] === 2 && said['odd floors|﻿L1|null'][1] === 1 && odd[3] === money(odd[0]), J([odd, said['odd floors|﻿L1|null']]));
+  // LAB and MAT: no report is filtered that way -- the money is the listed
+  // items' and everything they carry, and the hover text says so
+  for (const [tag, job] of [['FJOB2', FJOB2], ['JOB', JOB]]) {
+    const pj = project(job);
+    for (const f of [null, 'L1', 'Level 1']) {
+      const pairs = listedBy(pj, f, null, 'labor');
+      const listed = pairs.map(([, m]) => m);
+      const foot = R.footMoney(pj, listed, { filters: { costFilter: 'labor', floorFilter: f, groupFilter: null } });
+      ok(`${tag} LAB, floor ${J(f)}: the money is the listed labor items' and what they carry`,
+        foot === R.footMoney(pj, listed), `${foot} vs ${R.footMoney(pj, listed)}`);
+      if (!pairs.length) continue;
+      const panel = { footEl: { textContent: '', title: '' }, _counts: new Map(), _counted: (pg, m) => m,
+        _filtering: () => true, project: pj, _model: R.countingOf(pj), _footPlanNow: footPlanNow,
+        costFilter: 'labor', floorFilter: f, groupFilter: null };
+      footFn.call(panel, pairs, false);
+      ok(`${tag} LAB, floor ${J(f)}: the hover text says no report is filtered that way`, panel.footEl.title === NOTE_LAB,
+        panel.footEl.title);
+    }
+  }
 }
 
 // the KNOWN 3.10 difference, said, and held to the jobs with a credit
