@@ -13,7 +13,9 @@
 // count named with spaces round it, an array, every pin, a grid, a tile, a
 // note, a callout and a pitch marker carrying lines, a reference distance,
 // a Group, a child shape, an item of no quantity, one named by its label,
-// counted nails at two box prices, two items on no sheet) and every filter
+// counted nails at two box prices, two items on no sheet, a floor, a trade
+// and a Sub-group in lower case beside capitals, one Sub-group under two
+// trades of one floor) and every filter
 // the desktop's window has (rulers in and out, a floor, a trade, Labor
 // Only, Material Only):
 //
@@ -111,6 +113,22 @@ const JOB = {
     shape('area', 'Zero pad', { value: 0, floor_level: 'Level 1', category: 'Concrete', unit_cost: 5,
       associated_items: [line('Bags', 3, 'EA', 7)] }),
     { ...shape('area', '', { value: 12.345, floor_level: 'Level 2', category: 'Framing', sub_category: 'Deck' }), label: 'Label only' },
+    // The order of the bands is Python's sorted(), by code point: a floor,
+    // a trade and a Sub-group in lower case come AFTER the capitals
+    // ('Level 2' before 'basement', 'Roofing' before 'carpentry', 'Deck'
+    // before 'beam'), where a language order puts them first.
+    shape('polyline', 'Sill', { value: 42.25, floor_level: 'basement', category: 'Framing', unit_cost: 1.1,
+      associated_items: [line('Anchor bolts', 14, 'EA', 1.6)] }),
+    shape('area', 'Blocking run', { value: 20, floor_level: 'Level 1', category: 'carpentry', unit_cost: 1,
+      associated_items: [line('Blocks', 10, 'EA', 0.8)] }),
+    shape('area', 'Beam pocket', { value: 6, floor_level: 'Level 2', category: 'Framing', sub_category: 'beam',
+      unit_cost: 2, associated_items: [line('Shims', 4, 'EA', 0.25),
+        line('Hold-downs', 2, 'EA', 9.5, 'material', { sub_category: 'Deck' })] }),
+    // One Sub-group under two trades of one floor: 'Deck' under Level 1's
+    // Framing and again under its Roofing, with a trade of no Sub-group
+    // between them -- the desktop's band says 'Deck' twice, on both sheets.
+    shape('area', 'Underlayment', { value: 88.5, floor_level: 'Level 1', category: 'Roofing', sub_category: 'Deck',
+      unit_cost: 0.75, associated_items: [line('Felt', 2, 'roll', 31)] }),
   ],
   1: [
     shape('area', 'Floor B', { value: 768, floor_level: 'Level 2', category: 'Framing', unit_cost: 0.5,
@@ -388,6 +406,28 @@ for (const c of CASES) {
 }
 ok("...Materials rows with money compared with the desktop's own, line by line", matPriced > 40, String(matPriced));
 
+// the job is the case: the bands in code-point order differ from a
+// language's, and a Sub-group's band comes again under a second trade
+// (the MATERIAL section's bands: LABOR has its own floors before it)
+const bandsOf = (book, sheet) => {
+  const col = book.sheets.find(s => s.name === sheet).rows.map(r => String(r[0] ?? ''));
+  return col.slice(col.indexOf('MATERIAL') + 1)
+    .filter(t => /^( {2}Floor Level: | {4}Category: | {6}\S)/.test(t));
+};
+for (const sheet of ['Takeoff', 'Materials']) {
+  const b = web.all ? bandsOf(web.all, sheet) : [];
+  const floors = b.filter(t => t.startsWith('  Floor Level: ')).map(t => t.slice(15));
+  const L = floors.lastIndexOf('Level 2');
+  ok(`the job: on the ${sheet} sheet, 'basement' comes after 'Level 2' (by code point; a language order puts it first)`,
+    L >= 0 && floors.indexOf('basement') > L, J(floors));
+  const i1 = b.indexOf('  Floor Level: Level 1');
+  const l1 = b.slice(i1 + 1, b.findIndex((t, k) => k > i1 && t.startsWith('  Floor Level: ')));
+  const cats = l1.filter(t => t.startsWith('    Category: ')).map(t => t.slice(14));
+  ok(`the job: on the ${sheet} sheet, Level 1's 'carpentry' comes after its 'Roofing'`,
+    cats.indexOf('carpentry') > cats.indexOf('Roofing') && cats.indexOf('Roofing') >= 0, J(cats));
+  ok(`the job: on the ${sheet} sheet, Level 1 says the Sub-group 'Deck' under Framing and again under Roofing`,
+    l1.filter(t => t === '      Deck').length >= 2, J(l1));
+}
 // the job is the case: it has bands, money, a credit and a rest row
 const allTk = web.all && web.all.sheets[0].rows;
 ok('the job: the Takeoff sheet carries a credit, a price per nail and the rest of the whole boxes',
