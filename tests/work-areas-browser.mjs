@@ -24,6 +24,15 @@
 //      is not; Leave takes the wash away.
 //   (Every double-tap here is the controller's own: Chrome's own dblclick
 //   is swallowed before it reaches the canvas.)
+//   I. (R6b) The Items panel's AREA row: shown, its choices the desktop's
+//      words, Kitchen's row chip in Kitchen's colour. Picked by taps and
+//      keys: Kitchen goes in, and the floor filter Kitchen has nothing under
+//      falls back to All Floors, said in the desktop's words; Whole takeoff
+//      leaves. A double-tap on Floor's row (outside) goes into Kitchen, then
+//      its Properties. The bar's Report is Kitchen's report alone ("Report
+//      Center — Work area Kitchen"), its GRAND TOTAL the footer's money and no
+//      Work Area grouping; outside, Reports > Report Center offers "Group: Work
+//      Area → Trade" and bands the work by area.
 //   G. File > Save, by taps: the file it writes holds the new work filed in
 //      Kitchen and no word of the area he was in; and the desktop 3.11's own
 //      open-time proof and heal (tests/work-areas-python-truth.py, lifted by
@@ -48,6 +57,7 @@ import { Project } from '../js/core/project.js';
 import { PageStore } from '../js/core/page-store.js';
 import { openProject, writeProject } from '../js/core/takeoff-file.js';
 import * as WA from '../js/core/work-areas.js';
+import { pyFixed } from '../js/core/pyformat.js';
 import { DESKTOP_SRC, haveDesktopSource } from './config.mjs';
 
 const run = promisify(execFile);
@@ -128,7 +138,7 @@ const metadata = {
 };
 const POSTS = [1600, 700];          // the ordinary count: outside every area
 const measurements = {
-  0: [it({ type: 'count', name: 'Posts', label: 'Posts', points: [POSTS], value: 1 }),
+  0: [it({ type: 'count', name: 'Posts', label: 'Posts', points: [POSTS], value: 1, floor_level: 'Level 2' }),
     it({ type: 'area', name: 'Floor', label: 'Floor', points: sq(400, 400, 200), value: 28.4, work_area: KITCHEN })],
 };
 const jobDir = mkdtempSync(path.join(tmpdir(), 'wab-job-'));
@@ -579,6 +589,146 @@ async function main() {
     ok(`${L.name}: H. ...and after Leave the wash is gone`, grey(await pixel(...OUTSIDE)) > 240);
   }
 
+  // ── I. (R6b) the Items panel's AREA row, the list's double-tap, the
+  // area's report ──
+  {
+    const vis = id => evaluate(`(() => { const e = document.getElementById(${JSON.stringify(id)});
+      return !!e && !e.hidden && e.getBoundingClientRect().width > 0; })()`);
+    const opts = id => evaluate(`[...document.getElementById(${JSON.stringify(id)}).options].map(o => [o.value, o.textContent])`);
+    /** A <select> set as a finger and keys set it: a tap on it, the arrow
+     *  keys to the option, Enter. */
+    const pick = async (selExpr, value, label) => {
+      const c = await at(selExpr);
+      if (!ok(`${L.name}: ${label}: the box is on screen to tap`, !!c)) return false;
+      await tap(c[0], c[1]);
+      const [cur, want] = await evaluate(`(() => { const s = ${selExpr};
+        return [s.selectedIndex, [...s.options].findIndex(o => o.value === ${JSON.stringify(value)})]; })()`);
+      if (!ok(`${L.name}: ${label}: the choice is there`, want >= 0, value)) return false;
+      for (let i = cur; i < want; i++) await key('ArrowDown', 'ArrowDown', 40);
+      for (let i = cur; i > want; i--) await key('ArrowUp', 'ArrowUp', 38);
+      await key('Enter', 'Enter', 13);
+      await sleep(600);
+      return ok(`${L.name}: ${label}: picked`, await evaluate(`${selExpr}.value === ${JSON.stringify(value)}`),
+        await evaluate(`${selExpr}.value`));
+    };
+    await clearSheet();
+    s = await state();
+    eq(`${L.name}: I. outside every area to start`, s.area, '');
+    ok(`${L.name}: I. the Items panel's AREA row is shown (the takeoff has areas)`, await vis('areaBar'));
+    const pm = JSON.parse(await evaluate('JSON.stringify(TakeoffApp.app.project.measurements)'));
+    const sheetOf = pg => ['A1', 'A2'][pg];
+    const rows = WA.workAreaPanelRows(metadata.work_areas, '', pm, sheetOf);
+    eq(`${L.name}: I. its choices: Whole takeoff, then each area as the desktop lists it (by sheet, then name)`,
+      await opts('areaPick'), [['', '— Whole takeoff —'], ...rows.map(r => [r[0], WA.areaRowText(r[1], r[2], r[3])])]);
+    eq(`${L.name}: I. ...Kitchen, Stairs, Garage`, rows.map(r => r[1]), ['Kitchen', 'Stairs', 'Garage']);
+    // a floor filter Kitchen has nothing under, then Kitchen picked
+    await pick(`document.getElementById('floorFilter')`, 'Level 2', 'I. the floor filter set to Level 2');
+    await pick(`document.getElementById('areaPick')`, KITCHEN, 'I. Kitchen picked in the AREA row');
+    s = await state();
+    await shot('10-area-row');
+    eq(`${L.name}: I. picking Kitchen goes in: the bar names it, on its sheet`, [s.area, s.page, s.bar && s.bar.includes('Kitchen')],
+      [KITCHEN, 0, true]);
+    await said('Work area Kitchen has nothing on the floor “Level 2”, so the list shows All Floors.',
+      'I. ...the floor filter falls back to All Floors, said in the desktop\'s words');
+    eq(`${L.name}: I. ...and the filter shows All Floors, the AREA row Kitchen`,
+      await evaluate(`[document.getElementById('floorFilter').selectedIndex, document.getElementById('areaPick').value]`),
+      [0, KITCHEN]);
+    // ...and the list is Kitchen's work, filtered by All: never empty under
+    // a box reading All Floors (filtered by the floor it fell from)
+    eq(`${L.name}: I. ...and the list lists Kitchen's work (Floor, Treads), not "Nothing in work area Kitchen"`,
+      await evaluate(`[...document.querySelectorAll('#itemList .row .nm')].map(e => e.textContent.replace(/^[LM]/, ''))`),
+      ['Floor', 'Treads']);
+    // the footer's money, inside Kitchen (whole dollars, as the footer
+    // prints a dollar or more)
+    const footMoneyNow = () => evaluate(`(document.getElementById('itemsFoot').textContent.match(/\\$-?[\\d,]+(?:\\.\\d\\d)?/g) || []).pop() || null`);
+    const foot = await footMoneyNow();
+    // the bar's Report: Kitchen's report alone
+    await clearSheet();
+    await tapOn(`document.getElementById('waReport')`, 'I. the bar\'s Report');
+    await sleep(800);
+    const rc = () => evaluate(`(() => { const d = document.querySelector('.modal-layer:not(.behind) .dlg'); if (!d) return null;
+      const sels = [...d.querySelectorAll('select')];
+      const g = d.querySelector('table.grand');
+      return { text: d.textContent, title: (d.querySelector('.dlg-title, h2, header') || {}).textContent || '',
+        groups: sels.length ? [...sels[sels.length - 1].options].map(o => o.textContent) : [],
+        grand: g ? (g.textContent.match(/\\$-?[\\d,]+\\.\\d\\d/g) || []).pop() : null }; })()`);
+    let r = await rc();
+    await shot('11-area-report');
+    ok(`${L.name}: I. the bar's Report opens "Report Center — Work area Kitchen"`,
+      !!r && r.text.includes('Report Center — Work area Kitchen'), r && r.text.slice(0, 200));
+    if (r) {
+      // the footer prints the GRAND TOTAL in whole dollars (items-panel.js
+      // money: pyFixed(v, 0, true))
+      eq(`${L.name}: I. ...its GRAND TOTAL is the footer's money`,
+        r.grand && `$${pyFixed(Number(r.grand.replace(/[$,]/g, '')), 0, true)}`, foot);
+      ok(`${L.name}: I. ...the footer had money to compare`, !!foot, foot);
+      eq(`${L.name}: I. ...and no Work Area grouping in an area's own report`, r.groups,
+        ['Group: Floor → Trade', 'Group: Trade → Floor']);
+      ok(`${L.name}: I. ...the rest of the takeoff is not on it`, !/Posts/.test(r.text));
+    }
+    await tapOn(`[...document.querySelectorAll('.modal-layer:not(.behind) .dlg button')].find(b => b.textContent === 'Close')`,
+      'I. the Report Center\'s Close');
+    await sleep(400);
+    // Whole takeoff, picked in the AREA row: out
+    await pick(`document.getElementById('areaPick')`, '', 'I. Whole takeoff picked in the AREA row');
+    s = await state();
+    eq(`${L.name}: I. Whole takeoff leaves: no area, no bar`, [s.area, s.bar], ['', null]);
+    // outside, on A1: the whole takeoff's footer is not Kitchen's (the job
+    // is the case: Posts is outside every area)
+    const footOut = await footMoneyNow();
+    ok(`${L.name}: I. the job is the case: outside, the footer's money (${footOut}) is not Kitchen's (${foot})`,
+      !!footOut && footOut !== foot);
+    // Floor's row, outside: a chip in Kitchen's colour, the desktop's words
+    const floorRow = `[...document.querySelectorAll('#itemList .row')].find(e => /Floor$/.test(e.querySelector('.nm')?.textContent || ''))`;
+    await evaluate(`(() => { const r = ${floorRow}; if (r) r.scrollIntoView({ block: 'center' }); return true; })()`);
+    await sleep(300);
+    const chip = await evaluate(`(() => { const r = ${floorRow}; const c = r && r.querySelector('.wa-chip');
+      return c ? { bg: getComputedStyle(c).backgroundColor, tip: c.title }
+        : { rows: [...document.querySelectorAll('#itemList .row .nm')].map(e => e.textContent), page: TakeoffApp.app.currentPage }; })()`);
+    const kc = WA.areaChipRgb(WA.workAreaColour(metadata.work_areas[0].color));
+    eq(`${L.name}: I. Floor's row, outside: a chip in Kitchen's colour, the desktop's words with "Double-tap"`,
+      chip, { bg: `rgb(${kc.join(', ')})`, tip: WA.areaChipTip('Kitchen', 'A1') });
+    // a double-tap on Floor's row, outside: into Kitchen, then its Properties
+    const rowAt = await at(floorRow);
+    if (ok(`${L.name}: I. Floor's row is on screen to double-tap`, !!rowAt, chip)) {
+      await doubleTap(rowAt[0], rowAt[1]);
+      await sleep(500);
+      s = await state();
+      await shot('12-row-doubletap');
+      eq(`${L.name}: I. a double-tap on Floor's row goes into Kitchen`, s.area, KITCHEN);
+      ok(`${L.name}: I. ...and opens its Properties`, await evaluate(`!!document.querySelector('.modal-layer:not(.behind) .dlg')`));
+      await key('Escape', 'Escape', 27);
+      await sleep(400);
+      eq(`${L.name}: I. ...nothing changed by it`, (await state()).dirty, s.dirty);
+    }
+    await clearSheet();
+    if (await vis('waLeave')) await tapOn(`document.getElementById('waLeave')`, 'I. the bar\'s Leave');
+    await clearSheet();
+    // outside: Report Center offers the Work Area grouping and bands by it
+    await tapBar(`document.querySelector('.menu[data-menu="reports"] .menu-btn')`, 'I. the Reports menu');
+    await sleep(300);
+    await tapOn(`document.querySelector('.menu[data-menu="reports"] [data-act="report-center"]')`, 'I. Reports > Report Center');
+    await sleep(800);
+    r = await rc();
+    ok(`${L.name}: I. outside, Report Center is the whole takeoff's`, !!r && !r.text.includes('Work area Kitchen —'),
+      r && r.text.slice(0, 120));
+    if (r) {
+      eq(`${L.name}: I. ...and offers "Group: Work Area → Trade"`, r.groups,
+        ['Group: Floor → Trade', 'Group: Trade → Floor', 'Group: Work Area → Trade']);
+      if (await pick(`[...document.querySelectorAll('.modal-layer:not(.behind) .dlg select')].pop()`, 'wa',
+        'I. Group: Work Area → Trade picked')) {
+        r = await rc();
+        await shot('13-grouped');
+        ok(`${L.name}: I. ...the report bands the work by area: "Work area Kitchen", the rest "Not in a work area"`,
+          r.text.includes('Work area Kitchen') && r.text.includes('Not in a work area'), r.text.slice(0, 400));
+      }
+    }
+    await tapOn(`[...document.querySelectorAll('.modal-layer:not(.behind) .dlg button')].find(b => b.textContent === 'Close')`,
+      'I. the Report Center\'s Close');
+    await sleep(400);
+    await clearSheet();
+  }
+
   // ── G. save, by taps; the desktop's heal on the file says nothing ──
   await pullDown();
   await tapOn(`document.querySelector('.menu[data-menu="file"] .menu-btn')`, 'G. the File menu');
@@ -645,5 +795,5 @@ try {
 log(fails
   ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- by real taps on an iPad: a job opens outside its work areas, a double-tap goes in `
-    + '(the smaller one wins), new work is filed in it, Leave, Undo and a page turn are said, and the desktop heals nothing');
+    + '(the smaller one wins), new work is filed in it, Leave, Undo and a page turn are said, the AREA row and a double-tap on a row go in, an area\'s report is its own, and the desktop heals nothing');
 await finish(fails ? 1 : 0);
