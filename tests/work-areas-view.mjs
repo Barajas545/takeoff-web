@@ -1135,6 +1135,12 @@ if (await haveDesktopSource()) {
       { name: 'a count armed, another name typed in the box since', page: 0, arm: 'spec', typed: 'Switches' },
       { name: 'nothing armed, a name typed in the box', page: 0, arm: '', typed: 'Outlets' },
       { name: 'the Area tool up, a name typed in the box', page: 0, mode: 'area', arm: '', typed: 'Floor' },
+      // (v37 review TQ-F3) Count put away for the Area tool: cancel() keeps
+      // the armed count, so its name is still the box's and countNamed's --
+      // only the tool tells this from the departing case, and the desktop
+      // (its enter_work_area asks gl._mode == 'count' too) keeps the box
+      { name: 'the Area tool up after counting: a count still armed, its name in the box', page: 0, mode: 'area',
+        arm: 'spec' },
       { name: 'already in the area, on its sheet (framed only)', page: 1, active: 'wa-k', arm: 'spec' },
       { name: 'leaving the area, a count armed', page: 1, active: 'wa-k', arm: 'spec', op: 'leave' },
     ];
