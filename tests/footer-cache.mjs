@@ -496,7 +496,24 @@ log('\n-- 6. inside a work area: the area\'s report\'s GRAND TOTAL to the cent, 
   ok('...its hover: Kitchen\'s totals, then the floor filter\'s words',
     A.footEl.title.startsWith('Totals of Work area Kitchen alone') && A.footEl.title.includes('\nWith a floor or group filter on'),
     A.footEl.title);
+  // (R6b second pass) a filtered total is not the area's own report's
+  // GRAND TOTAL: under a floor filter it is that report filtered, under LAB
+  // or MAT no report's at all ("No report is filtered this way") -- the
+  // hover may not say both
+  ok('...and it does not call the filtered money its own report\'s GRAND TOTAL',
+    A.footEl.title.startsWith('Totals of Work area Kitchen alone. The rest of the job is not in them.\n')
+      && !/GRAND TOTAL of its own report/.test(A.footEl.title), A.footEl.title);
   A.floorFilter = null;
+  A.costFilter = 'labor';
+  A.refresh();
+  ok('Kitchen with LAB on: the hover never says its own report\'s GRAND TOTAL beside "No report is filtered this way"',
+    A.footEl.title.includes('No report is filtered this way') && !/GRAND TOTAL of its own report/.test(A.footEl.title),
+    A.footEl.title);
+  A.costFilter = 'all';
+  A.refresh();
+  ok('...and with the filter off again it is its own report\'s GRAND TOTAL once more',
+    A.footEl.title === 'Totals of Work area Kitchen alone — the GRAND TOTAL of its own report (Report on the area bar). '
+      + 'The rest of the job is not in them.', A.footEl.title);
   A.aid = '';
   A.refresh();
   ok('leaving: the whole takeoff\'s money again, and no word of the area left in the line or its hover',

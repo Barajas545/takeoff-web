@@ -1568,8 +1568,12 @@ export class ItemsPanel extends EventTarget {
       ? `${left} item${left === 1 ? ' is' : 's are'} taken off on a drawing ${left === 1 ? 'its sheet does' : 'their sheets do'} not count from — marked NOT COUNTED above, and in no total.`
       : '', filterNote].filter(Boolean).join('\n');
     const one = !!tl && tl.others.length === 1;
+    // (its own report's GRAND TOTAL only while no filter narrows it: under
+    // a floor or group filter it is that report filtered, and under LAB /
+    // MAT no report's -- the filter's own words, below, say which)
     this.footEl.title = areaName
-      ? `Totals of ${areaName} alone — the GRAND TOTAL of its own report (Report on the area bar). `
+      ? `Totals of ${areaName} alone${this._filtering() ? '.'
+        : ' — the GRAND TOTAL of its own report (Report on the area bar).'} `
         + `${tl ? `The rest of ${tl.label} and ${tl.words} are` : 'The rest of the job is'} not in them.`
         + `${why ? `\n${why}` : ''}`
       : tl
