@@ -691,6 +691,18 @@ if (await haveDesktopSource()) {
   eq('...the Items list lists the area\'s only', [inn, out].map(m => c.inListing(m)), [true, false]);
   c.activeWorkArea = '';
   eq('outside, the list lists both (an area\'s items are in the totals)', [inn, out].map(m => c.inListing(m)), [true, true]);
+  // ...but a tap on a listed row selects only what is painted (desktop
+  // select_measurement: in_view): outside the area its count is not, so a
+  // Delete, Isolate or the item menu never reaches work hidden from him
+  // (v37 review WA-3) -- and inside, the ordinary count is not
+  c.select([inn._uid, out._uid]);
+  eq('outside the area a list tap selects only what is painted: the area\'s count is not held',
+    [...c.selected], [out._uid]);
+  c.activeWorkArea = 'wa-1';
+  c.select([inn._uid, out._uid]);
+  eq('...inside it, only the area\'s', [...c.selected], [inn._uid]);
+  c.activeWorkArea = '';
+  c.select([]);
   // the eraser in the normal view leaves the area's mark
   c._eraseSnapshot = p.snapshot();
   c._eraseAt([305, 305]);

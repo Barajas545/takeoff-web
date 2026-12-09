@@ -2062,13 +2062,16 @@ export class ToolController extends EventTarget {
 
   /** A selection made FOR the drawing -- the Items list's click, a jump to
    *  an item (desktop select_measurement): always said, and looked for.
-   *  Only an item of the takeoff he is in: another takeoff's is not
-   *  painted, so it is not selectable (in_active_list). The drawing is not
-   *  asked here -- a row's flip-then-select puts its drawing up first. */
+   *  Only an item that is painted: another takeoff's is not, and neither
+   *  is a work area's outside the area or ordinary work inside one -- the
+   *  Items list lists an area's items outside it (they are in the totals),
+   *  and a tap on that row selects nothing, as on the desktop (in_view).
+   *  The drawing is not asked here -- a row's flip-then-select puts its
+   *  drawing up first. */
   select(ids) {
     const want = (Array.isArray(ids) ? ids : [ids]).filter(id => {
       const f = this.project.findItem(id);
-      return !f || this.inActiveList(f.item);
+      return !f || this.inView(f.item);
     });
     this.selected = new Set(want);
     this.emit('selection-changed', { ids: [...this.selected], reveal: true });
