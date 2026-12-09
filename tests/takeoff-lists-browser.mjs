@@ -304,13 +304,27 @@ async function layout(L) {
   };
 
   // ── a clean slate: no worker, no cache, no storage, the page loaded fresh ──
+  // (The proof below failed now and then at the v37 gates on the phone or
+  // the iPad -- the page or main.js not seen coming over the network --
+  // with nothing wrong in the app, and did not fail when probed alone. Two
+  // things could put a worker in front of the second load, so neither is
+  // left to chance: the worker main.js registers on this first load may
+  // still be installing (it precaches every module) when it is taken away,
+  // and a page left open keeps its registration in use. So the worker is
+  // let settle before it is taken away, and the page is left for
+  // about:blank before it is loaded again.)
   await go(`${ORIGIN}/index.html?nofsapi`);
   await sleep(1500);
   await evaluate(`(async () => {
+    for (let i = 0; i < 100; i++) {
+      if (!(await navigator.serviceWorker.getRegistrations()).some(r => r.installing)) break;
+      await new Promise(res => setTimeout(res, 100));
+    }
     for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
     for (const k of await caches.keys()) await caches.delete(k);
   })()`);
   await call('Network.clearBrowserCache');
+  await go('about:blank');
   await go(`${ORIGIN}/index.html?nofsapi`);
   await sleep(800);
   const fresh = await evaluate(`(async () => {
@@ -326,6 +340,20 @@ async function layout(L) {
     readFileSync(path.join(ROOT, 'js', 'main.js'), 'utf8').length);
 
   // ── A. a real tap opens the desktop's job, and it says what is here ──
+  // ...once the start screen has its final shape (as phone-layout-browser
+  // waits, 9fb61a5): its Plans Archive section is filled after the page
+  // loads, and the centred card then grows and the button moves; a tap
+  // while it moves lands beside the button and no chooser opens (v36 and
+  // v37 both failed "the tap opened the file chooser" so, on any layout).
+  // On a fresh profile here that fill took up to 18 s after the load, at
+  // v36 and v37 alike: waited for up to 30 s.
+  let filled = false;
+  for (let i = 0; i < 300 && !filled; i++) {
+    filled = await evaluate(`document.getElementById('esArchive').childElementCount > 0`);
+    if (!filled) await sleep(100);
+  }
+  ok(`${L.name}: the start screen's Plans Archive section was filled before the tap`, filled);
+  await sleep(150);
   await call('Page.setInterceptFileChooserDialog', { enabled: true });
   const chooser = once('Page.fileChooserOpened');
   const openAt = await at(`document.querySelector('.es-btn.primary')`);
