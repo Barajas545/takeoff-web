@@ -1156,6 +1156,103 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
   cases.push({ kind: 'proof', name: 'FC-2 moved by number and by work', ...job(), sizes: [SZ, SZ, SZ] });
 }
 {
+  // (v37 fix-r2 R2-FTD-1) A picture of the job the CANVAS holds while a
+  // gesture is under way -- a drag's (taken at the press), the eraser's
+  // (taken at the press, filed at its first deletion) -- across the moment
+  // the open-time proof writes an area's sheet. The sizes the proof needs
+  // are read in the background (seconds on a portal job), so a drag can
+  // straddle it. The picture must come back with the proven sheet: an
+  // Undo, a cancelled drag or a trembled press otherwise put the stale
+  // sheet back under a verdict never asked again -- the area drawn, entered
+  // and filed on the wrong sheet for the rest of the job, and saved there.
+  // The WA-1 job: the record says page 2, its work is on page 1.
+  const SZ = [5400, 3600];
+  const job = () => ({
+    metadata: { page_labels: ['', '', ''], pixels_per_foot: 50, dpi: 150, work_areas: [{ area_id: 'wa-1',
+      label: 'Kitchen', color: [1, 0, 0], list_id: '', page: 2, sheet_label: '', sheet_size: SZ, points: sq(100, 100, 400) }] },
+    annotations: { 0: [{ type: 'highlight', subtype: 'stroke', points: [[700, 300], [900, 300]], width: 8,
+      color: [255, 255, 0], visible: true }] },
+    measurements: {
+      1: [{ type: 'count', name: 'Outlets', points: [[200, 200]], value: 1, work_area: 'wa-1', visible: true }],
+      0: [{ type: 'count', name: 'Hose bib', points: [[600, 600]], value: 1, visible: true, notes: '' }] },
+    pageCount: 3, revisionCounts: [] });
+  const rig = () => {
+    const pj = new Project();
+    pj.loadFrom(job());
+    let size;
+    pj.sheetSizeOf = () => size;
+    return { pj, arrive: () => { size = SZ.slice(); pj.noteSheetSizes(); pj.workAreasShown(); } };
+  };
+  const where = pj => [pj.workAreasShown().map(r => r.page), recs(pj).map(r => r.page)];
+  const mev = (type, x, y) => ({ type, pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, button: 0,
+    preventDefault() {}, stopPropagation() {}, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false });
+  {
+    // a drag of an ordinary item, by the canvas's own press, move and release
+    const { pj, arrive } = rig();
+    const c = controllerOf(pj, { n: 0 });
+    eq('FTD-1: before the sizes are read the area is not shown and its record says page 2', where(pj), [[], [2]]);
+    const bib = pj.measurements[0][0];
+    c.selected = new Set([bib._uid]);
+    c._onPointerDown(mev('pointerdown', 600, 600));
+    ok('FTD-1 drag: the press on the selected item holds a picture of the job', !!c._preDrag);
+    arrive();                                   // a frame during the drag
+    eq('FTD-1 drag: the sizes arrive mid-drag: the proof puts the area on page 1 and writes it', where(pj), [[1], [1]]);
+    c._onPointerMove(mev('pointermove', 640, 640));
+    c._onPointerMove(mev('pointermove', 680, 680));
+    c._onPointerUp(mev('pointerup', 680, 680));
+    eq('FTD-1 drag: ...the drag moved the item and filed its own undo level',
+      [pj.measurements[0][0].points, pj.undoLabel], [[[680, 680]], 'Reshape']);
+    pj.undo();
+    eq('FTD-1 drag: its Undo puts the item back and leaves the area on the sheet the proof found (page 1), '
+      + 'never the stale page 2', [pj.measurements[0][0].points, ...where(pj)], [[[600, 600]], [1], [1]]);
+    pj.redo();
+    eq('FTD-1 drag: ...and its Redo too', where(pj), [[1], [1]]);
+  }
+  {
+    // the eraser: pressed on nothing, the sizes arrive, the sweep reaches a
+    // mark -- its undo level is the picture from the press
+    const { pj, arrive } = rig();
+    const c = controllerOf(pj, { n: 0 });
+    await c.setMode('erase', { ask: false });
+    c._onPointerDown(mev('pointerdown', 300, 900));
+    ok('FTD-1 erase: the press holds the sweep\'s picture', !!c._eraseSnapshot);
+    arrive();
+    c._onPointerMove(mev('pointermove', 800, 300));
+    c._onPointerUp(mev('pointerup', 800, 300));
+    eq('FTD-1 erase: the sweep took the mark off, as one undo level', [(pj.annotations[0] || []).length, pj.undoLabel],
+      [0, 'Erase']);
+    pj.undo();
+    eq('FTD-1 erase: its Undo puts the mark back and leaves the area on the proven sheet',
+      [(pj.annotations[0] || []).length, ...where(pj)], [1, [1], [1]]);
+  }
+  {
+    // a drag put back, not filed (a cancelled drag, a trembled press):
+    // the Project's restore() of the held picture
+    const { pj, arrive } = rig();
+    pj.workAreasShown();
+    const pre = pj.snapshot();
+    arrive();
+    pj.restore(pre);
+    eq('FTD-1 restore: a picture held from before the proof, put back, keeps the proven sheet', where(pj), [[1], [1]]);
+  }
+  {
+    // ...and only a picture taken BEFORE the proof wrote the sheet: one
+    // taken after keeps the page it says, though that is the page the
+    // proof moved it from (a sheet added before it since)
+    const { pj, arrive } = rig();
+    arrive();
+    pj.notePagesInserted(0, 1);
+    eq('FTD-1 after: a sheet added before it moves the area to page 2, the page the proof moved it from',
+      where(pj), [[2], [2]]);
+    const after = pj.snapshot();
+    pj.restore(after);
+    eq('FTD-1 after: ...a picture taken then, put back, keeps page 2', where(pj), [[2], [2]]);
+    pj.addItem(0, it({ type: 'area', name: 'Later', points: sq(10, 10, 50), value: 1 }));
+    pj.undo();
+    eq('FTD-1 after: ...and so does the Undo of an edit made then', where(pj), [[2], [2]]);
+  }
+}
+{
   // P5: the open sentence counts only the areas whose sheet is in the job
   const md = { page_labels: ['A1', 'A2', 'A3'], work_areas: [
     { area_id: 'wa-a', label: 'Kitchen', page: 0, points: sq(1, 1, 8), list_id: '' },

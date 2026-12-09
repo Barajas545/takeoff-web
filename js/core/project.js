@@ -228,9 +228,10 @@ export class Project extends EventTarget {
    * one (_waFrozen, per job): {proof: Map id -> verdict, moved: count}. A
    * record placed on another sheet than its page says has that sheet
    * written into it -- and into every undo level that still holds the page
-   * it said, so no Ctrl+Z puts the stale sheet back. One it cannot place
-   * ('check', 'gone') stays unshown for the job, as it was; one waiting on
-   * a sheet size is asked again.
+   * it said, so no Ctrl+Z puts the stale sheet back, and into any older
+   * picture of the job the canvas still holds, when it comes back in
+   * (_waCatchUp). One it cannot place ('check', 'gone') stays unshown for
+   * the job, as it was; one waiting on a sheet size is asked again.
    */
   _waSettle(md) {
     const frozen = this._waFrozen;
@@ -269,12 +270,40 @@ export class Project extends EventTarget {
     let moved = 0;
     if (moves.length) {
       moved = writeProvenPages(md, moves);
+      this._waMoveLog.push(...moves);
       for (const step of [...this._undo, ...this._redo]) {
-        if (step && step.state) writeProvenPages(step.state.metadata, moves);
+        if (step && step.state) this._waCatchUp(step.state, moves);
       }
-      if (this._txSnapshot) writeProvenPages(this._txSnapshot.metadata, moves);
+      if (this._txSnapshot) this._waCatchUp(this._txSnapshot, moves);
     }
     return { proof, moved };
+  }
+
+  /**
+   * A picture of the job (snapshot()) taken before the open-time proof
+   * wrote an area's sheet gets the sheets written since -- the undo levels
+   * when the proof writes them, and a picture the canvas holds while a
+   * gesture is under way (a drag's, the eraser's: out of _waSettle's reach)
+   * on its way back in, through pushUndo() or restore(). The sizes the
+   * proof needs are read in the background, so a drag can straddle it; its
+   * picture put back the stale sheet under a verdict never asked again, and
+   * the area was drawn, entered, filed in and saved on the wrong sheet (v37
+   * review R2-FTD-1). A picture taken AFTER a sheet was written is left as
+   * it is: a sheet added or deleted since may have moved its record onto
+   * the very page the proof moved it from. One this Project did not take
+   * (another job's) gets `moves` alone, the old rule.
+   */
+  _waCatchUp(state, moves = null) {
+    if (!state || !state.metadata) return;
+    const log = this._waMoveLog;
+    if (!this._waSnapGen.has(state)) {
+      if (moves) writeProvenPages(state.metadata, moves);
+      return;
+    }
+    const gen = this._waSnapGen.get(state);
+    if (gen >= log.length) return;
+    writeProvenPages(state.metadata, log.slice(gen));
+    this._waSnapGen.set(state, log.length);
   }
 
   /**
@@ -367,6 +396,10 @@ export class Project extends EventTarget {
     // those it moved that are still to be said (takeWorkAreaMoves)
     this._waFrozen = new Map();
     this._waMovedSaid = [];
+    // every sheet the proof wrote in this job, in order, and how many of
+    // them each picture of the job (snapshot()) already holds (_waCatchUp)
+    this._waMoveLog = [];
+    this._waSnapGen = new WeakMap();
     this._dirty = false;
     this._txDepth = 0;
     this._txSnapshot = null;
@@ -1147,15 +1180,20 @@ export class Project extends EventTarget {
   // never reaches into it, and an undo never hands back an object the redo
   // stack still keeps. Only the strings are shared -- see copySharingStrings.
   snapshot() {
-    return {
+    const snap = {
       measurements: copySharingStrings(this.measurements),
       annotations: copySharingStrings(this.annotations),
       metadata: copySharingStrings(this.metadata),
       pageCount: this.pageCount,
     };
+    // the work-area sheets the open-time proof has written so far
+    this._waSnapGen.set(snap, this._waMoveLog.length);
+    return snap;
   }
 
   restore(snap) {
+    // a picture from before the proof wrote an area's sheet: that sheet
+    this._waCatchUp(snap);
     const before = this.measurements;
     this.measurements = copySharingStrings(snap.measurements);
     this.annotations = copySharingStrings(snap.annotations);
@@ -1208,6 +1246,8 @@ export class Project extends EventTarget {
    * bound, every entry a full clone of the project.
    */
   pushUndo(label, state, { area } = {}) {
+    // a picture from before the proof wrote an area's sheet: that sheet
+    this._waCatchUp(state);
     // made where he is now, unless the caller took the picture elsewhere
     this._undo.push({ label, state, area: area === undefined ? this._areaNow() : String(area || '') });
     if (this._undo.length > UNDO_DEPTH) this._undo.shift();
