@@ -101,7 +101,9 @@ def main():
             return ""
 
         def __getattr__(self, name):
-            return _own(V.GLPageWidget, self, name)
+            v = _own(V.GLPageWidget, self, name)
+            object.__setattr__(self, name, v)
+            return v
 
     n_pages = int(req.get("pages") or (max([k for k in meas if k >= 0], default=0) + 1))
 
@@ -120,7 +122,10 @@ def main():
             return ""
 
         def __getattr__(self, name):
-            return _own(V.PDFCacheViewer, self, name)
+            # (looked up once: the counted test asks thousands of times)
+            v = _own(V.PDFCacheViewer, self, name)
+            object.__setattr__(self, name, v)
+            return v
     if wa:
         # _open_report(area_id): the area's store and the counted test with
         # its takeoff and the area composed in, by the desktop's own methods
