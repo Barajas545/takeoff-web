@@ -1613,7 +1613,7 @@ export function buildReportHtml(project, pageLabel, key, filters, options, compa
   const band = versionsLine(model, pageLabel, listsRow);
   const tail = notCountedHtml(model, pageLabel, listsRow);
   return buildReportBody(project, pageLabel, key, filters || {}, options || {},
-    { band, tail: tail ? `${H.PRINT_CSS}<div class="rpt">${tail}</div>` : '', company });
+    { band, tail, company });
 }
 
 /**
@@ -1646,7 +1646,8 @@ export function versionsLine(model, pageLabel, listsRow = () => true) {
       + 'sheet now, counted nowhere — listed at the end.';
   }
   txt = txt.trim();
-  return `<p style="font-size:11px;color:#8a5a12;background:#fdf3e0;padding:4px 6px;margin-top:2px">${H.esc(txt)}</p>`;
+  return '<p style="font-size:8pt; color:#8a5a12; background:#fdf3e0;'
+    + ` padding:4px 6px; margin-top:2px;">${H.esc(txt)}</p>`;
 }
 
 /**
@@ -1666,27 +1667,33 @@ export function notCountedHtml(model, pageLabel, listsRow = () => true) {
       }
     }
   }
-  const tableHead = cols => '<table style="margin-top:4px"><thead><tr>'
-    + cols.map((c, i) => `<th${i === cols.length - 1 ? ' class="n"' : ''}>${H.esc(c)}</th>`).join('')
-    + '</tr></thead><tbody>';
-  const body = r => `<tr>${r.map((c, i) => `<td${i === r.length - 1 ? ' class="n"' : ''}>${H.esc(c)}</td>`).join('')}</tr>`;
+  // the desktop's markup and words (_other_versions_html, _waiting_html)
+  const tableHead = cols => '<table width="100%" cellpadding="3" cellspacing="0" border="1" '
+    + `style="border-collapse:collapse; font-size:8pt; border-color:${H.ML_RULE};">`
+    + `<tr style="background:${H.C_ROW};">`
+    + cols.map((c, i) => (i === cols.length - 1 ? `<th align="right">${c}</th>` : `<th align="left">${c}</th>`)).join('')
+    + '</tr>';
+  const body = r => `<tr>${r.map((c, i) => (i === r.length - 1
+    ? `<td align="right">${H.esc(c)}</td>` : `<td>${H.esc(c)}</td>`)).join('')}</tr>`;
+  const head = words => `<h3 style="color:${H.C_LABOR}; margin-top:16px;">${words}</h3>`
+    + `<p style="font-size:8pt; color:${H.C_MUTED};">`;
   let out = '';
   if (rows.length) {
-    out += '<h3 style="color:#8a6d2a;margin-top:16px">Not counted — takeoff on other versions of these sheets</h3>'
-      + '<p class="note">Every sheet is priced from one of its drawings. This is the work on the others: '
-      + 'kept, not deleted, and not in the totals above. Count this version, on the version bar, is '
-      + 'where that changes.</p>'
-      + tableHead(['Sheet', 'Version', 'Item', 'Quantity']) + rows.map(body).join('') + '</tbody></table>';
+    out += head('Not counted — takeoff on other versions of these sheets')
+      + 'Every sheet is priced from one of its drawings. This is the work on the others: '
+      + 'kept, not deleted, and not in the totals above. The version bar at the top of the Pages '
+      + 'panel is where that changes.</p>'
+      + tableHead(['Sheet', 'Version', 'Item', 'Quantity']) + rows.map(body).join('') + '</table>';
   }
   const wait = model.waitingBook(listsRow);
   if (wait.length) {
-    out += '<h3 style="color:#8a6d2a;margin-top:16px">Not counted — waiting: takeoff on pages that are no drawing of any sheet now</h3>'
-      + '<p class="note">Traced on revision pages that were un-paired from the sheet they were filed '
-      + 'under, or whose revision was removed. Kept, not deleted, and counted nowhere: pair each page '
-      + 'again in the desktop app — its takeoff goes with it.</p>'
+    out += head('Not counted — waiting: takeoff on pages that are no drawing of any sheet now')
+      + 'Traced on revision pages that were un-paired from the sheet they were filed '
+      + 'under, or whose revision was removed. Kept, not deleted, and counted nowhere: click the '
+      + 'waiting row in the Pages list and say what each page is — its takeoff goes with it.</p>'
       + tableHead(['Filed under', 'Where its page is', 'Item', 'Quantity'])
       + wait.map(([pg, m, why]) => body([pageLabel(pg), why, m.name || m.label || '(unnamed)', valueLine(m)])).join('')
-      + '</tbody></table>';
+      + '</table>';
   }
   return out;
 }
