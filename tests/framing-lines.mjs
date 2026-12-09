@@ -446,13 +446,25 @@ ok('the CSV never boxes: no boxOf in its writer',
   !/boxOf/.test(reps.slice(reps.indexOf('// ── CSV'), reps.indexOf('// ── Excel'))));
 // The workbook keeps every line's own count too; it reads a line's box only
 // to show its price per nail to its places, and its whole boxes' money is the
-// Estimate's (wholeBoxRest, one row of its own -- tests/report-center.mjs)
+// Estimate's (wholeBoxRest, one row of its own -- tests/report-center.mjs).
+// (Round R5b wrote the desktop's three sheets: the count is wbLineQty's and
+// the Materials sheet's gNumber, the price format moneyCells' perNail --
+// tests/workbook-truth.mjs holds every cell to the desktop's.)
 {
   const wb = reps.slice(reps.indexOf('// ── Excel'), reps.indexOf('// ── the Report Center'));
+  const boxLines = wb.split('\n').filter(l => /boxOf/.test(l));
+  // every boxOf is a moneyCells perNail argument, !!(x && x.boxOf && x.boxPrice)
+  const perNail = boxLines.map(l => /\.\.\.moneyCells\([^;]*, !!\((?:(\w+) && )?(\w+)\.boxOf && \2\.boxPrice\)\),\s*$/.exec(l));
   ok('the workbook keeps each line\'s count: boxOf only picks the price format, the boxes come from wholeBoxRest',
-    (wb.match(/boxOf/g) || []).length === 2
-    && (wb.match(/mat\.boxOf && mat\.boxPrice \? 'money6' : 'money'/g) || []).length === 2
-    && /H\.wholeBoxRest\(items, poolPlanOf\(project\)\)/.test(wb) && /cell\(gNumber\(mat\.qty\), 'general'\)/.test(wb));
+    wb.length > 0 && boxLines.length === 3 && (wb.match(/boxOf/g) || []).length === 3
+    && perNail.every(m => m && (!m[1] || m[1] === m[2]))
+    && /function moneyCells\(rate, cost, st, perNail = false\)/.test(wb)
+    && /\$\{perNail \? 'money6' : 'money'\}/.test(wb)
+    && /const plan = poolPlanOf\(project\);/.test(wb) && /H\.wholeBoxRest\(items, plan\)/.test(wb)
+    && /if \(mode === 'total'\) return cell\(gNumber\(total\), st\);/.test(wb)
+    && /wbLineQty\(ai, assemblyTotal\(ai, pv\), 'dLine'\)/.test(wb)
+    && /cell\(gNumber\(e\.qty\), 'dLine'\)/.test(wb) && /cell\(gNumber\(total\), st\)/.test(wb)
+    && !/Math\.ceil/.test(wb), JSON.stringify(boxLines.map(l => l.trim())));
 }
 const pv = await readFile(new URL('../js/core/project.js', import.meta.url), 'utf-8');
 const promote = desk.match(/_PROMOTE_KEYS = \(([\s\S]*?)\)/);
