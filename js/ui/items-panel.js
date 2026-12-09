@@ -282,6 +282,13 @@ export class ItemsPanel extends EventTarget {
     if (said) this.host.say?.(said);
   }
 
+  /** A tap on the footer says its hover words, on one line: an iPad shows
+   *  no tooltip. Nothing when it has none. */
+  _sayFoot() {
+    const said = String(this.footEl?.title || '').split('\n').map(s => s.trim()).filter(Boolean).join(' ');
+    if (said) this.host.say?.(said);
+  }
+
   /** A line of text in the list: what the SHEET chip leaves out. */
   _sheetNote(text, empty = false) {
     const el = document.createElement('div');
@@ -343,6 +350,9 @@ export class ItemsPanel extends EventTarget {
       this._openedMenu(this.host.workAreaMenu?.(aid, ev));
     });
     this.titleEl?.addEventListener('click', () => this._sayTitle());
+    // ...and the footer's: what a filter or a work area makes of its money
+    // is its hover text (_updateFoot), and a finger cannot hover
+    this.footEl?.addEventListener('click', () => this._sayFoot());
     // Another job (every open and every new job resets the project first):
     // the drawing the list was built for is the last job's, and so is the
     // count of items on no sheet -- an opened job added none of its own.

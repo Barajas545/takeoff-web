@@ -1274,9 +1274,10 @@ if (await haveDesktopSource()) {
       { area_id: 'wa-e', label: 'Empty', page: 0, list_id: '', color: [0.9, 0.3, 0.1], points: [[0, 0], [300, 0], [300, 300], [0, 300]] }] },
     measurements: { 0: [item('K floor', 'wa-k'), item('Out floor', null)] }, annotations: {}, pageCount: 1 });
     let active = '';
+    const saidByTap = [];
     const host = {
       pageLabel: i => `X${i + 1}.0`, readOnly: () => false, canClassifyFromHeadings: () => false, touchLayout: () => false,
-      listShown: () => true, hint: () => {}, say: () => {},
+      listShown: () => true, hint: () => {}, say: t => saidByTap.push(t),
       workArea: () => active,
       get inActiveList() { return m => WA.inListing(m, active, x => !x.takeoff_list); },
       workAreaRows: () => WA.workAreaPanelRows(WA.areaRecords(p.metadata), '', p.measurements, () => 'X1.0'),
@@ -1301,6 +1302,28 @@ if (await haveDesktopSource()) {
     eq('in Kitchen: its item listed, with no square (the desktop hides it inside the area)',
       [rows().length, chips().length], [1, 0]);
     ok('...and the footer names Kitchen', footEl.textContent.startsWith('Work area Kitchen: 1 items'), footEl.textContent);
+    // A finger cannot hover: a tap on the footer says its hover words, as a
+    // tap on the list's title or an area's square says theirs (v37 review
+    // TOUCH-2) -- inside the area, and with MAT on
+    const tapFoot = () => {
+      const n = saidByTap.length;
+      for (const l of footEl.listeners('click')) l.fn({ type: 'click', target: footEl, stopPropagation() {} });
+      return saidByTap.slice(n);
+    };
+    eq('...a tap on the footer says what its hover text says, on one line',
+      tapFoot(), [footEl.title.split('\n').join(' ')]);
+    ok('...which names Kitchen alone', /^Totals of Work area Kitchen alone/.test(footEl.title), footEl.title);
+    panel.costFilter = 'material';
+    panel.refresh();
+    const said = tapFoot();
+    ok('...with MAT on, the tap says the MAT note too', said.length === 1 && said[0].includes('With MAT on, this is the money')
+      && !said[0].includes('\n'), JSON.stringify(said));
+    panel.costFilter = 'all';
+    active = '';
+    panel.refresh();
+    eq('outside every area, nothing filtered, no hover words: a tap says nothing', [footEl.title, tapFoot()], ['', []]);
+    active = 'wa-k';
+    panel.refresh();
     active = 'wa-e';
     panel.refresh();
     const empty = listEl.descendants().find(e => e.classList.contains('empty-list'));
