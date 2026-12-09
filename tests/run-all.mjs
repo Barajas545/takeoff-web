@@ -51,6 +51,7 @@ const PORTABLE = [
   'overlay-browser',    // ...its mask as headless Chrome builds it == the desktop's, however the source is read (skips without Chrome)
   'phone-layout-browser', // real taps, phone to desktop: Infinity opens, the toast clears the strip and an open menu, every tool bar on screen, the toolbars grown too (skips without Chrome)
   'update-line-browser',  // two versions served in turn: "a new version is ready" only when the page is behind, behind a v28/v29 worker too (skips without Chrome)
+  'start-card-browser',   // the start screen's buttons do not move while its Plans Archive part fills in, iPad and phone, empty and filled archive (skips without Chrome)
   'plans-folder',       // the Plans Archive: projects, plan files, save guard, made-up folders
   'device-plans',       // plans kept on this device: keep, list, remove, the portal's copies after the move
   'plans-link',         // a #plans link where no folder opens: that job's plans here, the link to copy
