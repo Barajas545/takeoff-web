@@ -1689,7 +1689,13 @@ export function notCountedHtml(model, pageLabel, listsRow = () => true) {
       }
     }
   }
-  // the desktop's markup and words (_other_versions_html, _waiting_html)
+  // the desktop's markup and words (_other_versions_html, _waiting_html),
+  // but for the sentence that says where he changes it: the desktop's names
+  // its own controls (the version bar at the top of its Pages panel; a
+  // waiting row in its Pages list), which the iPad does not have. The iPad
+  // says what is true here -- Count this version, on the version bar above
+  // the drawing; pairing a waiting page is done in the desktop app, as the
+  // iPad's Revisions panel says.
   const tableHead = cols => '<table width="100%" cellpadding="3" cellspacing="0" border="1" '
     + `style="border-collapse:collapse; font-size:8pt; border-color:${H.ML_RULE};">`
     + `<tr style="background:${H.C_ROW};">`
@@ -1703,16 +1709,16 @@ export function notCountedHtml(model, pageLabel, listsRow = () => true) {
   if (rows.length) {
     out += head('Not counted — takeoff on other versions of these sheets')
       + 'Every sheet is priced from one of its drawings. This is the work on the others: '
-      + 'kept, not deleted, and not in the totals above. The version bar at the top of the Pages '
-      + 'panel is where that changes.</p>'
+      + 'kept, not deleted, and not in the totals above. Count this version, on the version bar, is '
+      + 'where that changes.</p>'
       + tableHead(['Sheet', 'Version', 'Item', 'Quantity']) + rows.map(body).join('') + '</table>';
   }
   const wait = model.waitingBook(listsRow);
   if (wait.length) {
     out += head('Not counted — waiting: takeoff on pages that are no drawing of any sheet now')
       + 'Traced on revision pages that were un-paired from the sheet they were filed '
-      + 'under, or whose revision was removed. Kept, not deleted, and counted nowhere: click the '
-      + 'waiting row in the Pages list and say what each page is — its takeoff goes with it.</p>'
+      + 'under, or whose revision was removed. Kept, not deleted, and counted nowhere: pair each page '
+      + 'again in the desktop app — its takeoff goes with it.</p>'
       + tableHead(['Filed under', 'Where its page is', 'Item', 'Quantity'])
       + wait.map(([pg, m, why]) => body([pageLabel(pg), why, m.name || m.label || '(unnamed)', valueLine(m)])).join('')
       + '</table>';
