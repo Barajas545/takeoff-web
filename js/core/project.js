@@ -35,7 +35,7 @@ import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.
 import {
   setWorkArea, workAreaOf, sheetLabelRaw, sheetDeleteJudge,
   dropWorkAreaTags, restampSheetLabels, areaRecords, newWorkAreaFor, areasTouched,
-  webAreaRecords, workAreaProof, writeProvenPages,
+  webAreaRecords, workAreaProof, writeProvenPages, workAreaMoveFact,
 } from './work-areas.js';
 
 export { STANDALONE_PAGE };
@@ -242,7 +242,9 @@ export class Project extends EventTarget {
     }
     const proof = new Map();
     const moves = [];
+    let at = -1;
     for (const r of recs) {
+      at += 1;
       if (frozen.has(r.area_id)) {
         const v = frozen.get(r.area_id);
         proof.set(r.area_id, v === 'placed' ? { page: r.page } : v);
@@ -251,7 +253,11 @@ export class Project extends EventTarget {
       const v = asked.get(r.area_id);
       if (v && typeof v === 'object' && Number.isInteger(v.page)) {
         frozen.set(r.area_id, 'placed');
-        if (v.page !== r.page) moves.push([r.area_id, r.page, v.page]);
+        if (v.page !== r.page) {
+          moves.push([r.area_id, r.page, v.page]);
+          // ...and said, as the desktop says it (takeWorkAreaMoves)
+          this._waMovedSaid.push(workAreaMoveFact(md, r.area_id, v.page, v.by, at));
+        }
         proof.set(r.area_id, { page: v.page });
       } else if (v && typeof v === 'object') {
         proof.set(r.area_id, v);                 // {need}: asked again once read
@@ -269,6 +275,22 @@ export class Project extends EventTarget {
       if (this._txSnapshot) writeProvenPages(this._txSnapshot.metadata, moves);
     }
     return { proof, moved };
+  }
+
+  /**
+   * The areas the open-time proof found on another sheet and wrote there
+   * (_waSettle) that have not been said yet, in the job's order: handed
+   * over once, for the sentence the job opens with -- the desktop says
+   * "Work area X: its sheet A2 had moved — found it." when it opens the
+   * job, and the job is unsaved because of it (work-areas.js
+   * workAreaMovedWords). The proof is asked first, so nothing it would
+   * move now is left out.
+   */
+  takeWorkAreaMoves() {
+    this._waProven();
+    const out = this._waMovedSaid.slice().sort((a, b) => a.at - b.at);
+    this._waMovedSaid.length = 0;
+    return out;
   }
 
   /** Where the proof places each area now: Map(area id -> page), or null
@@ -341,8 +363,10 @@ export class Project extends EventTarget {
 
     this._undo = [];
     this._redo = [];
-    // the work areas the proof has placed in this job (_waSettle)
+    // the work areas the proof has placed in this job (_waSettle), and
+    // those it moved that are still to be said (takeWorkAreaMoves)
     this._waFrozen = new Map();
+    this._waMovedSaid = [];
     this._dirty = false;
     this._txDepth = 0;
     this._txSnapshot = null;

@@ -1067,6 +1067,14 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
     c.workAreaRecords().map(r => r.page), [1]);
   eq('WA-1: ...that sheet is written into the record, as the desktop\'s open-time proof writes it, and the job is '
     + 'unsaved -- no undo level', [recs(p).map(r => r.page), p.dirty, p.canUndo], [[1], true, false]);
+  // (v37 fix-r2 FC-2) ...and the job SAYS why it is unsaved, as the desktop
+  // says it when it opens the job ("its sheet ... had moved -- found it"),
+  // once: the sheet named as the lifted desktop names it ("sheet #N")
+  const saidMoves = pp => (typeof pp.takeWorkAreaMoves === 'function' && typeof WA.workAreaMovedWords === 'function'
+    ? WA.workAreaMovedWords(pp.takeWorkAreaMoves(), q => `sheet #${q + 1}`) : '(nothing says it)');
+  webSide.movedWA1 = [saidMoves(p), saidMoves(p)];
+  eq('WA-1 (FC-2): ...and says why: the area\'s sheet had moved and was found, once',
+    webSide.movedWA1, [['Work area Kitchen: its sheet sheet #2 had moved — found it.'], []]);
   c.activeWorkArea = 'wa-1';
   ok('WA-1: ...in it on that sheet, the wash is painted', !!c.workAreaPainted());
   c.selected = new Set([p.measurements[1][0]._uid]);
@@ -1112,6 +1120,42 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
     [[1], [1]]);
 }
 {
+  // (v37 fix-r2 FC-2) three areas: Deck's record names A1's page but its
+  // number is A2 and it has no work (found by its NUMBER, proof step 4);
+  // Porch has no number and its work is all on A1 (found by its WORK, step
+  // 2); Stairs is where it says. Deck's sheet size is read last, so it is
+  // moved last -- and still said first, in the job's order, as the desktop
+  // says them. Each move once.
+  const SZ = [5400, 3600];
+  const rec = (id, label, page, lab) => ({ area_id: id, label, color: [0, 0, 1], list_id: '', page,
+    sheet_label: lab, sheet_size: SZ, points: sq(100, 100, 400) });
+  const job = () => ({
+    metadata: { page_labels: ['A1', 'A2', 'A3'], pixels_per_foot: 50, dpi: 150,
+      work_areas: [rec('wa-d', 'Deck', 0, 'A2'), rec('wa-p', ' Porch ', 2, ''), rec('wa-s', 'Stairs', 2, 'A3')] },
+    annotations: {},
+    measurements: { 0: [{ type: 'count', name: 'Post', points: [[200, 200]], value: 1, work_area: 'wa-p', visible: true }] },
+    pageCount: 3, revisionCounts: [] });
+  const p = new Project();
+  p.loadFrom(job());
+  let late = true;
+  p.sheetSizeOf = q => (q === 1 && late ? undefined : SZ.slice());
+  eq('FC-2: Porch is placed by its work at once, Deck waits for its sheet\'s size',
+    [p.workAreasShown().map(r => [r.area_id, r.page]).sort(), recs(p).map(r => r.page)],
+    [[['wa-p', 0], ['wa-s', 2]], [0, 0, 2]]);
+  late = false;
+  p.noteSheetSizes();
+  p.workAreasShown();                         // the next frame
+  eq('FC-2: ...then Deck, by its number', recs(p).map(r => r.page), [1, 0, 2]);
+  const said = typeof p.takeWorkAreaMoves === 'function' && typeof WA.workAreaMovedWords === 'function'
+    ? [WA.workAreaMovedWords(p.takeWorkAreaMoves(), q => `sheet #${q + 1}`), p.takeWorkAreaMoves()] : '(nothing says it)';
+  webSide.movedMixed = said;
+  eq('FC-2: both moves are said, in the job\'s order, Deck by its number and Porch by the sheet its work is on; '
+    + 'Stairs, where it was, is not; and each is said once',
+  said, [['Work area Deck: its sheet A2 had moved — found it.', 'Work area Porch: its sheet sheet #1 had moved — found it.'],
+    []]);
+  cases.push({ kind: 'proof', name: 'FC-2 moved by number and by work', ...job(), sizes: [SZ, SZ, SZ] });
+}
+{
   // P5: the open sentence counts only the areas whose sheet is in the job
   const md = { page_labels: ['A1', 'A2', 'A3'], work_areas: [
     { area_id: 'wa-a', label: 'Kitchen', page: 0, points: sq(1, 1, 8), list_id: '' },
@@ -1154,6 +1198,10 @@ console.log('-- 8. main.js wires it --');
   ok('opening a job says its work areas, on the takeoffs sentence\'s one line -- as the proof places them',
     /workAreasOpenWords\(md, \{ pageCount: app\.project\.pageCount, proof \}\)/.test(open)
     && /await workAreaProofRead\(\)|workAreaProofRead\(\)\.then/.test(open));
+  ok('...and first says each area the proof moved, in the desktop\'s words, once (fix-r2 FC-2)',
+    /const moved = workAreaMovedWords\(app\.project\.takeWorkAreaMoves\(\), sheetWords\)\.join\(' '\);/.test(open)
+    && /\[tw, moved, workAreasOpenWords\(md, /.test(open)
+    && open.indexOf('takeWorkAreaMoves') > open.indexOf('workAreaProofRead()'));
   ok('the app hands the Project each sheet\'s true size for the proof', /app\.project\.sheetSizeOf = p => workAreaSheetSize\(p\);/.test(main));
   eq('the open sentence (T1 words: desktop _work_area_open_words, with the iPad double-tap)', [WA.workAreasOpenWords(jobParts().metadata), WA.workAreasOpenWords({}),
     WA.workAreasOpenWords({ work_areas: [jobParts().metadata.work_areas[0]] })],
@@ -1288,6 +1336,14 @@ if (live) {
     eq('WA-1: ...opening the iPad\'s save whose work was deleted: page 1, the sheet the iPad showed, nothing said',
       [e.proven, e.said], [[['wa-1', 1]], []]);
     eq('WA-1: ...and the one worked in: page 1, nothing said', [w.proven, w.said], [[['wa-1', 1]], []]);
+    // (fix-r2 FC-2) what the iPad says when it moves it == what the desktop
+    // says when it moves it, word for word
+    eq('WA-1 (FC-2): the iPad says the move as the desktop\'s open-time proof says it',
+      webSide.movedWA1, [o.said.filter(x => /had moved/.test(x)), []]);
+    const m = A['FC-2 moved by number and by work'];
+    eq('FC-2: on the job moved by number and by work, the desktop places them where the iPad does',
+      m.proven, [['wa-d', 1], ['wa-p', 0], ['wa-s', 2]]);
+    eq('FC-2: ...and says what the iPad says, word for word and in the same order', webSide.movedMixed, [m.said, []]);
   }
   eq('the open sentence on a messy record list counts the areas the desktop reads',
     webSide.openMessy, `This job has ${A['records messy funnel job'].records.length} work areas `

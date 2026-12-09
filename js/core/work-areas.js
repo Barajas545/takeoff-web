@@ -327,7 +327,7 @@ function proofPlace(rec, ctx, page, on) {
     const ev = [...on][0];
     const s = sizeIs(ev);
     if (s === undefined) return stuck();
-    if (s) return { page: ev };
+    if (s) return { page: ev, by: 'work' };
   }
   // 3. its number and size where it is, none of its work elsewhere
   if (page >= 0 && page < n) {
@@ -340,7 +340,7 @@ function proofPlace(rec, ctx, page, on) {
   const f = cand.map(p => [p, fits(p)]);
   if (f.some(([, x]) => x === undefined)) return stuck();
   const hits = f.filter(([, x]) => x).map(([p]) => p);
-  if (hits.length === 1) return { page: hits[0] };
+  if (hits.length === 1) return { page: hits[0], by: 'number' };
   // 5. none or several
   return 'unproven';
 }
@@ -412,7 +412,9 @@ export function workAreaProof(md, measurements, annotations, pageCount, sizeOf) 
     const on = ctx.evidence.get(rec.area_id) || new Set();
     const v = proofPlace(rec, ctx, page, on);
     if (v && v.need) { out.set(rec.area_id, v); continue; }
-    if (v && typeof v === 'object') { out.set(rec.area_id, { page: v.page }); continue; }
+    // (`by`: how a record was found on ANOTHER sheet -- its work, or its
+    // number -- which the desktop's sentence about the move names)
+    if (v && typeof v === 'object') { out.set(rec.area_id, v.by ? { page: v.page, by: v.by } : { page: v.page }); continue; }
     if (v === 'unknown') { out.set(rec.area_id, 'check'); continue; }
     // step 5: kept where it is when the sheet there is its size, else dropped
     if (!inJob) { out.set(rec.area_id, 'gone'); continue; }
@@ -451,6 +453,37 @@ export function writeProvenPages(md, moves) {
     }
   }
   return n;
+}
+
+/**
+ * What the open-time proof found moved, as the desktop says it when it
+ * opens the job (_work_area_sheet_proof): "Work area Kitchen: its sheet A2
+ * had moved — found it." -- one sentence per area, in the job's order.
+ * `moves` = Project.takeWorkAreaMoves(); `sheetWords(p)` = the desktop's
+ * _sheet_words (the sheet's number as shown, or "this sheet"). An area
+ * found by its work names the sheet its work is on; one found by its
+ * number names that number.
+ */
+export function workAreaMovedWords(moves, sheetWords) {
+  return (moves || []).map(m => `Work area ${m.name}: its sheet `
+    + `${m.by === 'work' ? sheetWords(m.to) : (m.lab || sheetWords(m.to))} had moved — found it.`);
+}
+
+/** One area the proof moved, for workAreaMovedWords: the desktop's name
+ *  for it in that sentence (its record's own label cleaned, or "Work
+ *  Area" -- never the unique name a repeated one is shown by), its number,
+ *  the sheet it was found on and how. `at` = its place in the job's list. */
+export function workAreaMoveFact(md, id, to, by, at) {
+  const recs = isDict(md) && Array.isArray(md.work_areas) ? md.work_areas : [];
+  let name = 'Work Area';
+  let lab = '';
+  for (const r of recs) {
+    if (!isDict(r) || idStr(r.area_id) !== id || !workAreaPoints(r).length) continue;
+    name = cleanWorkAreaName(r.label) || 'Work Area';
+    lab = idStr(r.sheet_label);
+    break;
+  }
+  return { at, name, lab, to, by: by === 'work' ? 'work' : 'number' };
 }
 
 /** The records of `proof` (workAreaProof) the iPad cannot show, each with

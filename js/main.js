@@ -48,7 +48,7 @@ import {
   workAreaPageWords, workAreasOpenWords, sheetDeleteJudge, workAreaDeleteSizes,
   workAreaRecord, workAreaPoints, workAreaColour, workAreaItems, fadedRestItems,
   enterWords, leaveWords, leavePlaceWords, undoAreaWant, undoAreaWords, sheetPxSize,
-  areaChipRgb, workAreaPanelRows, filterFallbackWords, workAreaOf,
+  areaChipRgb, workAreaPanelRows, filterFallbackWords, workAreaOf, workAreaMovedWords,
 } from './core/work-areas.js';
 import { importPdf, canvasToPng } from './core/pdf-import.js';
 import {
@@ -1624,9 +1624,13 @@ function sayLeftOutAtOpen() {
   // proof, which compares sheet sizes -- read first (PNG heads: quick). Said
   // only while it is still this job.
   const job = waJob;
+  // An area the proof found on another sheet was written there, and the
+  // job is unsaved because of it: said first, in the desktop's words
+  // ("Work area X: its sheet A2 had moved — found it."), once.
   void workAreaProofRead().then(proof => {
     if (job !== waJob || app.project.metadata !== md) return;
-    sayAlsoAtOpen([tw, workAreasOpenWords(md, { pageCount: app.project.pageCount, proof })]
+    const moved = workAreaMovedWords(app.project.takeWorkAreaMoves(), sheetWords).join(' ');
+    sayAlsoAtOpen([tw, moved, workAreasOpenWords(md, { pageCount: app.project.pageCount, proof })]
       .filter(Boolean).join(' '));
   }, err => console.error(err));
 }
