@@ -640,6 +640,44 @@ try {
       await sleep(150);
     }
   }
+  // (v37 leftovers) a form with a hint that never changes ("What are you
+  // counting?", "e.g. 3'-0" or 36"", "Leave at 0 if you order loose.", the
+  // roof's and the tile's readouts): in the touch layout ONE column, every
+  // field under its label and every hint under its field, as wide as the
+  // fields -- the hint's place in the standard layout, column 2, made the
+  // touch layout's one-column form grow a second column beside every field,
+  // squeezing them. The standard layout keeps its two columns, each hint
+  // under its field in column 2.
+  const HINT_FORMS = [
+    ['a count (askCountItem)', `__D.askCountItem({ existing: [] })`],
+    ['a window pin (askOpening)', `__D.askOpening('window', { win_seq: 1 })`],
+    ['a slope roof (askSlopeRoof)', `__D.askSlopeRoof({ flatArea: 100 })`],
+    ['a tile (askTile)', `__D.askTile({ tileWIn: 12, tileHIn: 12, groutIn: 0.125, pattern: 'grid', wastePct: 10, `
+      + 'tilesPerBox: 0, areaFt2: 100 })'],
+  ];
+  const hintPlace = () => evaluate(`(() => { const f = ${LAYER}.querySelector('.form');
+    const cols = getComputedStyle(f).gridTemplateColumns.split(' ').filter(Boolean).length;
+    const fieldsOf = [...f.children].filter(c => /^(INPUT|SELECT|TEXTAREA)$/.test(c.tagName));
+    const lefts = [...new Set(fieldsOf.map(c => Math.round(c.getBoundingClientRect().left)))];
+    const right = Math.max(...fieldsOf.map(c => Math.round(c.getBoundingClientRect().right)));
+    const hints = [...f.children].filter(c => c.classList.contains('hint') && getComputedStyle(c).display !== 'none');
+    return { cols, lefts, hints: hints.length,
+      placed: hints.every(h => { const r = h.getBoundingClientRect();
+        return Math.round(r.left) === lefts[0] && Math.round(r.right) <= right + 1; }) }; })()`);
+  for (const [ui, w, h] of [['touch', 820, 1180], ['touch', 375, 812], ['standard', 1100, 900]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`document.documentElement.dataset.ui = ${JSON.stringify(ui)}; true`);
+    for (const [what, opener] of HINT_FORMS) {
+      await open(opener);
+      await sleep(200);
+      const got = await hintPlace();
+      eq(`${ui} ${w}x${h}, ${what}: ${ui === 'touch' ? 'one column' : 'two columns'}, every field in one column and `
+        + 'every hint under its field, no wider than the fields', [got.cols, got.lefts.length, got.hints > 0, got.placed],
+      [ui === 'touch' ? 1 : 2, 1, true, true]);
+      await click(button('Cancel'));
+      await sleep(150);
+    }
+  }
   await call('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
   eq('no page errors on the styled page', await evaluate('window.__errors || []'), []);
 } catch (err) {

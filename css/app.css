@@ -109,6 +109,7 @@
   --grp-h: 0px;
   --cost-pad: 3px 6px;
   --form-cols: 128px 1fr;
+  --form-hint-col: 2;
 }
 
 @media (pointer: coarse) {
@@ -125,6 +126,7 @@
     --grp-h: 36px;
     --cost-pad: 8px 10px;
     --form-cols: 1fr;
+    --form-hint-col: 1;
   }
 }
 
@@ -141,6 +143,7 @@
   --grp-h: 36px;
   --cost-pad: 8px 10px;
   --form-cols: 1fr;
+  --form-hint-col: 1;
 }
 
 /* Written out rather than left to inherit block 1, so that "standard" is a
@@ -158,6 +161,7 @@
   --grp-h: 0px;
   --cost-pad: 3px 6px;
   --form-cols: 128px 1fr;
+  --form-hint-col: 2;
 }
 
 * { box-sizing: border-box; }
@@ -1174,7 +1178,11 @@ button.es-lib-manage { background: none; border: 0; cursor: pointer; font-family
   padding: 6px 8px; font-size: max(var(--field-fs), 12.5px); font-family: inherit;
 }
 .form textarea { min-height: 62px; resize: vertical; }
-.form .hint { font-size: 11px; color: var(--text-faint); grid-column: 2; margin-top: -4px; }
+/* A hint goes under its field: in the field's column, which is column 2 of
+   the standard layout's two and column 1 of the touch layout's one. Column 2
+   there made a second column the form has not got, and every field moved
+   into it beside its label. */
+.form .hint { font-size: 11px; color: var(--text-faint); grid-column: var(--form-hint-col); margin-top: -4px; }
 /* An item form's price box and the line that refuses a minus price
    (dialogs.js priceBox) are one cell: the line appears under the box, and
    is as wide as the box without ever widening the cell -- on the iPad a
@@ -1404,6 +1412,7 @@ input, select, textarea { font-size: max(var(--field-fs), 12px); }
 
 @media (max-width: 480px) {
   .form { grid-template-columns: 1fr; }
+  .form .hint { grid-column: 1; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════
