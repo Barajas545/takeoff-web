@@ -38,7 +38,10 @@
 //   9. main.js wires it (text checks of the DOM-bound functions).
 //  11. main.js going in and out by behaviour (its own functions lifted),
 //      and the area's menu: no "Work in" for the area he is in, Leave
-//      Work Area at its end whenever he is in one;
+//      Work Area at its end whenever he is in one; and the Item box going
+//      in with a named count armed -- emptied, the ONE named difference
+//      from desktop 3.11 (enter-clears-armed-count-name, the estimator's
+//      decision of 2026-12-09), every other case the desktop's own;
 //  12. the REAL Items panel: the area's square outside the area and none
 //      inside, an empty area's words, the footer naming the area -- and
 //      those two sentences against the desktop's source (ast).
@@ -1103,6 +1106,143 @@ if (await haveDesktopSource()) {
     eq('an area of another takeoff (the iPad shows Main) is never entered', [await r.fns.enterWorkArea('wa-d'),
       r.controller.activeWorkArea], [false, '']);
   }
+  // (v37, the estimator's decision (b) of 2026-12-09) THE ITEM BOX GOING IN.
+  // Going into an area while a named count is armed -- the Item box showing
+  // the name the tool itself put there -- empties the box, so the next tap
+  // asks for the item's form. Desktop 3.11 MEANS to (enter_work_area:
+  // box.clear_name() when the box shows _count_named) but runs
+  // drop_transient_for_work_area first, whose forget_armed_count empties
+  // _count_named, so its clear never runs: the box keeps "Outlets" and his
+  // first click inside makes a count with no form and no price ($0). The
+  // iPad departs from 3.11 here on purpose (the desktop gets the same fix in
+  // 3.12). It is the ONE named, counted difference below: every other case
+  // -- another name typed since, nothing armed, another tool, already in
+  // the area, leaving -- is the desktop's own answer, run on its own
+  // enter_work_area / leave_work_area / forget_armed_count / _pending_name
+  // (work-areas-view-python-truth.py, kind "box").
+  {
+    const DEPARTURE = 'enter-clears-armed-count-name';
+    const R = rec('wa-k', 'Kitchen', 1);
+    const R2 = rec('wa-j', 'Hall', 1, { points: sq(1000, 1000, 300) });
+    const counted = () => ({ type: 'count', name: 'Outlets', label: 'Outlets', floor_level: 'Level 1',
+      category: 'Electrical', unit_cost: 12.5, points: [[150, 1500]], visible: true });
+    const SPEC = { name: 'Outlets', floor_level: 'Level 1', category: 'Electrical', unit_cost: 12.5,
+      cost_type: 'material', notes: '' };
+    const boxCases = [
+      { name: 'Count armed from the form, the box showing its name', page: 0, arm: 'spec', departs: true },
+      { name: 'carrying on with a count on the sheet, the box showing its name', page: 1, arm: 'target', departs: true },
+      { name: 'from one area into another, a count armed', page: 1, active: 'wa-j', arm: 'spec', departs: true },
+      { name: 'a count armed, another name typed in the box since', page: 0, arm: 'spec', typed: 'Switches' },
+      { name: 'nothing armed, a name typed in the box', page: 0, arm: '', typed: 'Outlets' },
+      { name: 'the Area tool up, a name typed in the box', page: 0, mode: 'area', arm: '', typed: 'Floor' },
+      { name: 'already in the area, on its sheet (framed only)', page: 1, active: 'wa-k', arm: 'spec' },
+      { name: 'leaving the area, a count armed', page: 1, active: 'wa-k', arm: 'spec', op: 'leave' },
+    ];
+    const boxRig = bc => {
+      const r = rigMain({ page: bc.page, records: [R, R2], measurements: { 1: [counted()] } });
+      r.controller.activeWorkArea = bc.active || '';
+      r.controller.mode = bc.mode || 'count';
+      if (bc.arm === 'spec') r.controller.armCount(null, SPEC);
+      if (bc.arm === 'target') r.controller.armCount(r.p.measurements[1][0], null);
+      if (bc.typed !== undefined) r.controller.options.pendingName = bc.typed;
+      return r;
+    };
+    const boxWeb = {};
+    const boxDesk = [];
+    for (const bc of boxCases) {
+      const r = boxRig(bc);
+      const box = String(r.controller.options.pendingName || '').trim();
+      const named = String(r.controller.countNamed || '').trim();
+      const went = bc.op === 'leave' ? r.fns.leaveWorkArea() : await r.fns.enterWorkArea('wa-k');
+      const c = r.controller;
+      boxWeb[bc.name] = { ok: went, active: c.activeWorkArea, box: String(c.options.pendingName || '').trim(),
+        armed: !!(c.countSpec || c.countTarget), named: String(c.countNamed || '') };
+      boxDesk.push({ name: bc.name, kind: 'box', op: bc.op || 'enter', records: [R, R2], pages: 3,
+        labels: ['A1', 'A2', 'A3'], area: 'wa-k', page: bc.page, active: bc.active || '',
+        mode: bc.mode || 'count', armed: !!bc.arm, named, box });
+    }
+    // the iPad's own answers, with or without the desktop
+    const first = boxWeb[boxCases[0].name];
+    eq('going in with a named count armed: in the area, nothing armed, and the Item box EMPTY',
+      [first.active, first.armed, first.box], ['wa-k', false, '']);
+    for (const bc of boxCases.filter(b => !b.departs)) {
+      const want = bc.typed !== undefined ? bc.typed : 'Outlets';
+      eq(`...${bc.name}: the box keeps "${want}"`, boxWeb[bc.name].box, want);
+    }
+    // the first tap inside asks for the item's form, and makes nothing he
+    // did not answer (before: a $0 "Outlets" with no form, floor or group)
+    {
+      const r = boxRig(boxCases[0]);
+      let told = 0;
+      r.controller.addEventListener('tool-name', () => { told += 1; });
+      await r.fns.enterWorkArea('wa-k');
+      eq('...the bar is told the box changed (tool-name), so the box on screen is empty too', told, 1);
+      let asked = 0;
+      r.controller.host.askCountItem = async () => { asked += 1; return null; };
+      await r.controller._addCountPoint([300, 300]);
+      const made = Object.values(r.p.measurements).flat().filter(m => m.type === 'count' && m.work_area === 'wa-k');
+      eq('...his first tap inside asks for the item\'s form, and, cancelled, makes no count', [asked, made.length], [1, 0]);
+    }
+    // every way in empties it: the AREA row, an item's double-tap from
+    // outside, an undo that takes him back in, a double-tap / the menu
+    for (const [how, go] of [
+      ['the AREA row', r => r.fns.pickWorkArea('wa-k')],
+      ['a double-tap on one of its items from outside', r => r.fns.enterAreaOf({ ...counted(), work_area: 'wa-k' })],
+      ['an undo that takes him back in', r => r.fns.followUndoArea({ direction: 'undo', touched: new Set(['wa-k']), madeIn: 'wa-k' })],
+      ['a double-tap on its outline, or its menu (enterWorkAreaAsked)', r => r.fns.enterWorkAreaAsked('wa-k')],
+    ]) {
+      const r = boxRig(boxCases[0]);
+      await go(r);
+      eq(`...going in by ${how} empties it too`, [r.controller.activeWorkArea, r.controller.options.pendingName], ['wa-k', '']);
+    }
+    ok('...and main.js puts him in an area in ONE place, enterWorkArea (so no route skips it)',
+      (MAIN.match(/controller\.activeWorkArea = (?!'')/g) || []).length === 1
+        && /controller\.activeWorkArea = rec\.area_id/.test(lift('enterWorkArea')));
+    // against the desktop: every case its own answer but the named one
+    if (await haveDesktopSource()) {
+      const dir = await mkdtemp(path.join(tmpdir(), 'ptt-wabox-'));
+      let truth = null;
+      try {
+        await writeFile(path.join(dir, 'box.json'), JSON.stringify(boxDesk));
+        const { stdout } = await run('python', ['-B', TRUTH, DESKTOP_SRC, path.join(dir, 'box.json')],
+          { maxBuffer: 1 << 26, windowsHide: true, timeout: 300000, env: { ...process.env } });
+        truth = JSON.parse(stdout);
+      } catch (err) {
+        ok('the desktop\'s enter_work_area ran on the Item box cases', false, `${err.stdout || ''}${err.stderr || ''}${err.message}`);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+      if (truth) {
+        const departed = [];
+        for (const bc of boxCases) {
+          const t = truth[bc.name];
+          if (!t || !t.ok) { ok(`${bc.name}: the desktop ran it`, false, t ? t.err : 'no answer'); continue; }
+          const w = boxWeb[bc.name];
+          if (canon(w) === canon(t.v)) {
+            ok(`${bc.name} == the desktop's own`, !bc.departs, bc.departs
+              ? `no difference here: either the iPad keeps the count's name again, or the desktop now empties `
+                + `the box too (3.12) and ${DEPARTURE} should be taken out -- box ${JSON.stringify(w.box)}` : '');
+            continue;
+          }
+          // the departure, exactly: the desktop keeps the count's name in
+          // the box, the iPad empties it; everything else the same
+          const same = canon({ ...w, box: null }) === canon({ ...t.v, box: null });
+          if (bc.departs && same && t.v.box === 'Outlets' && w.box === '') {
+            departed.push(bc.name);
+            checks += 1;
+          } else {
+            eq(`${bc.name} == the desktop's own`, w, t.v);
+          }
+        }
+        eq(`the Item box going in differs from desktop 3.11 in the one named way (${DEPARTURE}) and no other`,
+          departed, boxCases.filter(b => b.departs).map(b => b.name));
+        console.log(`   the Item box going in or out: ${boxCases.length} cases against the desktop's own, `
+          + `1 named difference from desktop 3.11 (${DEPARTURE}: ${departed.length} cases)`);
+      }
+    } else {
+      console.log('-- the Item box going in against the desktop SKIPPED (set PTT_DESKTOP_SRC) --');
+    }
+  }
   // (v37 review TQ-2) leaving, through main.js's own functions, for the
   // reasons section 7 words from the outside: the drawing put up on other
   // paper takes him out ('paper'), a half-drawn shape is put down and SAID,
@@ -1465,4 +1605,4 @@ if (fails) {
   process.exit(1);
 }
 console.log(`\nAll ${checks} checks pass -- the iPad shows, enters, files in and leaves the desktop's work areas `
-  + `by the desktop's own rules (${diff})`);
+  + `by the desktop's own rules (${diff}; one named difference from 3.11: the Item box going in)`);

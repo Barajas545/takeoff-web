@@ -2768,12 +2768,25 @@ export class ToolController extends EventTarget {
    * stroke being drawn, the armed count and those held on other drawings,
    * the selection (said). Returns whether a shape was half traced, so the
    * app can say it was put down. (desktop drop_transient_for_work_area)
+   *
+   * `goingIn`: going INTO an area with Count up and the Item box showing the
+   * armed count's own name (the one the tool put there), the box is emptied
+   * too, so the next tap asks for the item's form. Kept, the name made his
+   * first tap inside a count with no form and no price ($0). The desktop
+   * means the same (enter_work_area's box.clear_name()), but asks after the
+   * count is forgotten, so in 3.11 its clear never runs: the iPad departs
+   * from 3.11 here on purpose (the estimator's decision of 2026-12-09; the
+   * desktop gets the same fix in 3.12). Leaving keeps the box, as there.
    */
-  dropTransientForWorkArea() {
+  dropTransientForWorkArea({ goingIn = false } = {}) {
     const had = this.current.length > 0 || !!this.markup.drawing
       || !!(this.markup.stroke && this.markup.stroke.length);
+    const shown = String(this.options.pendingName || '').trim();
+    const boxIsCount = goingIn && this.mode === 'count' && !!shown
+      && shown === String(this.countNamed || '').trim();
     this.cancel();
     this.forgetArmedCount();
+    if (boxIsCount) this._syncToolName('');
     if (this.selected.size) {
       this.selected.clear();
       this.emit('selection-changed', { ids: [] });

@@ -6922,7 +6922,9 @@ async function enterWorkArea(aid, { say = true } = {}) {
     if (!controller.activeWorkArea) {
       waView = { page: app.currentPage, rev: String(versionView.revId || ''), view: viewport.serialize() };
     }
-    had = controller.dropTransientForWorkArea();
+    // going in: a named count armed empties the Item box, so the next tap
+    // asks for the item's form (dropTransientForWorkArea, goingIn)
+    had = controller.dropTransientForWorkArea({ goingIn: true });
     // A turn like any other (the newest drawing when Newest is on), then
     // the sheet's own drawing only when the one up is other paper
     // (desktop: go_to_page, then go_to_page_own_version if it cannot take

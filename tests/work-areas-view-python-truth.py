@@ -14,7 +14,8 @@ tests/work-areas-view.mjs hands it:
     outlines_here, work_area_at, work_area_record, _work_area_painted,
     _work_area_paper_ok, _covers_area, _FILL_TYPES, AREA_TAG_GAP,
     _area_screen_pts, _area_tag_box, _area_line_or_tag_at, _items_under,
-    pan_click_target, _faded_rest_items, _areas_touched;
+    pan_click_target, _faded_rest_items, _areas_touched, and (v37,
+    the Item box going in) forget_armed_count and _pending_name;
   * PDFCacheViewer: work_areas, work_area, work_area_label,
     _work_area_items, work_area_store, _work_area_keep, enter_work_area,
     leave_work_area, _undo_followed_area, and (round R6b) the Items list's
@@ -53,6 +54,11 @@ imports anything. Declared stand-ins (none of them decides what is checked):
                           the window (has_work_areas from the case), the
                           store now, and an undo picture read back
     _wa_menu_items        the menu's held items (not read here)
+    _count_target, _count_spec, _count_answers, _count_category,
+    _count_named, _count_left, _pending_item_name
+                          the armed count and the Item box's name, from the
+                          case (kind "box": what forget_armed_count clears
+                          and _pending_name reads)
   PDFCacheViewer
     metadata, gl_widget, images, takeoff_lists, takeoff_store,
     has_takeoff_lists, takeoff_list_label, _sheet_words, status_label,
@@ -118,13 +124,14 @@ GROUPS = [
       "work_area_at", "work_area_record", "_work_area_painted", "_work_area_paper_ok",
       "_covers_area", "_FILL_TYPES", "AREA_TAG_GAP", "_area_screen_pts", "_area_tag_box",
       "_area_line_or_tag_at", "_items_under", "pan_click_target", "_faded_rest_items",
-      "_areas_touched"],
+      "_areas_touched", "forget_armed_count", "_pending_name"],
      {"_work_area_active", "_takeoff_list_active", "_work_area_recs", "_current_page",
       "_zoom", "_ui_scale", "_measurements", "_annotations", "width", "height",
       "browsing_other_version", "can_take_off_here", "_page_origin", "_screen_to_page",
       "_area_tag_size", "_hit_test_measurements", "on_this_version", "on_visible_layer",
       "_main_window", "measurements_with_baseline_visibility", "_unpickle_state",
-      "_wa_menu_items"}),
+      "_wa_menu_items", "_count_target", "_count_spec", "_count_answers",
+      "_count_category", "_count_named", "_count_left", "_pending_item_name"}),
     ("PDFCacheViewer",
      ["work_areas", "work_area", "work_area_label", "_work_area_items", "work_area_store",
       "_work_area_keep", "enter_work_area", "leave_work_area", "_undo_followed_area",
@@ -458,11 +465,40 @@ class GLW:
         return ""
 
 
-def window(c):
+class GLBox(GLW):
+    """GLW with the desktop's own armed count and Item box name (kind "box"):
+    its drop_transient_for_work_area forgets the armed count by the desktop's
+    own forget_armed_count, as drop_transient_for_takeoff_list (which it
+    runs) does, and _pending_name is the desktop's own."""
+    forget_armed_count = Canvas.forget_armed_count
+    _pending_name = Canvas._pending_name
+
+    def drop_transient_for_work_area(self):
+        self.drops += 1
+        self.forget_armed_count()
+        return self._had
+
+
+class NameBox:
+    """ToolNameBox.clear_name, as it reaches the canvas: the edit emptied and
+    pushed (_pending_item_name ""), and Count's own copy of the last name
+    (_count_category) emptied."""
+
+    def __init__(self, gl):
+        self.gl = gl
+        self.cleared = 0
+
+    def clear_name(self):
+        self.cleared += 1
+        self.gl._pending_item_name = ""
+        self.gl._count_category = ""
+
+
+def window(c, gl_cls=None):
     w = Win.__new__(Win)
     w.metadata = {"work_areas": copy.deepcopy(c.get("records") or [])}
     store = intk(c.get("measurements"))
-    gl = GLW(c, store)
+    gl = (gl_cls or GLW)(c, store)
     w.gl_widget = gl
     w.images = [None] * int(c.get("pages", 4))
     w.takeoff_lists = lambda: []
@@ -569,6 +605,30 @@ def run(c):
         ok = w.enter_work_area(c["area"])
         return {"ok": ok, "text": w.status_label.text(), "active": w.gl_widget.active_work_area(),
                 "page": w.gl_widget.current_page()}
+    if kind == "box":
+        # (v37, decision b) the Item box across going in or out with Count
+        # up: the desktop's own enter_work_area / leave_work_area, on a canvas
+        # holding the case's armed count (named: what the tool put in the
+        # box) and the box's name (box: what the box shows)
+        w = window(c, GLBox)
+        gl = w.gl_widget
+        armed = bool(c.get("armed"))
+        gl._count_target = None
+        gl._count_spec = {"name": c.get("named") or ""} if armed else None
+        gl._count_answers = gl._count_spec
+        gl._count_category = ""
+        gl._count_named = c.get("named") or ""
+        gl._count_left = []
+        gl._pending_item_name = c.get("box") or ""
+        box = NameBox(gl)
+        w.tool_name_box = box
+        if c.get("op") == "leave":
+            okk = w.leave_work_area()
+        else:
+            okk = w.enter_work_area(c["area"])
+        return {"ok": okk, "active": gl.active_work_area(), "box": gl._pending_name(),
+                "armed": gl._count_spec is not None or gl._count_target is not None,
+                "named": gl._count_named}
     if kind == "undo_follow":
         w = window(c)
         entered = []
