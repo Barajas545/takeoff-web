@@ -11,7 +11,16 @@ optional ({area id: name}, handed to the dialog as _open_report hands a job
 with work areas), "work_area": optional ({area_id, label, list_id}: the
 dialog is handed that area's store and counted test as _open_report(area_id)
 hands them -- the desktop's own work_area_store, takeoff_store,
-_takeoff_keep and _work_area_keep, run on a stand-in holding the job)}. No logo is
+_takeoff_keep and _work_area_keep, run on a stand-in holding the job, over
+the window's own counted_filter), "counting": optional true (the whole
+takeoff's dialog handed the window's own counted_filter and revision_label,
+as _open_report hands them; without it, and without work_area, no counted
+test: everything counts), "pages": optional (how many sheets the job has;
+the highest page key + 1 without)}. The counted test is the desktop's own
+counted_filter, item_counts_towards and every method they reach, run on a
+stand-in window (_CountingWin) whose data is the job and its metadata
+(revisions, bookings): what a sheet counts from is the WHOLE job's, also in
+an area's report. No logo is
 printed (the web has none): the module's logo paths point at nothing.
 Prints JSON
 {"floors": [...], "trades": [...], "html": {id: the report's HTML, or null
@@ -63,40 +72,85 @@ def main():
     md = req["metadata"] if req.get("metadata") is not None else {"project_name": "Job"}
     st = req.get("settings")
     counted = None
+    rev_label = None
     wa = req.get("work_area")
+    import inspect
+    import types
+
+    def _own(cls, obj, name):
+        """`name` of the desktop class `cls`, bound to the stand-in `obj`
+        as the real object would hold it (a static method unbound)."""
+        f = inspect.getattr_static(cls, name, None)
+        if f is None:
+            raise AttributeError(name)
+        if isinstance(f, staticmethod):
+            return f.__func__
+        if isinstance(f, classmethod):
+            return types.MethodType(f.__func__, cls)
+        if callable(f):
+            return types.MethodType(f, obj)
+        return f
+
+    class _GL:
+        """The canvas as the counting methods read it: the job's items, and
+        GLPageWidget's own methods for the rest."""
+        def __init__(self, store):
+            self._measurements = store
+
+        def active_takeoff_list(self):
+            return ""
+
+        def __getattr__(self, name):
+            return _own(V.GLPageWidget, self, name)
+
+    n_pages = int(req.get("pages") or (max([k for k in meas if k >= 0], default=0) + 1))
+
+    class _CountingWin:
+        """The window as counted_filter, revision_label, takeoff_store and
+        work_area_store read it: its data is the job (the whole store, the
+        metadata, its revisions, one image per sheet), every method the
+        desktop's own (PDFCacheViewer's, looked up as the window would)."""
+        def __init__(self):
+            self.metadata = md
+            self._revisions = list(md.get("revisions") or [])
+            self.images = [None] * n_pages
+            self.gl_widget = _GL(meas)
+
+        def active_takeoff_list(self):
+            return ""
+
+        def __getattr__(self, name):
+            return _own(V.PDFCacheViewer, self, name)
     if wa:
         # _open_report(area_id): the area's store and the counted test with
         # its takeoff and the area composed in, by the desktop's own methods
+        # -- over the window's own counted_filter (the WHOLE job's)
         _rec = {"area_id": wa["area_id"], "label": wa.get("label", ""),
                 "list_id": wa.get("list_id", "")}
 
-        class _GL:
-            _measurements = meas
-
-            def active_takeoff_list(self):
-                return ""
-
-        class _Win:
-            gl_widget = _GL()
-            takeoff_store = V.PDFCacheViewer.takeoff_store
-            work_area_store = V.PDFCacheViewer.work_area_store
-
+        class _AreaWin(_CountingWin):
             def work_area(self, aid):
                 return _rec if aid == _rec["area_id"] else None
-
-            def active_takeoff_list(self):
-                return ""
-        meas = _Win().work_area_store(_rec["area_id"])
-        counted = V.PDFCacheViewer._work_area_keep(
-            V.PDFCacheViewer._takeoff_keep(lambda pg, m: True, _rec["list_id"]),
-            _rec["area_id"])
+        win = _AreaWin()
+        keep = V.PDFCacheViewer._takeoff_keep(win.counted_filter(), _rec["list_id"])
+        counted = V.PDFCacheViewer._work_area_keep(keep, _rec["area_id"])
+        rev_label = win.revision_label
+        meas = win.work_area_store(_rec["area_id"])
+    elif req.get("counting"):
+        # _open_report() in a job with only Main: the store as it is, the
+        # window's counted_filter and revision_label
+        win = _CountingWin()
+        counted = win.counted_filter()
+        rev_label = win.revision_label
     extra = {}
     if req.get("work_area_names") is not None:
         extra["work_area_names"] = req["work_area_names"]
     d = V.ReportCenterDialog(meas, lambda pg: "X1.0", md,
                              settings=_Settings(st) if st is not None else None,
                              counted=counted,
-                             takeoff_name=req.get("takeoff_name"), **extra)
+                             takeoff_name=req.get("takeoff_name"),
+                             **({"rev_label_fn": rev_label} if rev_label is not None else {}),
+                             **extra)
     keys = [k for k, _l, _t in d.REPORTS]
     combo = lambda c: [c.itemData(i) for i in range(1, c.count())]
     out = {"floors": combo(d._floor_combo), "trades": combo(d._trade_combo), "html": {},
