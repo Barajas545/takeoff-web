@@ -379,7 +379,8 @@ export function sheetDeleteJudge(md, measurements, annotations, pageCount, index
  * was proven since, so it asks the same question before it shows an
  * outline or files work in one -- or it draws an area on the wrong sheet,
  * and the desktop takes the work filed there out of it on its next open.
- * On a job in step every record is placed where it says.
+ * On a job in step every record is placed where it says. Asked once per
+ * area per job, as the desktop asks it on open (Project._waSettle).
  *
  *   {page}   placed: on its own sheet, or on the sheet the proof finds it
  *            on (steps 1-4), or a record with no proof fields whose page is
@@ -425,6 +426,31 @@ export function workAreaProof(md, measurements, annotations, pageCount, sizeOf) 
     out.set(rec.area_id, fits ? 'check' : 'gone');
   }
   return out;
+}
+
+/**
+ * Write where the proof placed each area into its record, as the desktop's
+ * open-time proof does (dict(r, page=ev)): `moves` = [[area id, from, to]].
+ * The record areaRecords reads for that id is rewritten, and only while its
+ * page still says `from` -- so the same moves can be put into an older
+ * picture of the job (an undo level) without touching one that differs.
+ * Returns how many records changed.
+ */
+export function writeProvenPages(md, moves) {
+  const recs = isDict(md) && Array.isArray(md.work_areas) ? md.work_areas : null;
+  if (!recs || !moves || !moves.length) return 0;
+  let n = 0;
+  for (const [id, from, to] of moves) {
+    for (const r of recs) {
+      if (!isDict(r) || idStr(r.area_id) !== id || !workAreaPoints(r).length) continue;
+      const p = pyInt(r.page);
+      if (!p.ok) continue;
+      // the first such record is the one areaRecords takes for this id
+      if (p.n === from && from !== to) { r.page = to; n += 1; }
+      break;
+    }
+  }
+  return n;
 }
 
 /** The records of `proof` (workAreaProof) the iPad cannot show, each with
@@ -520,8 +546,9 @@ export function restampSheetLabels(md, oldLabels, placed = null) {
     // `placed` (area id -> page, Project.workAreasPlaced): the sheet the
     // desktop's proof places a record on, before the renumber. A record a
     // job moved by 3.10 or the v36 iPad left on an out-of-date page is the
-    // area of the sheet it is SHOWN on (the desktop moves it there on its
-    // next open); its page is not rewritten here.
+    // area of the sheet it is SHOWN on (the proof's page is written into
+    // it once, when the job is opened -- Project._waSettle -- and the
+    // desktop finds it there); its page is not rewritten here.
     const aid = idStr(r.area_id);
     const pg = placed && placed.has(aid) ? placed.get(aid) : p.n;
     if (!Object.prototype.hasOwnProperty.call(oldLabels, String(pg))) return r;
@@ -742,8 +769,8 @@ export function webAreaRecords(md, pageCount, proof = null) {
   const out = [];
   for (const r of areaRecords(md)) {
     // With the desktop's proof (workAreaProof): only a record it places,
-    // on the sheet it places it on (its page is NOT written back: the
-    // desktop moves it there itself on its next open).
+    // on the sheet it places it on (Project._waSettle writes that page
+    // into the record once, as the desktop's open-time proof does).
     if (proof) {
       const v = proof.get(r.area_id);
       if (!(v && typeof v === 'object' && Number.isInteger(v.page))) continue;

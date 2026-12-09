@@ -922,7 +922,8 @@ console.log('-- 7. what the web does not read passes through byte for byte --');
 // whose page names ANOTHER sheet. The desktop proves every record on open
 // (_work_area_sheet_proof); the iPad asks the same proof (workAreaProof)
 // before it draws an outline or files work in one -- each area on the sheet
-// the proof places it on, the page NOT written back -- and shows none it
+// the proof places it on, that page written into its record once, as the
+// desktop writes it on open (v37 review WA-1) -- and shows none it
 // cannot place (their work then shows as ordinary work, and the open
 // sentence says so). Differential: the proof's verdict on every job of
 // section 9 before its delete, and on these, against the desktop's own.
@@ -957,8 +958,8 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
   eq('stale record: no outline on sheet A3, the page its record names', c.outlinesHere().map(r => r.label), []);
   page.n = 0;
   eq('...its outline on A2, the sheet the desktop\'s proof finds it on', c.outlinesHere().map(r => r.label), ['Kitchen']);
-  eq('...and the record in the job is not rewritten (the desktop moves it on its next open)',
-    j.p.metadata.work_areas.map(r => r.page), [1]);
+  eq('...and that sheet is written into its record, as the desktop\'s open-time proof writes it (v37 review WA-1; '
+    + 'it was left for the desktop to move until then)', j.p.metadata.work_areas.map(r => r.page), [0]);
   c.activeWorkArea = 'wa-k';
   const onA3 = j.p.addItem(1, newItem('New on A3'));
   const onA2 = j.p.addItem(0, newItem('New on A2'));
@@ -1010,7 +1011,7 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
   // v36 iPad: Porch drawn on A2, then page 1; the record still says page 1),
   // placed by the proof on A2 by its number alone. He renumbers A2 on the
   // iPad: the record is that sheet's area, so it takes the new number (its
-  // page is not rewritten) -- still shown there, and the desktop's proof
+  // page is the one the proof wrote on open) -- still shown there, and the desktop's proof
   // still finds it there. Left with the old number, no sheet has it: the
   // area vanished from the iPad at once (he was put out of it, "gone") and
   // the desktop kept it on A3, the wrong sheet, "to be checked".
@@ -1021,8 +1022,8 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
   eq('empty stale area: shown on A2, the sheet its number is on', shown(j.p), [['Porch', 0]]);
   j.p.setPageLabel(0, 'A2R');
   eq('...renumbered there on the iPad (Sheet number), it is still shown on that sheet', shown(j.p), [['Porch', 0]]);
-  eq('...its record takes the new number; its page is not rewritten',
-    j.p.metadata.work_areas.map(r => [r.page, r.sheet_label]), [[1, 'A2R']]);
+  eq('...its record takes the new number; its page is the sheet the proof wrote when the job was opened (v37 review WA-1)',
+    j.p.metadata.work_areas.map(r => [r.page, r.sheet_label]), [[0, 'A2R']]);
   j.p.undo();
   eq('...one Undo puts the number and the record back', [shown(j.p), j.p.metadata.work_areas.map(r => r.sheet_label)],
     [[['Porch', 0]], ['A2']]);
@@ -1038,6 +1039,77 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
   m.p.setPageLabel(1, 'A2');
   eq('...the sheet its stale record names is not its sheet: renumbering that one leaves the record',
     m.p.metadata.work_areas.map(r => r.sheet_label), ['A2']);
+}
+{
+  // WA-1 (v37 review): the proof is the desktop's OPEN-time proof, asked
+  // once. A raster set (no sheet numbers), three sheets of one size; the
+  // record says page 2 (3.10 or the v36 iPad deleted a sheet before it),
+  // its one item is on page 1. The desktop proves it onto page 1 by its
+  // work (step 2) and writes page 1; deleting the work after that leaves it
+  // there. Asked again after every edit, the iPad moved it to page 2 when
+  // its last item went -- while he was in it -- and saved page 2, where the
+  // desktop then kept it, on the wrong sheet, in silence.
+  const SZ = [5400, 3600];
+  const rec0 = { area_id: 'wa-1', label: 'Kitchen', color: [1, 0, 0], list_id: '', page: 2,
+    sheet_label: '', sheet_size: SZ, points: sq(100, 100, 400) };
+  const job = () => ({
+    metadata: { page_labels: ['', '', ''], pixels_per_foot: 50, dpi: 150, work_areas: [structuredClone(rec0)] },
+    annotations: {},
+    measurements: { 1: [{ type: 'count', name: 'Outlets', points: [[200, 200]], value: 1, work_area: 'wa-1', visible: true }] },
+    pageCount: 3, revisionCounts: [] });
+  const fileOfP = p => ({ metadata: JSON.parse(JSON.stringify(p.buildSaveMetadata())),
+    measurements: JSON.parse(JSON.stringify(p.measurements)), annotations: {}, sizes: [SZ, SZ, SZ] });
+  const p = new Project();
+  p.loadFrom(job());
+  p.sheetSizeOf = () => SZ.slice();
+  const c = controllerOf(p, { n: 1 });
+  eq('WA-1: a stale record placed by its work (proof step 2) is shown on the sheet its work is on',
+    c.workAreaRecords().map(r => r.page), [1]);
+  eq('WA-1: ...that sheet is written into the record, as the desktop\'s open-time proof writes it, and the job is '
+    + 'unsaved -- no undo level', [recs(p).map(r => r.page), p.dirty, p.canUndo], [[1], true, false]);
+  c.activeWorkArea = 'wa-1';
+  ok('WA-1: ...in it on that sheet, the wash is painted', !!c.workAreaPainted());
+  c.selected = new Set([p.measurements[1][0]._uid]);
+  c.deleteSelected();
+  eq('WA-1: its last item deleted, the area stays on its sheet and he is still in it, its wash painted',
+    [c.workAreaRecords().map(r => r.page), recs(p).map(r => r.page), c.activeWorkArea, !!c.workAreaPainted()],
+    [[1], [1], 'wa-1', true]);
+  const emptied = fileOfP(p);
+  const made = c._file(1, { type: 'count', name: 'Switches', points: [[220, 220]], value: 1, visible: true, notes: '' });
+  eq('WA-1: ...the next item he draws there is filed in it, and shown', [made.work_area, c.inView(made)], ['wa-1', true]);
+  c.activeWorkArea = '';
+  const worked = fileOfP(p);
+  eq('WA-1: the files it saves say the proven sheet', [emptied.metadata.work_areas.map(r => r.page),
+    worked.metadata.work_areas.map(r => r.page)], [[1], [1]]);
+  p.undo();
+  p.undo();
+  eq('WA-1: two Undos put his work back, and the area where it was proven',
+    [c.workAreaRecords().map(r => r.page), recs(p).map(r => r.page), (p.measurements[1] || []).map(m => m.name)],
+    [[1], [1], ['Outlets']]);
+  cases.push({ kind: 'proof', name: 'WA-1 the original', ...job(), sizes: [SZ, SZ, SZ] });
+  cases.push({ kind: 'proof', name: 'WA-1 the iPad\'s save, its work deleted', ...emptied });
+  cases.push({ kind: 'proof', name: 'WA-1 the iPad\'s save, worked in', ...worked });
+  // an undo level made before the sheet sizes were read: its picture of the
+  // job gets the proven sheet too, so no Ctrl+Z puts the stale one back
+  const q = new Project();
+  q.loadFrom(job());
+  let size = undefined;
+  q.sheetSizeOf = () => size;
+  eq('WA-1: a sheet size not read yet: the area not shown, its record not touched',
+    [q.workAreasShown().length, recs(q).map(r => r.page), q.dirty], [0, [2], false]);
+  q.addItem(0, it({ type: 'area', name: 'Early', points: sq(10, 10, 50), value: 1 }));
+  size = SZ.slice();
+  q.noteSheetSizes();
+  eq('WA-1: once read, placed and written', [q.workAreasShown().map(r => r.page), recs(q).map(r => r.page)], [[1], [1]]);
+  q.undo();
+  eq('WA-1: ...and the Undo of an edit made before then does not put the stale sheet back',
+    [recs(q).map(r => r.page), q.workAreasShown().map(r => r.page), (q.measurements[0] || []).length], [[1], [1], 0]);
+  q.redo();
+  eq('WA-1: ...nor its Redo', recs(q).map(r => r.page), [1]);
+  // another job: proven afresh
+  q.loadFrom(job());
+  eq('WA-1: the next job opened is proven afresh', [q.workAreasShown().map(r => r.page), recs(q).map(r => r.page)],
+    [[1], [1]]);
 }
 {
   // P5: the open sentence counts only the areas whose sheet is in the job
@@ -1198,11 +1270,24 @@ if (live) {
   {
     const w = A['stale P2: worked in on the iPad'];
     const k = A['stale P2: control, untouched'];
-    eq('P2: on the job the iPad worked in, the desktop says only what it says of the untouched job',
-      [w.said, w.heal], [k.said, k.heal]);
+    // (the iPad wrote the proven sheet into the record when it opened the
+    // job, as the desktop does: the desktop has nothing to find moved on
+    // the iPad's file, and finds it moved on the untouched one -- v37 WA-1)
+    eq('P2: on the job the iPad worked in, the desktop says nothing; on the untouched job it finds Kitchen moved',
+      [w.said, w.heal, k.said.length, k.heal, /had moved/.test(k.said[0] || '')], [[], '', 1, '', true]);
     eq('P2: ...takes no tag off (the work made in Kitchen on A2 stays in it)', w.tags_after, w.tags_before);
     ok('P2: ...and the new work is in Kitchen', w.tags_after.filter(x => x.endsWith('wa-k')).length === 2,
       JSON.stringify(w.tags_after));
+  }
+  {
+    const o = A['WA-1 the original'];
+    const e = A['WA-1 the iPad\'s save, its work deleted'];
+    const w = A['WA-1 the iPad\'s save, worked in'];
+    eq('WA-1: the desktop opening the original finds Kitchen on page 1, and says it moved',
+      [o.proven, o.said.length, /had moved/.test(o.said[0] || '')], [[['wa-1', 1]], 1, true]);
+    eq('WA-1: ...opening the iPad\'s save whose work was deleted: page 1, the sheet the iPad showed, nothing said',
+      [e.proven, e.said], [[['wa-1', 1]], []]);
+    eq('WA-1: ...and the one worked in: page 1, nothing said', [w.proven, w.said], [[['wa-1', 1]], []]);
   }
   eq('the open sentence on a messy record list counts the areas the desktop reads',
     webSide.openMessy, `This job has ${A['records messy funnel job'].records.length} work areas `

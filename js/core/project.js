@@ -35,7 +35,7 @@ import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.
 import {
   setWorkArea, workAreaOf, sheetLabelRaw, sheetDeleteJudge,
   dropWorkAreaTags, restampSheetLabels, areaRecords, newWorkAreaFor, areasTouched,
-  webAreaRecords, workAreaProof,
+  webAreaRecords, workAreaProof, writeProvenPages,
 } from './work-areas.js';
 
 export { STANDALONE_PAGE };
@@ -177,10 +177,20 @@ export class Project extends EventTarget {
   /**
    * The work areas as the iPad shows them and files work in them: the
    * records (work-areas.js webAreaRecords), each on the sheet desktop
-   * 3.11's open-time proof places it on now (workAreaProof) -- a record it
-   * cannot place yet, or would drop, is not shown. Asked by every frame and
-   * every tap, so kept until anything it reads changes (every edit moves
-   * changeCount; an undo puts back new store objects; a sheet size read).
+   * 3.11's open-time proof placed it on -- a record it cannot place yet, or
+   * would drop, is not shown. Asked by every frame and every tap, so kept
+   * until anything it reads changes (every edit moves changeCount; an undo
+   * puts back new store objects; a sheet size read).
+   *
+   * The proof is the desktop's OPEN-time proof, and it is asked once per
+   * area per job (_waSettle), as the desktop asks it once when it opens a
+   * job: the sheet it finds is written into the record and the job marked
+   * unsaved, and from then on the record is the truth -- a sheet operation
+   * moves it (remapPageIndices), nothing else does. Asked again after every
+   * edit, an area placed by its work moved to another sheet when its last
+   * item was deleted, under his feet while he was in it, and the file kept
+   * the stale page for the desktop to put it on the wrong sheet in silence
+   * (v37 review WA-1).
    */
   workAreasShown() { return this._waProven().recs; }
 
@@ -195,17 +205,70 @@ export class Project extends EventTarget {
         && k.hook === this.sheetSizeOf) return k;
     let recs = [];
     let proof = null;
+    let moved = 0;
     if (md && Array.isArray(md.work_areas) && md.work_areas.length) {
-      if (this.sheetSizeOf) {
-        const hook = this.sheetSizeOf;
-        proof = workAreaProof(md, this.measurements, this.annotations, this.pageCount, p => hook(p));
-      }
+      if (this.sheetSizeOf) ({ proof, moved } = this._waSettle(md));
       recs = webAreaRecords(md, this.pageCount, proof);
     }
     this._waShown = { changes: this.changeCount, md, ms: this.measurements, an: this.annotations,
       pc: this.pageCount, sz: this._waSizes, hook: this.sheetSizeOf, recs, proof,
       ids: new Set(recs.map(r => r.area_id)) };
+    // Anything the proof put right is an edit the next save must keep
+    // (desktop _work_area_sheet_proof: self._unsaved = True). No undo level.
+    if (moved) {
+      const shown = this._waShown;
+      this.markDirty();
+      shown.changes = this.changeCount;
+    }
     return this._waShown;
+  }
+
+  /**
+   * The proof's verdict on each record, asked of an area only until it has
+   * one (_waFrozen, per job): {proof: Map id -> verdict, moved: count}. A
+   * record placed on another sheet than its page says has that sheet
+   * written into it -- and into every undo level that still holds the page
+   * it said, so no Ctrl+Z puts the stale sheet back. One it cannot place
+   * ('check', 'gone') stays unshown for the job, as it was; one waiting on
+   * a sheet size is asked again.
+   */
+  _waSettle(md) {
+    const frozen = this._waFrozen;
+    const recs = areaRecords(md);
+    let asked = null;
+    if (recs.some(r => !frozen.has(r.area_id))) {
+      const hook = this.sheetSizeOf;
+      asked = workAreaProof(md, this.measurements, this.annotations, this.pageCount, p => hook(p));
+    }
+    const proof = new Map();
+    const moves = [];
+    for (const r of recs) {
+      if (frozen.has(r.area_id)) {
+        const v = frozen.get(r.area_id);
+        proof.set(r.area_id, v === 'placed' ? { page: r.page } : v);
+        continue;
+      }
+      const v = asked.get(r.area_id);
+      if (v && typeof v === 'object' && Number.isInteger(v.page)) {
+        frozen.set(r.area_id, 'placed');
+        if (v.page !== r.page) moves.push([r.area_id, r.page, v.page]);
+        proof.set(r.area_id, { page: v.page });
+      } else if (v && typeof v === 'object') {
+        proof.set(r.area_id, v);                 // {need}: asked again once read
+      } else {
+        frozen.set(r.area_id, v || 'gone');
+        proof.set(r.area_id, v || 'gone');
+      }
+    }
+    let moved = 0;
+    if (moves.length) {
+      moved = writeProvenPages(md, moves);
+      for (const step of [...this._undo, ...this._redo]) {
+        if (step && step.state) writeProvenPages(step.state.metadata, moves);
+      }
+      if (this._txSnapshot) writeProvenPages(this._txSnapshot.metadata, moves);
+    }
+    return { proof, moved };
   }
 
   /** Where the proof places each area now: Map(area id -> page), or null
@@ -278,6 +341,8 @@ export class Project extends EventTarget {
 
     this._undo = [];
     this._redo = [];
+    // the work areas the proof has placed in this job (_waSettle)
+    this._waFrozen = new Map();
     this._dirty = false;
     this._txDepth = 0;
     this._txSnapshot = null;
