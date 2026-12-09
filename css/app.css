@@ -696,6 +696,11 @@ button { font-family: inherit; }
 .row .wa-chip {
   width: 8px; height: 8px; flex-shrink: 0; align-self: center; border: 1px solid #000; cursor: pointer;
 }
+/* ...and a tap on it is the only way an iPad reads its words: a finger's
+   reach round the same 8 px square (the desktop's size), an invisible pad
+   in the room a margin makes, so it takes no tap from the name beside it. */
+:root[data-ui="touch"] .row .wa-chip { position: relative; margin: 0 6px; }
+:root[data-ui="touch"] .row .wa-chip::before { content: ''; position: absolute; inset: -13px -11px; }
 /* The SHEET chip: the list shows only what is drawn on the drawing on
    screen. A toggle styled like the ALL / LAB / MAT chips, and a finger's
    size in the touch layout (--rowact-h). */

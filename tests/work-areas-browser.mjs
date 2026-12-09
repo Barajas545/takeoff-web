@@ -28,7 +28,8 @@
 //      words, Kitchen's row chip in Kitchen's colour. Picked by taps and
 //      keys: Kitchen goes in, and the floor filter Kitchen has nothing under
 //      falls back to All Floors, said in the desktop's words; Whole takeoff
-//      leaves. A double-tap on Floor's row (outside) goes into Kitchen, then
+//      leaves. A tap a fingertip off Floor's area square (drawn 8 px) says
+//      its words and goes nowhere. A double-tap on Floor's row (outside) goes into Kitchen, then
 //      its Properties. The bar's Report is Kitchen's report alone ("Report
 //      Center — Work area Kitchen"), its GRAND TOTAL the footer's money and no
 //      Work Area grouping; outside, Reports > Report Center offers "Group: Work
@@ -688,6 +689,25 @@ async function main() {
     const kc = WA.areaChipRgb(WA.workAreaColour(metadata.work_areas[0].color));
     eq(`${L.name}: I. Floor's row, outside: a chip in Kitchen's colour, the desktop's words with "Double-tap"`,
       chip, { bg: `rgb(${kc.join(', ')})`, tip: WA.areaChipTip('Kitchen', 'A1') });
+    // (R6b review) the square is what a finger taps to hear its words (an
+    // iPad shows no hover): its drawn square stays 8 px, and a tap a
+    // fingertip off it -- outside the drawn square -- still lands on it and
+    // says them, selecting nothing and going nowhere
+    const pad = await evaluate(`(() => { const r = ${floorRow}; const c = r && r.querySelector('.wa-chip'); if (!c) return null;
+      const b = c.getBoundingClientRect(); const x = b.right + 8, y = b.top - 7;
+      const top = document.elementFromPoint(x, y);
+      return { w: Math.round(b.width), h: Math.round(b.height), x, y, onChip: top === c }; })()`);
+    ok(`${L.name}: I. the square is drawn 8 px (its border in it, the desktop's size), and a point a fingertip off it is the square's`,
+      !!pad && pad.w === 8 && pad.h === 8 && pad.onChip, JSON.stringify(pad));
+    if (pad) {
+      const before = await state();
+      await evaluate(`(() => { const t = document.getElementById('fingerToast'); if (t) t.textContent = '';
+        document.getElementById('statusText').textContent = ''; return true; })()`);
+      await tap(pad.x, pad.y);
+      await said(WA.areaChipTip('Kitchen', 'A1').replace('\n', ' '), 'I. a tap beside the square says its words');
+      const after = await state();
+      eq(`${L.name}: I. ...and goes into no area and changes nothing`, [after.area, after.dirty], [before.area, before.dirty]);
+    }
     // a double-tap on Floor's row, outside: into Kitchen, then its Properties
     const rowAt = await at(floorRow);
     if (ok(`${L.name}: I. Floor's row is on screen to double-tap`, !!rowAt, chip)) {
