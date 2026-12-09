@@ -541,15 +541,71 @@ for (let n = 0; n < 60; n++) {
     { floor: panel.floorFilter, group: panel.groupFilter, fell, again, words: WA.filterFallbackWords(fell, who),
       floors: fl.options.map(o => o.textContent), groups: gr.options.map(o => o.textContent) });
 }
-// the bar's name and colour (desktop _WorkAreaBanner.set_area) -- the
-// colour of the list's chip too (the same int(round(v * 255)))
-for (const rgb of [[0.9, 0.5, 0.1], [0.002, 0.5, 0.998], [1, 1, 1], [0, 0, 0], [0.1, 0.3, 0.7]]) {
-  for (const label of ['Stairs', 'A very long work area name that runs past thirty two']) {
-    const [cr, cg, cb] = WA.areaChipRgb(rgb);
-    const chars = Array.from(label);
-    const shown = chars.length <= 32 ? label : `${chars.slice(0, 31).join('').trimEnd()}…`;
-    say(`banner ${label.length} ${rgb}`, 'banner', { label, rgb },
-      { text: `■ WORK AREA: ${shown}`, tip: label, style: `color: rgb(${cr},${cg},${cb}); font-weight: bold;` });
+// the bar's name and colour, through main.js's OWN syncWorkAreaBar (lifted
+// by text, its page elements stood in for) on the record the controller
+// hands it -- against the desktop's _sync_work_area_banner, which hands
+// _WorkAreaBanner.set_area its record's label and work_area_colour (v37
+// review TQ-3: the web side was a copy of the bar's lines, not the bar).
+// The colour is the list's chip's too (the same int(round(v * 255))).
+{
+  const MAIN = await readFile(path.join(ROOT, 'js', 'main.js'), 'utf8');
+  const at = MAIN.indexOf('\nfunction syncWorkAreaBar(');
+  const CSS = await readFile(path.join(ROOT, 'css', 'app.css'), 'utf8');
+  ok('the bar\'s name is bold (app.css), as the desktop\'s style sheet makes it',
+    /\.wabar \.wa-name \{[^}]*font-weight: bold;/.test(CSS));
+  if (ok('main.js has syncWorkAreaBar', at >= 0)) {
+    const els = {};
+    let recNow = null;
+    const env = {
+      $: id => els[id] || null,
+      controller: { mode: 'pan', activeWorkAreaRecord: () => recNow },
+      app: { settings: { get: () => false } },
+      placeToolOptions() {},
+      areaChipRgb: WA.areaChipRgb, workAreaColour: WA.workAreaColour,
+    };
+    // eslint-disable-next-line no-new-func
+    const syncBar = new Function('env', `with (env) { ${MAIN.slice(at + 1, MAIN.indexOf('\n}\n', at) + 2)}
+      return syncWorkAreaBar; }`)(env);
+    const LONG = 'A very long work area name that runs on past thirty two characters, seventy of them.';
+    const labels = ['Stairs', 'A very long work area name that runs past thirty two', LONG.slice(0, 70),
+      'x'.repeat(32), 'x'.repeat(33), `${'y'.repeat(30)}   tail`, `${'😀'.repeat(31)}ab`, '  Padded  '];
+    const colours = [[0.9, 0.5, 0.1], [0.002, 0.5, 0.998], [1, 1, 1], [0, 0, 0], [0.1, 0.3, 0.7],
+      [1.5, -0.2, 0.5], null, ['0.5', '0.25', '1'], [0.5, 0.5], 'red', [0.1234567, 0.0005, 0.9995]];
+    let n = 0;
+    for (const color of colours) {
+      for (const label of labels) {
+        n += 1;
+        const records = [{ area_id: 'wa-1', label, color, list_id: '', page: 0, points: sq(0, 0, 9) }];
+        const p = projectWith({ records, pageCount: 1 });
+        const c = controllerFor(p);
+        c.activeWorkArea = 'wa-1';
+        recNow = c.activeWorkAreaRecord();
+        els.workAreaBar = { hidden: true };
+        els.waName = { textContent: '', title: '', style: {} };
+        els.waFaded = { setAttribute() {}, classList: { toggle() {} } };
+        syncBar();
+        const nm = els.waName;
+        say(`banner ${n}`, 'banner_rec', { records, active: 'wa-1', pages: 1 },
+          { text: nm.textContent, tip: nm.title, style: `color: ${nm.style.color}; font-weight: bold;`,
+            shown: !els.workAreaBar.hidden });
+      }
+    }
+    // ...and its own work_area_colour, as _sync_work_area_banner's (a
+    // record handed over as the file has it: the bar does not lean on the
+    // list's repair for its colour)
+    for (const color of colours) {
+      n += 1;
+      recNow = { area_id: 'wa-1', label: 'Stairs', color, list_id: '', page: 0, points: sq(0, 0, 9) };
+      els.waName = { textContent: '', title: '', style: {} };
+      syncBar();
+      say(`banner ${n} (as filed)`, 'banner_raw', { label: 'Stairs', rgb: color },
+        { text: els.waName.textContent, tip: els.waName.title, style: `color: ${els.waName.style.color}; font-weight: bold;` });
+    }
+    // ...and with no area, the bar is taken down
+    recNow = null;
+    els.workAreaBar = { hidden: false };
+    syncBar();
+    ok('with no area he is in, syncWorkAreaBar takes the bar down', els.workAreaBar.hidden === true);
   }
 }
 if (hadDocument) globalThis.document = oldDocument; else delete globalThis.document;

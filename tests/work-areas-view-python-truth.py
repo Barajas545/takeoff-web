@@ -622,6 +622,21 @@ def run(c):
         b.name_label, b.rest_box = Label2(), Box()
         b.set_area(c["label"], c["rgb"], False)
         return {"text": b.name_label.text(), "tip": b.name_label.tip, "style": b.name_label.style}
+    if kind == "banner_raw":
+        b = Banner.__new__(Banner)
+        b.name_label, b.rest_box = Label2(), Box()
+        b.set_area(c["label"], NS["work_area_colour"](c["rgb"]), False)
+        return {"text": b.name_label.text(), "tip": b.name_label.tip, "style": b.name_label.style}
+    if kind == "banner_rec":
+        # _sync_work_area_banner: the record of the area he is in (work_area,
+        # the repaired list), its label and work_area_colour, to set_area
+        w = window(c)
+        rec = w.work_area(c["active"])
+        b = Banner.__new__(Banner)
+        b.name_label, b.rest_box = Label2(), Box()
+        b.set_area(rec["label"], NS["work_area_colour"](rec.get("color")), False)
+        return {"text": b.name_label.text(), "tip": b.name_label.tip, "style": b.name_label.style,
+                "shown": True}
     raise ValueError("unknown kind %r" % kind)
 
 
