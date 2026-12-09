@@ -3847,7 +3847,19 @@ function placeToolOptions(mode) {
   // the Count bar's Undo and Redo can still be reached. Pinned, or slid
   // away, the stack ends at or above the sheet and changes nothing here.
   const below = $('chrome').getBoundingClientRect().bottom - ar.top + 4;
-  bar.style.top = `${Math.max(stageTop + 6, under, below)}px`;
+  // In a work area its bar floats at the top-left of the sheet: the strip
+  // hangs below it wherever the two would share a spot, or the strip (drawn
+  // over it) hid the area's name, Faded, Report and Leave for as long as the
+  // tool was in use (v37 review TOUCH-1).
+  let clearOfArea = 0;
+  const wab = $('workAreaBar');
+  if (wab && !wab.hidden) {
+    const wr = wab.getBoundingClientRect();
+    if (wr.width && wr.height && x < wr.right - ar.left && x + bw > wr.left - ar.left) {
+      clearOfArea = wr.bottom - ar.top + 4;
+    }
+  }
+  bar.style.top = `${Math.max(stageTop + 6, under, below, clearOfArea)}px`;
 }
 
 window.addEventListener('resize', () => placeToolOptions(controller.mode));
@@ -3860,6 +3872,9 @@ window.addEventListener('resize', () => placeToolOptions(controller.mode));
 // change of the stack's size: a slide (a transform) is none, and the bar is
 // not in the stack, so placing it cannot resize the stack again.
 new ResizeObserver(() => placeToolOptions(controller.mode)).observe($('chrome'));
+// ...and the work area bar's: shown, taken down, or wrapped onto a second
+// row, the strip under it moves with it (placeToolOptions)
+new ResizeObserver(() => placeToolOptions(controller.mode)).observe($('workAreaBar'));
 
 // ── open and save ─────────────────────────────────────────────────────────
 
@@ -6840,7 +6855,10 @@ function syncWorkAreaBar() {
   const bar = $('workAreaBar');
   if (!bar) return;
   const rec = controller.activeWorkAreaRecord();
-  if (!rec) { bar.hidden = true; return; }
+  if (!rec) {
+    if (!bar.hidden) { bar.hidden = true; placeToolOptions(controller.mode); }
+    return;
+  }
   // its colour as the desktop's banner paints it (int(round(v * 255)), half to even)
   const [r, g, b] = areaChipRgb(workAreaColour(rec.color));
   const full = String(rec.label || '');
@@ -6855,6 +6873,8 @@ function syncWorkAreaBar() {
   fb.setAttribute('aria-pressed', rest ? 'true' : 'false');
   fb.classList.toggle('on', rest);
   bar.hidden = false;
+  // the tool's options strip, clear of the bar (placeToolOptions)
+  placeToolOptions(controller.mode);
 }
 
 /** "Show the rest faded": a setting of this device, never an edit of the

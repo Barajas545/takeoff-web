@@ -12,6 +12,10 @@
 //      selects nothing.
 //   C. Count and Measure, picked by taps, place a count and a dimension by
 //      taps: both filed in Kitchen.
+//      With each drawing tool in use in Kitchen (Count, Measure, Area,
+//      Tile) and the toolbars away, the tool's options strip leaves the
+//      area bar uncovered: its name, Faded, Report and Leave are what a
+//      finger finds there (v37 review TOUCH-1).
 //   D. Leave, by a tap on the bar: out, said in the desktop's words, the
 //      ordinary count back.
 //   E. Undo, by a tap: the step was Kitchen's, so he is taken back in and
@@ -458,6 +462,20 @@ async function main() {
   }
 
   // ── C. a count and a dimension, by taps: filed in Kitchen ──
+  // (and with each tool, its options strip up and the toolbars away -- a
+  // tap on the sheet puts them away -- the area bar is his finger's: hit-
+  // tested at the centre of each of its parts)
+  const BAR_PARTS = [['the bar\'s name', 'waName'], ['Faded', 'waFaded'], ['Report', 'waReport'], ['Leave', 'waLeave']];
+  const barFree = async (tool, mode) => {
+    const m = await evaluate('TakeoffApp.controller.mode');
+    const strip = await evaluate(`!document.getElementById('toolOpts').hidden`);
+    const away = await chromeAway();
+    const covered = [];
+    for (const [what, id] of BAR_PARTS) if (!(await at(`document.getElementById('${id}')`))) covered.push(what);
+    await shot(`4b-${mode}-strip`);
+    eq(`${L.name}: C. with ${tool} in use in Kitchen (its options strip up, the toolbars away), nothing lies over the area bar`,
+      [m, strip, away, covered], [mode, true, true, []]);
+  };
   await tapBar(`document.querySelector('#toolButtons [data-mode="count"]')`, 'C. the Count button');
   await sleep(400);
   const formUp = () => evaluate(`!!document.querySelector('.modal-layer:not(.behind) .dlg')`);
@@ -477,6 +495,7 @@ async function main() {
   s = await state();
   await shot('4-counted');
   eq(`${L.name}: C. the count placed by a tap is filed in Kitchen`, s.items.slice(n0).map(x => [x[0], x[2]]), [['count', KITCHEN]]);
+  await barFree('Count', 'count');
   await tapBar(`document.querySelector('#toolButtons [data-mode="distance"]')`, 'C. the Measure button');
   await sleep(300);
   if (await formUp()) { await key('Escape', 'Escape', 27); await sleep(300); }
@@ -487,6 +506,14 @@ async function main() {
   s = await state();
   eq(`${L.name}: C. the dimension measured by two taps is filed in Kitchen`, s.items.slice(n1).map(x => [x[0], x[2]]),
     [['distance', KITCHEN]]);
+  await barFree('Measure', 'distance');
+  for (const [mode, tool] of [['area', 'Area'], ['tile', 'Tile']]) {
+    await tapBar(`document.querySelector('#toolButtons [data-mode="${mode}"]')`, `C. the ${tool} button`);
+    await sleep(300);
+    if (await formUp()) { await key('Escape', 'Escape', 27); await sleep(300); }
+    await clearSheet();
+    await barFree(tool, mode);
+  }
   await tapBar(`document.querySelector('#toolButtons [data-mode="pan"]')`, 'C. the Pan button');
   await sleep(300);
   eq(`${L.name}: C. back in Pan`, await evaluate('TakeoffApp.controller.mode'), 'pan');
