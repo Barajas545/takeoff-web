@@ -701,6 +701,11 @@ button { font-family: inherit; }
    in the room a margin makes, so it takes no tap from the name beside it. */
 :root[data-ui="touch"] .row .wa-chip { position: relative; margin: 0 6px; }
 :root[data-ui="touch"] .row .wa-chip::before { content: ''; position: absolute; inset: -13px -11px; }
+/* ...and the pad stops at its own row's edges: drawn on top (it is
+   positioned), what reached past the row took the heading or row above
+   from a finger at the square's x. A row clips what reaches out of it up
+   and down (never sideways: nothing is drawn there). */
+:root[data-ui="touch"] #itemList .row { overflow-y: clip; }
 /* The SHEET chip: the list shows only what is drawn on the drawing on
    screen. A toggle styled like the ALL / LAB / MAT chips, and a finger's
    size in the touch layout (--rowact-h). */

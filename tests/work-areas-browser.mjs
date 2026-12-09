@@ -699,6 +699,19 @@ async function main() {
       return { w: Math.round(b.width), h: Math.round(b.height), x, y, onChip: top === c }; })()`);
     ok(`${L.name}: I. the square is drawn 8 px (its border in it, the desktop's size), and a point a fingertip off it is the square's`,
       !!pad && pad.w === 8 && pad.h === 8 && pad.onChip, JSON.stringify(pad));
+    // (R6b second pass) ...but the pad is the row's own: a finger just
+    // above or below the row, at the square's x, is on the heading or row
+    // there, never on the square (positioned, it was drawn over them)
+    const edge = await evaluate(`(() => { const r = ${floorRow}; const c = r && r.querySelector('.wa-chip'); if (!c) return null;
+      const rb = r.getBoundingClientRect(); const b = c.getBoundingClientRect(); const x = (b.left + b.right) / 2;
+      const who = y => { const e = document.elementFromPoint(x, y); return !e ? null : e === c ? 'square'
+        : r.contains(e) ? 'row' : e.closest('#itemList') ? 'neighbour' : 'elsewhere'; };
+      return { padReachesAbove: b.top - 13 < rb.top, above: [2, 4].map(d => who(rb.top - d)),
+        below: [2, 4].map(d => who(rb.bottom + d)), inside: who(rb.top + 1) }; })()`);
+    ok(`${L.name}: I. the job is the case: the square's pad reaches above Floor's row (it is near the row's top)`,
+      !!edge && edge.padReachesAbove, JSON.stringify(edge));
+    eq(`${L.name}: I. ...yet just above and below the row, at the square's x, a finger is on the neighbour there, not the square`,
+      edge && [edge.above, edge.below], [['neighbour', 'neighbour'], ['neighbour', 'neighbour']]);
     if (pad) {
       const before = await state();
       await evaluate(`(() => { const t = document.getElementById('fingerToast'); if (t) t.textContent = '';
