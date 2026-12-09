@@ -649,6 +649,29 @@ const choices = field => (typeof R.distinct === 'function' ? R.distinct(P, field
 ok('the floors', J(choices('floor_level')) === J(desk.floors), `${J(choices('floor_level'))} vs ${J(desk.floors)}`);
 ok('the trades (a line\'s own trade among them)', J(choices('category')) === J(desk.trades),
   `${J(choices('category'))} vs ${J(desk.trades)}`);
+// (v37 leftovers) a job whose only things with no floor and no trade are
+// drafting aids -- a note, a Measure ruler, a pitch marker, a callout, a
+// Group -- offers no "(No Floor Level)" or "(Uncategorized)": the desktop
+// leaves an aid's blank out ("if fl or not aid"); a floor or trade an aid
+// really carries is offered, and an aid's lines are not read
+const AIDS_JOB = { 0: [
+  item('Floor A', 'Level 1', 'Framing', [line('2x10 joist', 100, 'LF', 2.0)], 'material', 1.0),
+  { type: 'textnote', text: 'note', points: [[1, 1]], visible: true },
+  { type: 'distance', value: 18, ppf: 10, visible: true, points: [[0, 0], [180, 0]] },
+  { type: 'pitch', value: 6, floor_level: 'Roof deck', category: '', visible: true, points: [[0, 0], [10, 10]] },
+  { type: 'page_ref', name: 'A1', category: 'Callouts', visible: true, points: [[5, 5]],
+    associated_items: [{ name: 'Callout line', qty: 1, qty_mode: 'total', unit: 'EA', unit_cost: 1, category: 'Aid trade' }] },
+  { type: 'group', name: 'G', label: 'G', visible: true, members: [] },
+] };
+const deskAids = await deskRun(AIDS_JOB, [CASES[0]]);
+const PA = project(AIDS_JOB);
+ok('drafting aids alone unfiled: the floors == the desktop\'s, no blank among them',
+  J(R.distinct(PA, 'floor_level')) === J(deskAids.floors) && !deskAids.floors.includes(''),
+  `${J(R.distinct(PA, 'floor_level'))} vs ${J(deskAids.floors)}`);
+ok('...the trades == the desktop\'s, no blank among them, an aid\'s own trade in, its line\'s not',
+  J(R.distinct(PA, 'category')) === J(deskAids.trades) && !deskAids.trades.includes('')
+  && deskAids.trades.includes('Callouts') && !deskAids.trades.includes('Aid trade'),
+  `${J(R.distinct(PA, 'category'))} vs ${J(deskAids.trades)}`);
 
 console.log('-- 5. the Excel export: one GRAND TOTAL for one job --');
 // The workbook as the download receives it (a stored ZIP of inline strings).

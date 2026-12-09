@@ -1550,9 +1550,15 @@ export function distinct(project, field) {
     if (m.group_child) continue;
     // the floors and trades of the takeoff the reports are of
     if (!inTakeoffList(m, REPORT_TAKEOFF)) continue;
-    seen.add(classStrip(m[field]));
-    if (field !== 'category') continue;
-    if (NO_ROW_TYPES.has(m.type) || NEVER_YIELDED.has(m.type) || m.type === DIMENSION_TYPE) continue;
+    // A ruler, a note, a callout, a pitch marker or a Group is a drafting
+    // aid, born with a blank floor and trade: its blank offered "(No Floor
+    // Level)" and "(Uncategorized)" when nothing reportable was unfiled --
+    // choices that then selected nothing. A floor or trade one of them
+    // really carries still counts (desktop: "if fl or not aid").
+    const aid = NO_ROW_TYPES.has(m.type) || NEVER_YIELDED.has(m.type) || m.type === DIMENSION_TYPE;
+    const v = classStrip(m[field]);
+    if (v || !aid) seen.add(v);
+    if (field !== 'category' || aid) continue;
     for (const ai of Array.isArray(m.associated_items) ? m.associated_items : []) {
       if (ai && typeof ai === 'object') seen.add(classStrip(ai.category || m.category));
     }
