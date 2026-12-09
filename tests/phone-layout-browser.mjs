@@ -614,6 +614,20 @@ async function layout(L) {
     readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8').length);
 
   // ── A. a real tap opens the desktop's job ──
+  // ...once the start screen has its final shape. Its Plans Archive section
+  // is filled after the page loads, from an IndexedDB read that is done in
+  // a few milliseconds and now and then takes two seconds; the card, centred,
+  // then grows and the button moves up 40 to 90 px. A tap while it moves
+  // lands beside the button (its pointerup on the hint's <code> or the
+  // archive section), and no chooser opens: v36 and v37 both failed "the tap
+  // opened the file chooser" so, on any layout, about one run in two.
+  let filled = false;
+  for (let i = 0; i < 100 && !filled; i++) {
+    filled = await evaluate(`document.getElementById('esArchive').childElementCount > 0`);
+    if (!filled) await sleep(100);
+  }
+  ok(`${L.name}: the start screen's Plans Archive section was filled before the tap`, filled);
+  await sleep(150);
   await call('Page.setInterceptFileChooserDialog', { enabled: true });
   const chooser = once('Page.fileChooserOpened');
   if (!(await tapOn(`document.querySelector('.es-btn.primary')`, '"Open a .takeoff project"'))) return;
