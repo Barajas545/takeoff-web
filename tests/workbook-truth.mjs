@@ -95,7 +95,9 @@ const JOB = {
       ] }),
     shape('slope_area', 'Roof labor', { value: 100.125, pitch: 6, floor_level: 'Level 1', category: 'Roofing',
       cost_type: 'Labor ', unit_cost: 1.5 }),
-    shape('distance', 'Ruler', { value: 12.5, floor_level: 'Level 1', category: 'Framing' }),
+    // a priced ruler: both programs let a Measure ruler carry a rate; it is
+    // in the money only when "Include dimensions" is ticked (v37 review MP-1)
+    shape('distance', 'Ruler', { value: 12.5, floor_level: 'Level 1', category: 'Framing', unit_cost: 2.0 }),
     shape('polyline', 'Wall run', { value: 30.125, floor_level: 'Level 2', category: 'Framing', unit_cost: 3,
       associated_items: [line('Credit', 4, 'EA', -2.5, 'material', { floor_level: 'Level 1' }),
         { name: 'Studs', qty_per: 0.75, unit: 'EA', unit_cost: 4 }, line(null, 1, 'EA', 2)] }),
@@ -173,6 +175,11 @@ const CASES = [
   { id: 'hardware', dims: false, trade: 'Hardware' },
   { id: 'labor', dims: true, ctype: 'labor' },
   { id: 'material', dims: false, ctype: 'material' },
+  // Reports > Export Excel… (runAction: exportWorkbook(app.project,
+  // pageFinalLabel), no filters). The desktop reaches its workbook only
+  // through the Report Center, whose "Include dimensions" is off until he
+  // ticks it: the same file, and its GRAND TOTAL the Estimate's (v37 MP-1)
+  { id: 'menu', dims: false, menu: true },
 ];
 const work = await mkdtemp(path.join(os.tmpdir(), 'ptt-workbook-'));
 function python(args, input = null) {
@@ -216,7 +223,8 @@ const webFilters = c => ({ floor: c.floor ?? null, category: c.trade ?? null, co
 const files = {};
 for (const c of CASES) {
   blob = null;
-  await R.exportWorkbook(project(), label, webFilters(c));
+  if (c.menu) await R.exportWorkbook(project(), label);
+  else await R.exportWorkbook(project(), label, webFilters(c));
   ok(`${c.id}: the web writes a workbook`, !!blob);
   if (!blob) continue;
   files[c.id] = path.join(work, `web-${c.id}.xlsx`);
@@ -501,6 +509,25 @@ ok('the job: a floor filter files a line under an item on another floor (Credit,
   !!web.level1 && web.level1.sheets[0].rows.filter(r => /^ {3}↳ (Credit|Screws)$/.test(r[3] || '') && /^\(material of/.test(r[8] || '')).length === 2);
 ok('the job: the desktop lists a note, a callout and a pitch marker, and the web does too',
   !!allTk && ['Textnote', 'Page_Ref', 'Pitch'].every(t => allTk.some(r => r[4] === t)));
+
+// Reports > Export CSV… goes the same way: the menu's call (no filters)
+// writes the Report Center's default file, rulers left out, as the desktop's
+// Data Tables CSV with "Include dimensions" off (v37 MP-1)
+{
+  const csvOf = async filters => {
+    blob = null;
+    if (filters === undefined) R.exportCsv(project(), label);
+    else R.exportCsv(project(), label, filters);
+    return blob ? await blob.text() : null;
+  };
+  const menu = await csvOf(undefined);
+  const off = await csvOf({ includeDims: false });
+  const on = await csvOf({ includeDims: true });
+  ok("Export CSV…: the menu's file is the Report Center's default (rulers left out)",
+    menu !== null && menu === off, menu);
+  ok('...and ticking Include dimensions adds the ruler (the job is the case)',
+    on !== null && on !== off && /\nRuler,/.test(on) && !/\nRuler,/.test(off || ''));
+}
 
 await rm(work, { recursive: true, force: true });
 ok("the job: areas and lengths (held to the desktop's two places, under 0.00) on both sheets", fixed2Cells > 60,

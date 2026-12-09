@@ -295,10 +295,10 @@ async function reportCenter(mods, p) {
   await pr;
   return got;
 }
-async function exported(mods, p, kind) {
+async function exported(mods, p, kind, filters = {}) {
   const n = handed.length;
-  if (kind === 'csv') mods.exportCsv(p, labelOf(p), {});
-  else await mods.exportWorkbook(p, labelOf(p), {});
+  if (kind === 'csv') mods.exportCsv(p, labelOf(p), filters);
+  else await mods.exportWorkbook(p, labelOf(p), filters);
   const h = handed.slice(n);
   if (h.length !== 1) return { name: null, bytes: null };
   return { name: h[0].name, bytes: new Uint8Array(await h[0].blob.arrayBuffer()) };
@@ -590,13 +590,30 @@ if (v31) {
     && tailsSince === KEYS7.length * FILTERS.length, `${linesSince} lines, ${tailsSince} tables`);
   ok('...and grouped reports with money in them, compared with R5a\'s money columns and cells', priced > 0,
     String(priced));
-  const csv = await exported(M, p, 'csv');
+  // (v31's and R5b's exports listed every ruler when handed no filters;
+  // since v37's review (MP-1) an export that does not say writes the Report
+  // Center's default, "Include dimensions" off, as the desktop's Data Tables
+  // do -- so the same file is asked for here with the rulers in)
+  const DIMS = { includeDims: true };
+  const csv = await exported(M, p, 'csv', DIMS);
   const csvOld = await exported(v31, pOld, 'csv');
   eq('Main-only: the CSV\'s name and text are v31\'s', [csv.name, text(csv.bytes)], [csvOld.name, text(csvOld.bytes)]);
+  {
+    const lineal = s => (s.match(/,Lineal,/g) || []).length;
+    const menu = await exported(M, p, 'csv');
+    const off = await exported(M, p, 'csv', { includeDims: false });
+    const wbMenu = await exported(M, p, 'xlsx');
+    const wbOff = await exported(M, p, 'xlsx', { includeDims: false });
+    eq('Main-only: Reports > Export CSV… and Export Excel… (no filters) write the Report Center\'s default files, '
+      + 'rulers left out (v37 MP-1)', [menu.name, text(menu.bytes), wbMenu.name, wbMenu.bytes && [...wbMenu.bytes].join()],
+    [off.name, text(off.bytes), wbOff.name, wbOff.bytes && [...wbOff.bytes].join()]);
+    ok('...the job is the case: it has a ruler, which ticking Include dimensions lists',
+      lineal(text(csv.bytes)) > lineal(text(menu.bytes)), [lineal(text(csv.bytes)), lineal(text(menu.bytes))]);
+  }
   // The workbook: v31's until round R5b wrote the desktop's own sheets with
   // the money kept; REBASED ONCE there, deliberately -- R5b's, byte for byte
   // (its name still v31's)
-  const wb = await exported(M, p, 'xlsx');
+  const wb = await exported(M, p, 'xlsx', DIMS);
   const wbOld = await exported(v31, pOld, 'xlsx');
   const pR5b = r5b ? await fresh({ mods: r5b, edit: pricedMain }) : null;
   const wbR5b = r5b ? await exported(r5b, pR5b, 'xlsx') : { name: null, bytes: null };

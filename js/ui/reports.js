@@ -94,11 +94,19 @@ const NEVER_YIELDED = new Set(['group', 'ref_distance']);
  * desktop's Report Center lists rulers only with "Include dimensions"
  * ticked — off by default — and so does this one, or the same job prices
  * differently on two screens. `filters.includeDims` false leaves them out;
- * absent keeps the plain File ▸ Export behaviour, which lists them (the
- * desktop's Takeoff Report does the same).
+ * absent lists them, for the callers that read rows rather than write a
+ * file. Reports > Export CSV… and Export Excel… write the Report Center's
+ * default file (exportFilters): the desktop reaches its CSV and workbook
+ * only through the Report Center's Data Tables, with that tick.
  */
 const DIMENSION_TYPE = 'distance';
 const listsDims = filters => filters.includeDims !== false;
+
+/** An export's filters: a call that does not say whether rulers are in
+ *  (Reports > Export CSV… / Export Excel…, which hand none) gets the Report
+ *  Center's default, "Include dimensions" off -- REPORT_OPTIONS 'dims' --
+ *  so its file, and its GRAND TOTAL, are the Estimate's (v37 review MP-1). */
+const exportFilters = filters => ({ includeDims: false, ...filters });
 
 // ── what counts ───────────────────────────────────────────────────────────
 //
@@ -932,6 +940,7 @@ export function buildCsv(rows) {
  */
 export function exportCsv(project, pageLabel, filters = {}, opts = {}) {
   project = reportScoped(project, opts).project;
+  filters = exportFilters(filters);
   const rows = collectRows(project, pageLabel, filters);
   // The cells are the same whatever the takeoff, and there is no title line
   // (desktop R3-11): only the file's name says which takeoff it is.
@@ -1311,6 +1320,7 @@ const WB_FLAT_COLUMNS = [
 /** Reports > Export Excel… -- in a work area, the area's (as exportCsv). */
 export async function exportWorkbook(project, pageLabel, filters = {}, opts = {}) {
   project = reportScoped(project, opts).project;
+  filters = exportFilters(filters);
   const sheets = workbookSheets(project, pageLabel, filters);
   const tl = reportTakeoff(project);
   if (!sheets) {
