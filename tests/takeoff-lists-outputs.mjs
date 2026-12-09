@@ -40,7 +40,10 @@
 //        2026-12-07, Q2), which tests/workbook-truth.mjs holds to the
 //        desktop's _export_excel cell for cell; REBASED ONCE there,
 //        deliberately: it is now R5b's (R5B, read out of history the same
-//        way), byte for byte, still with no docProps part. Its 7 printed reports were v31's too (apart from the
+//        way), part for part and byte for byte, still with no docProps part
+//        -- but for ONE named change made since, put into R5b's styles and
+//        counted: every band and data cell set to the left, as the
+//        desktop's (v37 leftovers). Its 7 printed reports were v31's too (apart from the
 //        decision of 2026-12-05 and the two v36 rounds) until round R5a
 //        printed them in the desktop 3.11's own words and markup; REBASED
 //        ONCE there, deliberately: they are now R5a's (R5A, read out of
@@ -215,6 +218,7 @@ async function modules(root) {
 }
 const M = await modules(ROOT);
 const TL = await import(pathToFileURL(path.join(ROOT, 'js/core/takeoff-lists.js')).href);
+const XL = await import(pathToFileURL(path.join(ROOT, 'js/core/xlsx.js')).href);
 const PY = await import(pathToFileURL(path.join(ROOT, 'js/core/py-json.js')).href);
 // the work-area words, sizes and judge main.js's deleteCurrentPage imports: the real ones
 const WAM = await import(pathToFileURL(path.join(ROOT, 'js/core/work-areas.js')).href);
@@ -562,9 +566,39 @@ if (v31) {
   const wbOld = await exported(v31, pOld, 'xlsx');
   const pR5b = r5b ? await fresh({ mods: r5b, edit: pricedMain }) : null;
   const wbR5b = r5b ? await exported(r5b, pR5b, 'xlsx') : { name: null, bytes: null };
-  ok('Main-only: the workbook is R5b\'s, byte for byte (rebased once from v31\'s in round R5b), its name v31\'s',
+  // ONE change since R5b, named and put into R5b's workbook (v37 leftovers):
+  // every band and data cell of the desktop's three sheets is set to the
+  // left, as the desktop's data_cell and section_row set them (R5b left
+  // them to Excel's General, which put a number to the right). In
+  // styles.xml that is the alignment of each style after the ones every
+  // workbook carries -- the desktop's row and band styles and their money
+  // formats; the head row's is centred already -- gaining horizontal="left".
+  // tests/workbook-truth.mjs holds every cell's alignment to the desktop's.
+  // Every other part is R5b's, byte for byte.
+  const GENERAL_ALIGN = '<alignment vertical="center" wrapText="0"/>';
+  const LEFT_ALIGN = '<alignment horizontal="left" vertical="center" wrapText="0"/>';
+  const nAlways = Object.keys(XL.STYLES).indexOf('money6');
+  let leftSince = 0;
+  const sinceR5b = xml => xml.replace(/<cellXfs count="\d+">[\s\S]*?<\/cellXfs>/, all => {
+    let i = -1;
+    return all.replace(/<xf [^>]*>(<alignment[^>]*\/>)<\/xf>/g, (x, al) => {
+      i += 1;
+      if (i < nAlways || al !== GENERAL_ALIGN) return x;
+      leftSince += 1;
+      return x.replace(GENERAL_ALIGN, LEFT_ALIGN);
+    });
+  });
+  const partsNow = wb.bytes ? unzip(wb.bytes) : new Map();
+  const partsR5b = new Map([...(wbR5b.bytes ? unzip(wbR5b.bytes) : new Map())]
+    .map(([k, v]) => [k, k === 'xl/styles.xml' ? sinceR5b(v) : v]));
+  const differ = [...new Set([...partsNow.keys(), ...partsR5b.keys()])].filter(k => partsNow.get(k) !== partsR5b.get(k));
+  ok('Main-only: the workbook is R5b\'s, part for part and byte for byte (rebased once from v31\'s in round R5b), but for '
+    + 'the one named change since (every band and data cell set to the left, as the desktop\'s), its name v31\'s',
     !!wb.bytes && !!wbR5b.bytes && wb.name === wbR5b.name && wb.name === wbOld.name
-    && wb.bytes.length === wbR5b.bytes.length && wb.bytes.every((b, i) => b === wbR5b.bytes[i]), `${wb.name} vs ${wbR5b.name}`);
+    && JSON.stringify([...partsNow.keys()]) === JSON.stringify([...partsR5b.keys()]) && differ.length === 0,
+    `${wb.name} vs ${wbR5b.name}; parts that differ: ${JSON.stringify(differ)}`);
+  ok('...and the named change was there to make: R5b\'s row and band styles left to Excel\'s General, now to the left',
+    leftSince > 0, String(leftSince));
   ok('...and it is the desktop\'s three sheets, no longer v31\'s (the rebase is the change it says it is)',
     !!wb.bytes && !!wbOld.bytes && JSON.stringify([...unzip(wb.bytes).keys()].filter(k => k.startsWith('xl/worksheets/')))
       === JSON.stringify(['xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml'])

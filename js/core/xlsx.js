@@ -163,19 +163,22 @@ export const STYLES = {
   // its head row, its LABOR / MATERIAL, Floor Level, Category and
   // Sub-Category bands, an item's row and its lines' rows (blue), and the
   // alternating rows of the Materials and All Items sheets. Each is written
-  // only into a workbook a cell of which uses it.
+  // only into a workbook a cell of which uses it. The head row is centred;
+  // every band and data cell is set to the left, as the desktop's
+  // data_cell and section_row set them -- a number too (the desktop's is
+  // text), and the Rate and Total $ cells that wear the row's style.
   dHead: { bold: true, size: 9, color: 'FFFFFFFF', fill: 'FF37474F', align: 'center' },
-  dLabor: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF5A4410' },
-  dMatl: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF173A5E' },
-  dFloor: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF1F5F8B' },
-  dCat: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF2E7D32' },
-  dSub: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FFBF360C' },
-  dItem: { size: 9, fill: 'FFF5F5F5' },
-  dLine: { size: 9, color: 'FF1565C0', fill: 'FFE3F2FD' },
-  dAlt0: { size: 9, fill: 'FFFFFFFF' },
-  dAlt1: { size: 9, fill: 'FFF0F4F8' },
-  dAlt0Line: { size: 9, color: 'FF1565C0', fill: 'FFFFFFFF' },
-  dAlt1Line: { size: 9, color: 'FF1565C0', fill: 'FFF0F4F8' },
+  dLabor: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF5A4410', align: 'left' },
+  dMatl: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF173A5E', align: 'left' },
+  dFloor: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF1F5F8B', align: 'left' },
+  dCat: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF2E7D32', align: 'left' },
+  dSub: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FFBF360C', align: 'left' },
+  dItem: { size: 9, fill: 'FFF5F5F5', align: 'left' },
+  dLine: { size: 9, color: 'FF1565C0', fill: 'FFE3F2FD', align: 'left' },
+  dAlt0: { size: 9, fill: 'FFFFFFFF', align: 'left' },
+  dAlt1: { size: 9, fill: 'FFF0F4F8', align: 'left' },
+  dAlt0Line: { size: 9, color: 'FF1565C0', fill: 'FFFFFFFF', align: 'left' },
+  dAlt1Line: { size: 9, color: 'FF1565C0', fill: 'FFF0F4F8', align: 'left' },
 };
 
 /**
