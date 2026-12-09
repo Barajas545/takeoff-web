@@ -710,6 +710,30 @@ export function pointInOutline(x, y, polygon) {
   return inside;
 }
 
+/**
+ * The grey is a focus, not a fence: a new takeoff shape filed in the area
+ * he is in is filed there even when most of it lies outside the outline --
+ * and said. The words added to the status line when more than half of
+ * `item`'s points lie outside `rec`'s outline on its sheet `page`, else ''.
+ * (desktop _note_outside_area, its own test and words)
+ */
+export function outsideAreaWords(rec, page, item) {
+  if (!isDict(rec) || !isDict(item)) return '';
+  const p = pyInt(rec.page);
+  if (!p.ok || p.n !== page) return '';
+  const poly = workAreaPoints(rec);
+  const pts = (Array.isArray(item.points) ? item.points : []).filter(q => Array.isArray(q) && q.length >= 2);
+  if (!poly.length || !pts.length) return '';
+  let out = 0;
+  for (const q of pts) {
+    const x = pyFloat(q[0]), y = pyFloat(q[1]);
+    if (x === null || y === null) return '';        // (the desktop's float() raises: nothing said)
+    if (!pointInOutline(x, y, poly)) out += 1;
+  }
+  if (out * 2 <= pts.length) return '';
+  return ` · Most of this shape is outside work area ${rec.label || ''} (it is still in the area).`;
+}
+
 /** The job's areas as the iPad works with them: areaRecords, with the
  *  desktop heal's rule 1 -- a record whose sheet the job does not have is
  *  no area, and a takeoff the job does not have is Main (list_id ''). */

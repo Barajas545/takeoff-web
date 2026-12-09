@@ -715,6 +715,74 @@ if (await haveDesktopSource()) {
   eq('...nothing half-traced: nothing said', c.dropTransientForWorkArea(), false);
 }
 
+// ── 8d. a shape mostly outside the outline: filed in the area, and said ──
+// The grey is a focus, not a fence (desktop _add_measurement): a takeoff
+// shape filed in the area he is in stays in it however much of it lies in
+// the grey, and when more than half of its points do, the status line says
+// so (_note_outside_area) -- through the controller's own _file, and
+// main.js's own sayOutsideArea, lifted by text (v37 review WA-4).
+{
+  const recs = [{ area_id: 'wa-1', label: 'Stairs', color: [1, 0, 0], list_id: '', page: 0, points: sq(100, 100, 400) }];
+  const p = projectWith({ records: recs, pageCount: 2 });
+  const c = controllerFor(p);
+  const heard = [];
+  c.addEventListener('outside-area', ev => heard.push(ev.detail.text));
+  const shape = (pts, extra = {}) => ({ type: 'area', name: 'Floor', points: pts, value: 1, visible: true, notes: '', ...extra });
+  const WORDS = ' · Most of this shape is outside work area Stairs (it is still in the area).';
+  // the desktop's own sentence, read out of its source
+  if (await haveDesktopSource()) {
+    const D = await readFile(DESKTOP_SRC, 'utf8');
+    const m = /def _note_outside_area[\s\S]*?suf = \(" · ([^"%]*)%s([^"]*)"\s*"([^"]*)" % \(r\.get\("label"\) or ""\)\)/.exec(D);
+    eq('the words are the desktop\'s (_note_outside_area)', m ? ` · ${m[1]}Stairs${m[2]}${m[3]}` : null, WORDS);
+  }
+  c._file(0, shape(sq(50, 50, 200)));
+  eq('outside every area: nothing said', heard, []);
+  c.activeWorkArea = 'wa-1';
+  const most = c._file(0, shape(sq(450, 450, 200)));       // 3 of its 4 corners in the grey
+  eq('in the area, a shape with 3 of 4 points outside the outline is filed in it, and said',
+    [most.work_area, heard], ['wa-1', [WORDS]]);
+  heard.length = 0;
+  c._file(0, shape([[450, 450], [650, 450], [450, 300], [300, 300]]));   // 2 of 4 outside: not "most"
+  c._file(0, shape(sq(200, 200, 100)));
+  eq('...half outside, or all inside: nothing said (more than half, as the desktop counts)', heard, []);
+  c._file(1, shape(sq(900, 900, 50)));
+  c._file(STANDALONE_PAGE, { type: 'standalone', name: 'Nails', points: [], value: 2 });
+  c._file(0, { type: 'textnote', text: 'Note', points: [[900, 900]], visible: true });
+  c._file(0, { type: 'distance', name: 'Ruler', points: [[900, 900], [950, 950]], value: 1, visible: true });
+  eq('...a shape on another sheet (not filed in it), one on no sheet, a note and a ruler: nothing said', heard, []);
+  c._file(0, shape([[900, 900], [950, 950], [900, 950]], { type: 'count' }), { noteOutside: false });
+  eq('...a count the desktop files before its first point (by name, or by the form): nothing said', heard, []);
+  c._file(0, shape([[900, 900]], { type: 'count' }));
+  eq('...a count made from the armed answers (the desktop files it with its point): said', heard, [WORDS]);
+  // main.js: added to what the status line says once the tool has said it
+  const MAIN = await readFile(path.join(ROOT, 'js', 'main.js'), 'utf8');
+  const at = MAIN.indexOf('\nfunction sayOutsideArea(');
+  ok('main.js listens for it', /controller\.addEventListener\('outside-area', ev => sayOutsideArea\(ev\.detail\.text\)\);/.test(MAIN));
+  if (ok('main.js has sayOutsideArea', at >= 0)) {
+    const statusEl = { textContent: '' };
+    const toast = [];
+    const env = { $: id => (id === 'statusText' ? statusEl : null),
+      sayToFinger: t => { statusEl.textContent = t; toast.push(t); } };
+    // eslint-disable-next-line no-new-func
+    const say = new Function('env', `with (env) { ${MAIN.slice(at + 1, MAIN.indexOf('\n}\n', at) + 2)}
+      return sayOutsideArea; }`)(env);
+    const tick = () => new Promise(res => setTimeout(res, 5));
+    statusEl.textContent = 'Area: 400 sq ft';
+    say(WORDS);
+    statusEl.textContent = 'Area: 412 sq ft';      // the tool says its own first, this turn
+    await tick();
+    eq('...on the end of what the tool said', statusEl.textContent, `Area: 412 sq ft${WORDS}`);
+    say(WORDS);
+    await tick();
+    eq('...never twice', toast.length, 1);
+    statusEl.textContent = '  ';
+    say(WORDS);
+    await tick();
+    eq('...alone, without its " · ", on an empty line', statusEl.textContent,
+      'Most of this shape is outside work area Stairs (it is still in the area).');
+  }
+}
+
 // ── 10. a finger's taps, through the controller's OWN pointer handlers ────
 // No browser can be relied on to send a finger's double-tap as a dblclick,
 // so the controller tells it by the lifts (_onPointerUp). Driven here with

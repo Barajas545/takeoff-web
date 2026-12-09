@@ -715,6 +715,7 @@ controller.addEventListener('selection-changed', ev => {
 controller.addEventListener('status', ev => setStatus(ev.detail.text));
 // Every finished item passes through controller._file, which says so here.
 controller.addEventListener('takeoff-filed', ev => { void onTakeoffFiled(ev.detail); });
+controller.addEventListener('outside-area', ev => sayOutsideArea(ev.detail.text));
 controller.addEventListener('mode-changed', ev => {
   for (const wrap of [$('toolButtons'), $('viewToolButtons'), $('markupButtons')]) {
     for (const b of wrap.children) {
@@ -7095,6 +7096,21 @@ function showWorkAreaMenu(aid, ev, passed = []) {
 // ── status, title, chrome ─────────────────────────────────────────────────
 
 let statusTimer = null;
+/**
+ * A shape filed in the work area he is in, mostly outside its outline: the
+ * words go on the end of whatever the status line says once the tool has
+ * said its own (after this turn), or alone in it -- and, where that line
+ * is not drawn, in the finger's toast. (desktop _note_outside_area's _say)
+ */
+function sayOutsideArea(suf) {
+  if (!suf) return;
+  setTimeout(() => {
+    const t = $('statusText').textContent || '';
+    if (t.includes(suf)) return;
+    sayToFinger(t.trim() ? t + suf : suf.replace(' · ', ''));
+  }, 0);
+}
+
 function setStatus(text) {
   $('statusText').textContent = text || '';
   clearTimeout(statusTimer);

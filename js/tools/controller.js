@@ -26,7 +26,7 @@ import {
 } from '../core/units.js';
 import { nextPaletteColor, peekPaletteColor } from '../render/theme.js';
 import { STANDALONE_PAGE } from '../core/takeoff-file.js';
-import { onThisVersion, itemRevId } from '../core/revisions.js';
+import { onThisVersion, itemRevId, isTakeoffType } from '../core/revisions.js';
 import { CountingModel, applyBooking } from '../core/counting.js';
 import {
   WEB_TAKEOFF, inTakeoffList, takeoffListLabel, takeoffListScoped, hasOtherTakeoffs,
@@ -43,7 +43,7 @@ import { pyFixed, pyG, pyIntStr, pyStrFloat } from '../core/pyformat.js';
 import { pitchLabel, pitchFromPoints } from '../core/measure.js';
 import {
   workAreaShows, workAreaMarkShows, inListing, webAreaRecords, outlinesHere,
-  workAreaPainted, workAreaRecord, panTapTarget,
+  workAreaPainted, workAreaRecord, panTapTarget, outsideAreaWords, workAreaOf,
 } from '../core/work-areas.js';
 
 /** The takeoff tools — the ones that produce a quantity. */
@@ -2455,7 +2455,7 @@ export class ToolController extends EventTarget {
             color: nextPaletteColor(),
             value: 1,
             count_number: nextCountNumber(this.project),
-          }), { label: 'Count' });
+          }), { label: 'Count', noteOutside: false });
         }
       }
       if (existing) {
@@ -2501,7 +2501,7 @@ export class ToolController extends EventTarget {
           this._countGrew(page, it);
           existing = it;
         } else if (choice.spec) {
-          existing = this._file(page, this._countFrom(choice.spec, pt, cat), { label: 'Count' });
+          existing = this._file(page, this._countFrom(choice.spec, pt, cat), { label: 'Count', noteOutside: false });
           // Asked while the tool still holds what it held at the tap: the
           // armed framed count deleted or taken off is one of the reasons.
           bare = !!existing && !!this._framedNamesakeWords(existing.name, page);
@@ -2865,8 +2865,14 @@ export class ToolController extends EventTarget {
    *
    * Then 'takeoff-filed' tells the app, which says the booking and asks —
    * once — when takeoff landed on a drawing that does not count.
+   *
+   * 3. In a work area, a takeoff shape filed in it that lies mostly outside
+   *    its outline is said ('outside-area': the grey is a focus, not a
+   *    fence -- desktop _add_measurement / _note_outside_area). `noteOutside`
+   *    false for a count the desktop files before its first point (by the
+   *    name in the box, or by the form): it has none to judge by there.
    */
-  _file(page, item, { label = 'Add item' } = {}) {
+  _file(page, item, { label = 'Add item', noteOutside = true } = {}) {
     const v = this.viewingVersion || {};
     const onSheet = page !== STANDALONE_PAGE && page >= 0;
     const stamped = (onSheet && v.revId)
@@ -2888,8 +2894,23 @@ export class ToolController extends EventTarget {
     if (booking) {
       this.project.tagBooking(level, { kind: 'first', page, was: booking.was, now: booking.rid });
     }
+    if (noteOutside) this._noteOutsideArea(page, created);
     this.emit('takeoff-filed', { page, item: created, booking, level });
     return created;
+  }
+
+  /** A takeoff shape just filed in the area he is in, mostly outside its
+   *  outline: 'outside-area' {text}, the words the app adds to the status
+   *  line once the tool has said its own (desktop _note_outside_area). */
+  _noteOutsideArea(page, item) {
+    const aid = this.activeWorkArea;
+    if (!aid || !item || !isTakeoffType(item) || workAreaOf(item) !== aid) return;
+    try {
+      const text = outsideAreaWords(workAreaRecord(this.workAreaRecords(), aid), page, item);
+      if (text) this.emit('outside-area', { text });
+    } catch (err) {
+      console.error(err);            // (his item is filed whatever this says)
+    }
   }
 
   /**
