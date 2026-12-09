@@ -55,6 +55,15 @@ function rowSortName(e) {
   return rowName(e).toLowerCase();
 }
 
+/** str(v) of a stored value, as the desktop's _esc and f-strings print it:
+ *  a null is None, true/false True/False. */
+export function pyStrOf(v) {
+  if (v === null) return 'None';
+  if (v === true) return 'True';
+  if (v === false) return 'False';
+  return v === undefined ? '' : String(v);
+}
+
 /**
  * Text as HTML, for an element's text OR an attribute's value: quotes too, so
  * nothing a file carries can close an attribute and start markup of its own.
@@ -151,8 +160,9 @@ export function unitTotals(entries, boxed = false, mats = false, boxLines = null
     // a blank unit is a unit (desktop: tot[e["unit"]], any unit): an item
     // not on a sheet whose unit is stripped to nothing adds "2.5 " to the
     // total, as the desktop's does
-    if (e.unit === undefined || e.unit === null) continue;
-    const u = String(e.unit);
+    // (a line's unit stored null is Python's None: "2 None")
+    if (e.unit === undefined) continue;
+    const u = pyStrOf(e.unit);
     tot.set(u, (tot.get(u) || 0) + (Number(e.qty) || 0));
   }
   let tail = '';
@@ -777,7 +787,7 @@ export function groupedHtml(items, options) {
           nm += ` <font color="#aa3333"><b>⚠ outline crosses itself</b></font>`;
         }
         const cells = [`<td>${ind}${nm}</td>`, `<td align="right">${fmtQty(r.qty)}</td>`,
-          `<td>${esc(r.unit || '')}</td>`];
+          `<td>${esc(pyStrOf(r.unit))}</td>`];
         if (incCosts) {
           // a counted nail or screw line: the price of ONE BOX (desktop _rate_text)
           cells.push(`<td align="right">${r.rate ? esc(rateText(r)) : ''}</td>`);
@@ -794,7 +804,7 @@ export function groupedHtml(items, options) {
           for (const a of r.materials || []) {
             const mc = [`<td>${ind}&nbsp;&nbsp;&nbsp;↳ <font color="${C_MUTED}">${esc(rowName(a))}</font></td>`,
               `<td align="right"><font color="${C_MUTED}">${fmtQty(a.qty)}</font></td>`,
-              `<td><font color="${C_MUTED}">${esc(a.unit || '')}</font></td>`];
+              `<td><font color="${C_MUTED}">${esc(pyStrOf(a.unit))}</font></td>`];
             if (incCosts) {
               mc.push(`<td align="right"><font color="${C_MUTED}">${a.rate ? esc(rateText(a)) : ''}</font></td>`);
               mc.push(`<td align="right"><font color="${C_MUTED}">${moneyCell(a.cost)}</font></td>`);
@@ -1028,7 +1038,7 @@ export function rollupHtml(items, options, plan = null) {
       parity ^= 1;
       const said = b.said ? ` <font color="${C_MUTED}" style="font-size:7.5pt;">(${esc(b.said)})</font>` : '';
       out.push(`<tr${bg}><td>${esc(b.name)}${said}</td>`
-        + `<td align="right">${fmtQty(b.qty)}</td><td>${esc(b.unit)}</td>`
+        + `<td align="right">${fmtQty(b.qty)}</td><td>${esc(pyStrOf(b.unit))}</td>`
         + (showCost ? `<td align="right"><b>${moneyCell(b.cost)}</b></td>` : '')
         + `<td align="right">${b.n}</td></tr>`);
     }

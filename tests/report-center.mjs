@@ -2386,6 +2386,15 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
         nails('16d Common nails', 1841, 2500, 45.0),
         // filed on another floor: a row of its own under that floor's filter
         line('Rim board', 40, 'LF', 3.0, 'material', { floor_level: 'Level 2', purpose: 'rim' }),
+        // (v37 leftovers) units only a hand-edited or foreign file holds: a
+        // blank unit prints blank (never 'each'), a null one None (the
+        // Material List blank), and a line with no unit at all 'each'
+        // (desktop _collect: ai.get("unit", "each")); and a purpose and
+        // notes Python strips otherwise than JavaScript's trim() (U+001F is
+        // Python whitespace, U+FEFF is not)
+        line('Shim pack', 4, '', 1.5, 'material', { purpose: '\u001f shims\ufeff ', notes: ' \ufeffloose\u001e' }),
+        line('Strap', 6, null, 2.0, 'material'),
+        { name: 'Clip', qty: 3, qty_mode: 'total', unit_cost: 1.0, cost_type: 'material' },
       ], 'material', 0.5), sub_category: 'Joists', notes: 'own note', purpose: 'main floor', scale: '1/4" = 1\'',
       group_count: 3 },
       { type: 'linear_count', name: 'Blocking', label: 'Blocking', floor_level: 'Level 1', category: 'Framing',
@@ -2576,9 +2585,13 @@ console.log('-- 19. (v37) every printed report, word for word, == the desktop\'s
       /All floors · all trades/, /Floor: \(No Floor Level\) · Trade: \(Uncategorized\)/, /No matching items\./,
       /No door pins found\./, /No material items in this selection\./, /Total Level 1: /, /Subtotal Framing: /,
       /Nails and screws - whole job/, /Owner's "A&B" wall/, /say "hi" & <bye>/, /42 · C · 1 St/,
-      /pitch 0:12/, /None × 6-8/]) {
+      /pitch 0:12/, /None × 6-8/, /↳ Strap 6 None/, /↳ Clip 3 each/, /↳ Shim pack 4 \$1\.50/]) {
       ok(`words: the desktop's reports say ${re}`, re.test(all));
     }
+    // (v37 leftovers) the purpose and notes as Python strips them, read in
+    // the page itself (the strip above takes U+FEFF as a space)
+    ok('words: the desktop\'s reports print the shims\' purpose and notes as Python strips them',
+      Object.values(dW.html).some(h => h && h.includes('shims\ufeff — \ufeffloose')));
     // a height-only pin's size is "5-0" (no "×" before it), and Pin # 0,
     // drawn after Pin # 1 and 2, leads the window schedule
     ok('words: the desktop\'s reports print a height-only pin\'s size as "5-0", never "× 5-0"',

@@ -509,8 +509,10 @@ export function valueString(m) {
 
 /** The notes line with the purpose leading it. One helper, so nothing drifts. */
 export function notesWithPurpose(m) {
-  const notes = String(m.notes || '').trim();
-  const purpose = String(m.purpose || '').trim();
+  // (m.get("notes") or "").strip(): Python's strip, which takes U+001C..U+001F
+  // and leaves U+FEFF, as JS's trim() does not
+  const notes = classStrip(m.notes);
+  const purpose = classStrip(m.purpose);
   if (purpose) return notes ? `${purpose} — ${notes}` : purpose;
   return notes;
 }

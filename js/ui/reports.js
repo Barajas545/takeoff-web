@@ -650,7 +650,8 @@ export function collectItems(project, pageLabel, filters = {}) {
         // ...its own notes alone, for the Material List (the desktop's has no
         // Notes and no money; a yard sheet is not told what is not priced)
         ownNotes,
-        purpose: String(m.purpose || '').trim(),
+        // (desktop _collect: (m.get("purpose") or "").strip(), Python's strip)
+        purpose: classStrip(m.purpose),
         // stripped, as the desktop's _collect strips them (Python's strip:
         // classStrip): a floor of spaces is no floor ("(No Floor Level)"),
         // and 'Level 1 ' is Level 1
@@ -707,14 +708,19 @@ function lineEntries(m, entry, sheet) {
     kind: 'material',
     name: line.name || '',
     notes: notesWithPurpose(line),
-    purpose: String(line.purpose || '').trim(),
+    // (desktop _collect: (ai.get("purpose") or "").strip(), Python's strip)
+    purpose: classStrip(line.purpose),
     // (desktop _collect: (ai.get("floor_level") or fl or "").strip())
     floor: classStrip(line.floor_level || entry.floor),
     category: classStrip(line.category || entry.category),
     sub: classStrip(line.sub_category || entry.sub),
     costType: costTypeOf(line.cost_type),
     qty: line.total,
-    unit: line.unit || 'each',
+    // as stored (desktop _collect: ai.get("unit", "each")): 'each' only when
+    // the line has no unit at all; a blank unit prints blank, and a null one
+    // prints as Python prints it, None (H.pyStrOf) -- the Material List
+    // prints both blank (r.get("unit") or "")
+    unit: 'unit' in line ? line.unit : 'each',
     rate: Number(line.unit_cost) || 0,
     cost: line.cost,
     sheet,
