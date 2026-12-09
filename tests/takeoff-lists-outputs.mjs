@@ -540,18 +540,16 @@ if (v31) {
   // desktop's own markup and words (_versions_line, _other_versions_html,
   // _waiting_html; tests/report-center.mjs 19c holds them to the desktop's
   // word for word), where R5a printed them in the web's own (a <style> and
-  // .rpt classes) and named "Count this version, on the version bar". Put
-  // into R5a's page, every word and cell R5a printed kept, and counted.
+  // .rpt classes). Put into R5a's page, every word and cell R5a printed
+  // kept, and counted. Their sentence saying where it changes is still
+  // R5a's, the iPad's own ("Count this version, on the version bar"; "pair
+  // each page again in the desktop app" -- fix-r2 FC-1): nothing put in.
   const R5A_LINE = '<p style="font-size:11px;color:#8a5a12;background:#fdf3e0;padding:4px 6px;margin-top:2px">';
   const NOW_LINE = '<p style="font-size:8pt; color:#8a5a12; background:#fdf3e0; padding:4px 6px; margin-top:2px;">';
   const R5A_TAIL = /\n<style>\n \.rpt [^]*?<\/style><div class="rpt">([^]*?)<\/div>/;
   const tailNow = inner => inner
     .replace(/<h3 style="color:#8a6d2a;margin-top:16px">/g, '<h3 style="color:#7a5c14; margin-top:16px;">')
     .replace(/<p class="note">/g, '<p style="font-size:8pt; color:#6a7480;">')
-    .replace('Count this version, on the version bar, is where that changes.',
-      'The version bar at the top of the Pages panel is where that changes.')
-    .replace('pair each page again in the desktop app — its takeoff goes with it.',
-      'click the waiting row in the Pages list and say what each page is — its takeoff goes with it.')
     .replace(/<table style="margin-top:4px"><thead><tr>/g, '<table width="100%" cellpadding="3" cellspacing="0" border="1" '
       + 'style="border-collapse:collapse; font-size:8pt; border-color:#b3b3b3;"><tr style="background:#f2f5f9;">')
     .replace(/<th class="n">/g, '<th align="right">').replace(/<th>/g, '<th align="left">')
