@@ -893,7 +893,20 @@ button { font-family: inherit; }
    room a scroll bar takes where it takes any (scrollbar-gutter: a card
    grown past the stage no longer narrows, and wraps its buttons). A stage
    too short for it gives the first row nothing: the card starts at the top
-   and scrolls, as before. */
+   and scrolls, as before.
+
+   --es-keep is the card as it is once filled, on the device that fills it.
+   On an iPad or a phone the archive part is its words alone (460px). On a
+   computer -- the one place it fills late -- it is the search row and up to
+   six "Recently opened" plans, a list that stops at min(380px, 40vh): the
+   card is then 358px and the list (470px and the list where a window under
+   500px wide makes the card narrower and its lines wrap; measured in
+   Chrome on Windows, in the touch layout the app starts in). Kept at the iPad's
+   460px there, a laptop's 1366x657 window put the end of the list under the
+   fold, where the card centred by its own height had fitted (v37 review
+   COR-1). Centring the card as it will be filled is what makes it fit:
+   where the stage holds it, it ends inside the stage; where it does not,
+   the first row is nothing and the card starts at the top. */
 .empty-state[hidden] { display: none; }
 .empty-state {
   --es-keep: 460px;
@@ -903,6 +916,12 @@ button { font-family: inherit; }
   overflow-x: hidden; overflow-y: auto;
   scrollbar-gutter: stable;
   pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .empty-state { --es-keep: calc(358px + min(380px, 40vh)); }
+}
+@media (hover: hover) and (pointer: fine) and (max-width: 499px) {
+  .empty-state { --es-keep: calc(470px + min(380px, 40vh)); }
 }
 .es-card {
   margin: auto;

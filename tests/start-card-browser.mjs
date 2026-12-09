@@ -16,12 +16,19 @@
 //      stage. (The stage itself moves once as main.js starts: the unpinned
 //      toolbars go out of the flow and the stage takes their room. That is
 //      the toolbars', not the card's; it is said in the log, not failed.)
+//   3. once filled, the card fits: its bottom is inside the stage, so the
+//      end of the "Recently opened" list is not under the fold. A laptop's
+//      1366x657 window as Chrome on a computer is a case of its own: there
+//      the room kept was the iPad's card's, and the filled card's last
+//      24 px were below the stage where before v37 it fitted (v37 review
+//      COR-1).
 //
 // Each case is a fresh browser context (its own storage), the page served
 // from this checkout, the archive's IndexedDB opened 1.5 s late (so the
 // frames before the fill are certainly seen; the app's code is not
 // touched), and every animation frame from the first to 1 s after the fill
-// records both buttons' boxes. Cases: an iPad 1024x1366 and a phone 390x844;
+// records both buttons' boxes. Cases: an iPad 1024x1366, a phone 390x844
+// and a laptop's window 1366x657;
 // as an iPad / iPhone (touch, its own user agent: the archive part says
 // where plans come from on a phone or tablet) and as Chrome on a computer
 // (the folder step); with an empty archive (nothing chosen) and a non-empty
@@ -118,6 +125,7 @@ const UA_IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleW
 const SIZES = [
   { name: 'iPad upright', w: 1024, h: 1366, ua: UA_IPAD, mobile: false },
   { name: 'phone upright', w: 390, h: 844, ua: UA_IPHONE, mobile: true },
+  { name: 'laptop', w: 1366, h: 657, ua: UA_IPAD, mobile: false },
 ];
 const DELAY = 1500;
 
@@ -228,6 +236,13 @@ async function runCase(S, kind, archive) {
     return { hidden: a.hidden, text: a.textContent.replace(/\\s+/g, ' ').slice(0, 90),
       recent: a.querySelectorAll('.es-arch-recent .es-lib-item').length,
       choose: /Choose your Plans Archive folder/.test(a.textContent), handheld: /only in Chrome or Edge on a computer/.test(a.textContent) }; })()`);
+  // 3. the filled card as he sees it, scrolled to the top: its bottom and the
+  //    start screen's (the stage above the foot bar)
+  const fit = await evaluate(`(() => { const e = document.getElementById('emptyState');
+    const c = document.querySelector('.es-card'); e.scrollTop = 0;
+    const er = e.getBoundingClientRect(), cr = c.getBoundingClientRect();
+    return { cardTop: Math.round(cr.top * 10) / 10, cardBottom: Math.round(cr.bottom * 10) / 10,
+      stageBottom: Math.round(er.bottom * 10) / 10 }; })()`);
   if (SHOTS) {
     const r = await call('Page.captureScreenshot', { format: 'png' });
     writeFileSync(path.join(SHOTS, `${S.w}x${S.h}-${kind}-${archive}.png`), Buffer.from(r.data, 'base64'));
@@ -268,11 +283,39 @@ async function runCase(S, kind, archive) {
   const inStage = f => f.open && f.stage && [f.open[0] - (f.stage[0] + f.stage[2] / 2),
     f.open[1] - (f.stage[1] + f.stage[3] / 2), f.pdf[0] - (f.stage[0] + f.stage[2] / 2), f.pdf[1] - (f.stage[1] + f.stage[3] / 2)]
     .map(v => Math.round(v * 2) / 2);
-  const p0 = JSON.stringify(inStage(frames[0]));
-  const movedP = frames.filter(f => JSON.stringify(inStage(f)) !== p0);
-  ok(`${label}: from the first paint, both buttons keep their place in the stage (${frames.length} frames)`,
-    frames.length > 0 && movedP.length === 0,
-    `first paint ${JSON.stringify(brief(frames[0]))}; first that moved ${JSON.stringify(brief(movedP[0]))}`);
+  //    A first paint whose stage (the toolbars still in it) is shorter than
+  //    the room kept -- a laptop's window as Chrome on a computer, where the
+  //    room is the filled card's -- puts the card at the stage's top (the
+  //    first row is nothing, the .empty-state's 12 px padding above it), and
+  //    the stage's move cannot then keep it its distance from the centre.
+  //    There it is asked in each stage the screen is drawn in: while the
+  //    stage does not move, nothing moves the buttons (the fill does not),
+  //    and the shift with the stage's move is said.
+  const atTop = f => !!(f && f.card && f.stage) && Math.abs(f.card[1] - (f.stage[1] + 12)) < 0.75;
+  if (atTop(frames[0])) {
+    const inEach = new Map();
+    const movedS = frames.filter(f => {
+      const k = JSON.stringify(f.stage);
+      const b = JSON.stringify([f.open, f.pdf]);
+      if (!inEach.has(k)) { inEach.set(k, b); return false; }
+      return inEach.get(k) !== b;
+    });
+    ok(`${label}: from the first paint (the card at the stage's top), in each stage it is drawn in both buttons `
+      + `keep one place (${frames.length} frames, ${inEach.size} stage${inEach.size === 1 ? '' : 's'})`,
+    frames.length > 0 && movedS.length === 0,
+    `first paint ${JSON.stringify(brief(frames[0]))}; first that moved ${JSON.stringify(brief(movedS[0]))}`);
+    const last = frames.at(-1);
+    if (JSON.stringify(inStage(last)) !== JSON.stringify(inStage(frames[0]))) {
+      log(`   (${label}: the card stood at the top of the first paint's stage; with the stage's move its buttons `
+        + `went from ${JSON.stringify(inStage(frames[0]))} to ${JSON.stringify(inStage(last))} from the stage's centre)`);
+    }
+  } else {
+    const p0 = JSON.stringify(inStage(frames[0]));
+    const movedP = frames.filter(f => JSON.stringify(inStage(f)) !== p0);
+    ok(`${label}: from the first paint, both buttons keep their place in the stage (${frames.length} frames)`,
+      frames.length > 0 && movedP.length === 0,
+      `first paint ${JSON.stringify(brief(frames[0]))}; first that moved ${JSON.stringify(brief(movedP[0]))}`);
+  }
   const stageMoved = frames.find(f => JSON.stringify(f.stage) !== JSON.stringify(frames[0].stage));
   if (stageMoved) {
     log(`   (${label}: the stage moved as main.js started, ${JSON.stringify(frames[0].stage)} to `
@@ -281,6 +324,8 @@ async function runCase(S, kind, archive) {
   const inside = f => f.open && f.open[1] >= 0 && f.open[1] + f.open[3] <= S.h && f.open[0] >= 0 && f.open[0] + f.open[2] <= S.w;
   ok(`${label}: the button is on the screen, first frame and last`, inside(frames[0] || {}) && inside(frames.at(-1) || {}),
     JSON.stringify([frames[0] && frames[0].open, frames.at(-1) && frames.at(-1).open]));
+  ok(`${label}: the filled card fits: its bottom is inside the stage, nothing of it under the fold`,
+    fit.cardBottom <= fit.stageBottom + 0.5, fit);
   log(`   ${label}: ${frames.length} frames, filled at ${after[0] ? after[0].t : '-'} ms, working from ${w0 ? w0.t : '-'} ms; `
     + `Open at ${JSON.stringify(w0 && w0.open)} working, ${JSON.stringify(frames.at(-1) && frames.at(-1).open)} last; `
     + `card ${JSON.stringify(frames.at(-1) && frames.at(-1).card)}`);
@@ -322,5 +367,5 @@ if (fails) {
   await finish(1);
 }
 log(`\nAll ${checks} checks pass -- the start screen's buttons do not move while its Plans Archive part fills in, `
-  + 'and keep their place in the stage from the first paint');
+  + 'and keep their place in the stage from the first paint; once filled, the card fits the stage');
 await finish(0);
