@@ -1156,6 +1156,32 @@ const newItem = name => it({ type: 'area', name, label: name, points: sq(200, 20
   cases.push({ kind: 'proof', name: 'FC-2 moved by number and by work', ...job(), sizes: [SZ, SZ, SZ] });
 }
 {
+  // (v37 review TQ-F2) found by its WORK, though its record has a number of
+  // its own -- a stale one (A9, no sheet of the job has it): the sentence
+  // names the sheet its work is on (A3, "sheet #3" as the lifted desktop
+  // names it), never the record's stale number. In FC-2 every area found by
+  // its work has no number, so the two ways of naming it read the same.
+  const SZ = [5400, 3600];
+  const job = () => ({
+    metadata: { page_labels: ['A1', 'A2', 'A3'], pixels_per_foot: 50, dpi: 150, work_areas: [{ area_id: 'wa-q',
+      label: 'Garage', color: [0, 0, 1], list_id: '', page: 0, sheet_label: 'A9', sheet_size: SZ,
+      points: sq(100, 100, 400) }] },
+    annotations: {},
+    measurements: { 2: [{ type: 'count', name: 'Post', points: [[200, 200]], value: 1, work_area: 'wa-q', visible: true }] },
+    pageCount: 3, revisionCounts: [] });
+  const p = new Project();
+  p.loadFrom(job());
+  p.sheetSizeOf = () => SZ.slice();
+  eq('FC-2b: an area with a stale number (A9) and its work on A3 is placed on A3, by its work',
+    [p.workAreasShown().map(r => [r.area_id, r.page]), recs(p).map(r => r.page)], [[['wa-q', 2]], [2]]);
+  const said = typeof p.takeWorkAreaMoves === 'function' && typeof WA.workAreaMovedWords === 'function'
+    ? [WA.workAreaMovedWords(p.takeWorkAreaMoves(), q => `sheet #${q + 1}`), p.takeWorkAreaMoves()] : '(nothing says it)';
+  webSide.movedStale = said;
+  eq('FC-2b: ...and says the sheet its work is on, never the stale number it no longer has; once',
+    said, [['Work area Garage: its sheet sheet #3 had moved — found it.'], []]);
+  cases.push({ kind: 'proof', name: 'FC-2b found by its work, a stale number', ...job(), sizes: [SZ, SZ, SZ] });
+}
+{
   // (v37 fix-r2 R2-FTD-1) A picture of the job the CANVAS holds while a
   // gesture is under way -- a drag's (taken at the press), the eraser's
   // (taken at the press, filed at its first deletion) -- across the moment
@@ -1446,6 +1472,10 @@ if (live) {
     eq('FC-2: on the job moved by number and by work, the desktop places them where the iPad does',
       m.proven, [['wa-d', 1], ['wa-p', 0], ['wa-s', 2]]);
     eq('FC-2: ...and says what the iPad says, word for word and in the same order', webSide.movedMixed, [m.said, []]);
+    const q = A['FC-2b found by its work, a stale number'];
+    eq('FC-2b: on the area with a stale number found by its work, the desktop places it where the iPad does',
+      q.proven, [['wa-q', 2]]);
+    eq('FC-2b: ...and says what the iPad says, word for word', webSide.movedStale, [q.said, []]);
   }
   eq('the open sentence on a messy record list counts the areas the desktop reads',
     webSide.openMessy, `This job has ${A['records messy funnel job'].records.length} work areas `
