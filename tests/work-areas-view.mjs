@@ -1047,6 +1047,43 @@ if (await haveDesktopSource()) {
     eq('an area of another takeoff (the iPad shows Main) is never entered', [await r.fns.enterWorkArea('wa-d'),
       r.controller.activeWorkArea], [false, '']);
   }
+  // (v37 review TQ-2) leaving, through main.js's own functions, for the
+  // reasons section 7 words from the outside: the drawing put up on other
+  // paper takes him out ('paper'), a half-drawn shape is put down and SAID,
+  // and Leave puts back the view he had only on the sheet he had it on
+  // (desktop leave_work_area: pg == gl.current_page())
+  {
+    const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)], measurements: { 1: [floor('Floor', 'wa-k')] } });
+    await r.fns.enterWorkArea('wa-k');
+    r.env.paperOk = false;                 // another drawing of A2 up, on other paper
+    r.fns.workAreaSheetCheck();
+    const { sheet, here } = WA.leavePlaceWords(1, 1, i => r.p.pageLabel(i) || 'this sheet');
+    eq('a drawing on other paper takes him out of the area (reason \'paper\'), said in the desktop\'s words',
+      [r.controller.activeWorkArea, r.said.at(-1)],
+      ['', ['toast', WA.leaveWords('paper', { name: 'Kitchen', n: 1, sheet, here })]]);
+    ok('...the words say why', /on different paper/.test(r.said.at(-1)[1]), r.said.at(-1)[1]);
+  }
+  {
+    const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)] });
+    await r.fns.enterWorkArea('wa-k');
+    r.controller.mode = 'area';
+    r.controller.current = [[150, 150], [300, 150]];     // half traced
+    r.fns.leaveWorkArea();
+    eq('Leave with a shape half drawn: it is put down, and he is told so first',
+      [r.controller.current.length, r.said.at(-1)],
+      [0, ['toast', WA.leaveWords(null, { name: 'Kitchen', n: 0, putDown: true,
+        ...WA.leavePlaceWords(1, 1, i => r.p.pageLabel(i) || 'this sheet') })]]);
+    ok('...in the desktop\'s words', /^The shape you were drawing was put down\. /.test(r.said.at(-1)[1]), r.said.at(-1)[1]);
+  }
+  {
+    const r = rigMain({ page: 0, records: [rec('wa-k', 'Kitchen', 2)] });
+    await r.fns.enterWorkArea('wa-k');           // from A1, onto A3
+    r.viewport.restore({ zoom: 3, at: 'framed' });
+    r.calls.length = 0;
+    r.fns.leaveWorkArea();
+    eq('Leave on another sheet than the one he went in from: no view of A1\'s put onto A3', [r.calls, r.app.currentPage],
+      [[], 2]);
+  }
   // Leave puts back the view he had
   {
     const r = rigMain({ page: 1, records: [rec('wa-k', 'Kitchen', 1)] });
