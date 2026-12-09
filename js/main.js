@@ -1629,7 +1629,14 @@ function sayLeftOutAtOpen() {
   // ("Work area X: its sheet A2 had moved — found it."), once.
   void workAreaProofRead().then(proof => {
     if (job !== waJob || app.project.metadata !== md) return;
-    const moved = workAreaMovedWords(app.project.takeWorkAreaMoves(), sheetWords).join(' ');
+    const moves = app.project.takeWorkAreaMoves();
+    // ...and marked unsaved here, as the desktop marks it (_work_areas_fixed
+    // -> _unsaved): the proof first writes it while the open draws the
+    // first sheet, and the open marks the job saved after that, so the
+    // proof's own mark was lost and the stale page stayed in the file
+    // without a word (v37 review TD-1).
+    if (moves.length) app.project.markDirty();
+    const moved = workAreaMovedWords(moves, sheetWords).join(' ');
     sayAlsoAtOpen([tw, moved, workAreasOpenWords(md, { pageCount: app.project.pageCount, proof })]
       .filter(Boolean).join(' '));
   }, err => console.error(err));

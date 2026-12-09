@@ -1296,7 +1296,8 @@ console.log('-- 8. main.js wires it --');
     /workAreasOpenWords\(md, \{ pageCount: app\.project\.pageCount, proof \}\)/.test(open)
     && /await workAreaProofRead\(\)|workAreaProofRead\(\)\.then/.test(open));
   ok('...and first says each area the proof moved, in the desktop\'s words, once (fix-r2 FC-2)',
-    /const moved = workAreaMovedWords\(app\.project\.takeWorkAreaMoves\(\), sheetWords\)\.join\(' '\);/.test(open)
+    /const moves = app\.project\.takeWorkAreaMoves\(\);/.test(open)
+    && /const moved = workAreaMovedWords\(moves, sheetWords\)\.join\(' '\);/.test(open)
     && /\[tw, moved, workAreasOpenWords\(md, /.test(open)
     && open.indexOf('takeWorkAreaMoves') > open.indexOf('workAreaProofRead()'));
   ok('the app hands the Project each sheet\'s true size for the proof', /app\.project\.sheetSizeOf = p => workAreaSheetSize\(p\);/.test(main));
@@ -1304,6 +1305,10 @@ console.log('-- 8. main.js wires it --');
     WA.workAreasOpenWords({ work_areas: [jobParts().metadata.work_areas[0]] })],
   ['This job has 3 work areas (3 sheets). Double-tap an outline to work in one.',
     '', 'This job has 1 work area (1 sheet). Double-tap an outline to work in one.']);
+  ok('...and a job the proof moved an area of opens UNSAVED, as the desktop\'s does (_work_areas_fixed -> _unsaved; '
+    + 'the open marks the job saved after the proof first wrote it: v37 review TD-1)',
+    /if \(moves\.length\) app\.project\.markDirty\(\);/.test(open)
+    && open.indexOf('markDirty') > open.indexOf('takeWorkAreaMoves') && open.indexOf('markDirty') > open.indexOf('job !== waJob'));
   const sw = await readFile(path.join(ROOT, 'sw.js'), 'utf8');
   ok('sw.js precaches js/core/work-areas.js', sw.includes("'js/core/work-areas.js'"));
 }

@@ -43,6 +43,13 @@
 //      open-time proof and heal (tests/work-areas-python-truth.py, lifted by
 //      text) say nothing on it and take no tag off. Without the desktop
 //      source (PTT_DESKTOP_SRC) that last part is SKIPPED, said.
+//   J. A second made-up job, opened by the same real tap, whose Kitchen
+//      record says A2 (page 1) though its sheet A1 and its work are on
+//      page 0: the open-time proof finds it on A1, says so in the desktop's
+//      words ("Work area Kitchen: its sheet A1 had moved — found it."), and
+//      the job opens UNSAVED, as the desktop's does (_work_areas_fixed ->
+//      _unsaved): the stale page must not stay in the file without a word
+//      (v37 review TD-1).
 //
 // Chrome on a fresh profile, its service workers and caches cleared and the
 // HTTP cache off, with proof the code came from this checkout. Chrome or Edge
@@ -161,6 +168,24 @@ const JOB_PATH = path.join(jobDir, JOB_NAME);
   writeFileSync(JOB_PATH, bytes);
 }
 const OPEN_WORDS = 'This job has 3 work areas (2 sheets). Double-tap an outline to work in one.';
+// J: the same job, Kitchen's record left on page 1 though its sheet (A1) and
+// its work are on page 0 -- what the open-time proof puts right
+const MOVED_NAME = 'Moved Area Job.takeoff';
+const MOVED_PATH = path.join(jobDir, MOVED_NAME);
+{
+  const md = JSON.parse(JSON.stringify(metadata));
+  md.project_name = 'Made-up moved area job';
+  md.work_areas = md.work_areas.filter(r => r.area_id !== STAIRS);
+  md.work_areas[0].page = 1;
+  const s = new PageStore();
+  s.addPage({ kind: 'png', data: SHEET });
+  s.addPage({ kind: 'png', data: SHEET });
+  const p = new Project();
+  p.loadFrom({ metadata: md, annotations: {}, measurements: JSON.parse(JSON.stringify(measurements)), pageCount: 2 });
+  writeFileSync(MOVED_PATH, new Uint8Array(await (await writeProject({ metadata: p.buildSaveMetadata(),
+    pageSources: s.saveSources() })).arrayBuffer()));
+}
+const MOVED_WORDS = 'Work area Kitchen: its sheet A1 had moved — found it.';
 
 // ── a static server over this checkout, read-only, never cached ──────────
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -838,6 +863,41 @@ async function main() {
   } else {
     log('-- G. the desktop\'s heal on the saved file SKIPPED (set PTT_DESKTOP_SRC) --');
   }
+
+  // ── J. a job the open-time proof puts right opens unsaved ──
+  await go(`${ORIGIN}/index.html?nofsapi`);
+  await sleep(800);
+  await call('Page.setInterceptFileChooserDialog', { enabled: true });
+  const chooser2 = once('Page.fileChooserOpened');
+  const openAt2 = await at(`document.querySelector('.es-btn.primary')`);
+  if (!ok(`${L.name}: J. "Open a .takeoff project" is on screen to tap`, !!openAt2)) return;
+  const tapping2 = tap(openAt2[0], openAt2[1]);
+  const fc2 = await Promise.race([chooser2, sleep(8000).then(() => null)]);
+  if (!ok(`${L.name}: J. the tap opened the file chooser`, !!fc2)) return;
+  await call('DOM.setFileInputFiles', { files: [MOVED_PATH], backendNodeId: fc2.backendNodeId });
+  await tapping2;
+  await call('Page.setInterceptFileChooserDialog', { enabled: false });
+  for (let i = 0; i < 80; i++) {
+    if (await evaluate(`!!(window.TakeoffApp && TakeoffApp.app.project.filePath === ${JSON.stringify(MOVED_NAME)}
+      && TakeoffApp.app.project.pageCount === 2 && document.getElementById("progress").hidden)`)) break;
+    await sleep(200);
+  }
+  await said(MOVED_WORDS, 'J. opening says the area the proof found on another sheet, in the desktop\'s words');
+  // the sentence and the mark come from the same proof; watched a while, as
+  // the sizes it needs are read in the background
+  let j = null;
+  for (let i = 0; i < 30; i++) {
+    j = await evaluate(`(() => { const p = TakeoffApp.app.project;
+      return { dirty: p.dirty, pages: (p.metadata.work_areas || []).map(r => r.page) }; })()`);
+    if (j.dirty) break;
+    await sleep(200);
+  }
+  await shot('14-moved-opened');
+  eq(`${L.name}: J. the proof wrote Kitchen onto its sheet A1, and the job opens UNSAVED (the desktop's _unsaved)`,
+    [j.pages, j.dirty], [[0, 1], true]);
+  await sleep(1500);
+  eq(`${L.name}: J. ...and stays unsaved (nothing after the open marks it saved)`,
+    await evaluate('TakeoffApp.app.project.dirty'), true);
   await send('Target.closeTarget', { targetId });
 }
 
@@ -855,5 +915,5 @@ try {
 log(fails
   ? `\n${fails} of ${checks} checks FAILED`
   : `\nAll ${checks} checks pass -- by real taps on an iPad: a job opens outside its work areas, a double-tap goes in `
-    + '(the smaller one wins), new work is filed in it, Leave, Undo and a page turn are said, the AREA row and a double-tap on a row go in, an area\'s report is its own, and the desktop heals nothing');
+    + '(the smaller one wins), new work is filed in it, Leave, Undo and a page turn are said, the AREA row and a double-tap on a row go in, an area\'s report is its own, and the desktop heals nothing; a job the proof puts right opens unsaved');
 await finish(fails ? 1 : 0);
