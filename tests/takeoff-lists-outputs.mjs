@@ -48,9 +48,11 @@
 //        printed them in the desktop 3.11's own words and markup; REBASED
 //        ONCE there, deliberately: they are now R5a's (R5A, read out of
 //        history the same way), character for character with nothing
-//        taken out or put in order -- but for the one change made to every
-//        page since, put into R5a's page and counted: the page's font names
-//        system-ui, sans-serif after Segoe UI.
+//        taken out or put in order -- but for the changes made since, put
+//        into R5a's page and counted: the page's font names system-ui,
+//        sans-serif after Segoe UI (every page); and the line over the
+//        totals and the closing "Not counted" tables of a revision job in
+//        the desktop's own markup and words (v37 leftovers).
 //   T12d the job-wide canary: after a Count this version on a sheet holding
 //        a Deck run, a Delete sheet holding a Deck master (its run promoted),
 //        a canvas delete of a Main run and the Undo of a booking, the desktop
@@ -384,8 +386,8 @@ const deckItems = p => [...p.allItems()].filter(([, m]) => isDeck(m) && !NON_TAK
   // "Takeoff: House   ·   All floors · all trades", desktop _doc_header)
   const fline = html => (/margin-top:2px;">([^<]*)<\/p>/.exec(html) || [])[1];
   eq('the header: "Takeoff: House" leads the filter line', fline(est), 'Takeoff: House   ·   All floors · all trades');
-  ok('...and the versions band still hangs after it, before the rule',
-    /margin-top:2px;">[^<]*<\/p><p style="font-size:11px;color:#8a5a12[^>]*>[^<]*<\/p><hr>/.test(est));
+  ok('...and the versions band still hangs after it, before the rule (the desktop\'s own markup)',
+    /margin-top:2px;">[^<]*<\/p><p style="font-size:8pt; color:#8a5a12[^>]*>[^<]*<\/p><hr>/.test(est));
   for (const key of KEYS7.filter(k => k !== 'matlist')) {
     ok(`${key}: its header names House`, /^Takeoff: House {3}· {3}/.test(fline(M.buildReportHtml(p, labelOf(p), key, FILTERS[0], OPTIONS))));
   }
@@ -533,8 +535,37 @@ if (v31) {
   // P1: a page naming only Segoe UI printed in Times there)
   const R5A_FONT = 'style="font-family:\'Segoe UI\'; font-size:9pt;';
   const NOW_FONT = 'style="font-family:\'Segoe UI\', system-ui, sans-serif; font-size:9pt;';
-  const sinceR5a = html => (html.split(R5A_FONT).length === 2 ? html.replace(R5A_FONT, NOW_FONT)
-    : `(R5a's page font not found once) ${html}`);
+  // ...and the change made since to a revision job's page (v37 leftovers):
+  // the line over the totals and the closing "Not counted" tables are the
+  // desktop's own markup and words (_versions_line, _other_versions_html,
+  // _waiting_html; tests/report-center.mjs 19c holds them to the desktop's
+  // word for word), where R5a printed them in the web's own (a <style> and
+  // .rpt classes) and named "Count this version, on the version bar". Put
+  // into R5a's page, every word and cell R5a printed kept, and counted.
+  const R5A_LINE = '<p style="font-size:11px;color:#8a5a12;background:#fdf3e0;padding:4px 6px;margin-top:2px">';
+  const NOW_LINE = '<p style="font-size:8pt; color:#8a5a12; background:#fdf3e0; padding:4px 6px; margin-top:2px;">';
+  const R5A_TAIL = /\n<style>\n \.rpt [^]*?<\/style><div class="rpt">([^]*?)<\/div>/;
+  const tailNow = inner => inner
+    .replace(/<h3 style="color:#8a6d2a;margin-top:16px">/g, '<h3 style="color:#7a5c14; margin-top:16px;">')
+    .replace(/<p class="note">/g, '<p style="font-size:8pt; color:#6a7480;">')
+    .replace('Count this version, on the version bar, is where that changes.',
+      'The version bar at the top of the Pages panel is where that changes.')
+    .replace('pair each page again in the desktop app — its takeoff goes with it.',
+      'click the waiting row in the Pages list and say what each page is — its takeoff goes with it.')
+    .replace(/<table style="margin-top:4px"><thead><tr>/g, '<table width="100%" cellpadding="3" cellspacing="0" border="1" '
+      + 'style="border-collapse:collapse; font-size:8pt; border-color:#b3b3b3;"><tr style="background:#f2f5f9;">')
+    .replace(/<th class="n">/g, '<th align="right">').replace(/<th>/g, '<th align="left">')
+    .replace(/<\/tr><\/thead><tbody>/g, '</tr>').replace(/<\/tbody><\/table>/g, '</table>')
+    .replace(/<td class="n">/g, '<td align="right">');
+  let linesSince = 0;
+  let tailsSince = 0;
+  const sinceR5a = html => {
+    if (html.split(R5A_FONT).length !== 2) return `(R5a's page font not found once) ${html}`;
+    let out = html.replace(R5A_FONT, NOW_FONT);
+    if (out.split(R5A_LINE).length === 2) { linesSince += 1; out = out.replace(R5A_LINE, NOW_LINE); }
+    if (R5A_TAIL.test(out)) { tailsSince += 1; out = out.replace(R5A_TAIL, (all, inner) => tailNow(inner)); }
+    return out;
+  };
   let same = 0;
   let blank = 0;
   let priced = 0;
@@ -554,6 +585,9 @@ if (v31) {
     + ` with a blank floor's or trade's band, ${priced} grouped reports with money in them)`);
   // the job is the case: it has items on no floor and no trade, and money
   ok('...this job prints the blank floor\'s and trade\'s bands', blank > 0, String(blank));
+  ok('...and, a revision job, the line over the totals and the closing "Not counted" table on every page, '
+    + 'changed since R5a to the desktop\'s markup and words', linesSince === KEYS7.length * FILTERS.length
+    && tailsSince === KEYS7.length * FILTERS.length, `${linesSince} lines, ${tailsSince} tables`);
   ok('...and grouped reports with money in them, compared with R5a\'s money columns and cells', priced > 0,
     String(priced));
   const csv = await exported(M, p, 'csv');
