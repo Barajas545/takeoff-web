@@ -530,7 +530,7 @@ export function filterLine(floor = null, trade = null, takeoffName = null) {
 
 /**
  * A report's letterhead (desktop _doc_header): the job's name and
- * "42  ·  Client  ·  1 Main St" on the left, the report's title and
+ * "42  ·  Client  ·  0000 Madeup Rd" on the left, the report's title and
  * "subtitle — December 07, 2026" on the right, the filter line under them,
  * then `band` (the versions line, as the desktop hangs it there) and the
  * rule. `takeoffName` (a job of several takeoffs, desktop 3.08): the
@@ -1113,7 +1113,7 @@ const mdStrip = v => classStrip(v || '');
 /**
  * The Material List's letterhead (desktop _matlist_header): the company's
  * name and "address  ·  phone  ·  email  ·  Lic. #" (this device's
- * Settings), then "Project: #42 - Job" and "Address: 1 Main St".
+ * Settings), then "Project: #42 - Job" and "Address: 0000 Madeup Rd".
  */
 function matListHeader(md, company) {
   const co = company || {};

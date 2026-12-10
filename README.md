@@ -58,7 +58,7 @@ back the next time you open that file.
 
 On Chrome or Edge on a computer, plans can be opened straight from a folder —
 the company's **Plans Archive**, a synced OneDrive folder holding one folder
-per project, named by the project number (`A249`, or `A249 - 12 Main St - …`).
+per project, named by the project number (`A249`, or `A249 - 0000 Madeup Rd - …`).
 
 **Choose it once.** *File › Plans Archive…*, or the start screen: *Choose your
 Plans Archive folder*. The browser asks to let the app see and edit files in
